@@ -1,0 +1,31 @@
+/* Quadrants encode category only; point order carries no invented numeric score. */
+.goal-priority-badge{display:inline-block;font-size:12px;font-weight:600;line-height:1.6;color:var(--color-muted)}
+[data-priority="P0"]{--priority-color:var(--color-error);--priority-well:var(--color-error-well)}
+[data-priority="P1"]{--priority-color:var(--color-accent);--priority-well:var(--color-accent-soft)}
+[data-priority="P2"]{--priority-color:var(--color-warning);--priority-well:var(--color-warning-well)}
+[data-priority="P3"]{--priority-color:var(--color-muted);--priority-well:var(--color-paper)}
+.goal-priority-badge[data-priority]{color:var(--priority-color)}
+.goal-item-meta .goal-priority-badge{margin-right:8px}
+.goal-header .goal-matrix-entry{margin-left:auto;font-size:14px;white-space:nowrap}
+.goal-header .text-button{min-height:48px;min-width:48px}
+.goal-matrix{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px;background:var(--color-rule-2);border:1px solid var(--color-rule);border-radius:12px;overflow:hidden}
+.goal-quadrant{min-width:0;background:var(--color-paper-2);padding:12px 8px}
+.goal-quadrant>header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-height:48px;padding:0 4px 8px}
+.goal-quadrant header b{font-size:14px;color:var(--priority-color)}
+.goal-quadrant header span{flex-basis:100%;order:1;font-size:12px;color:var(--color-ink-2);line-height:1.6}
+.goal-quadrant header small{margin-left:auto;font-size:12px;color:var(--color-muted)}
+.goal-quadrant-points{height:clamp(112px,calc((100dvh - 360px)/2),180px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.goal-point{display:flex;align-items:center;gap:8px;min-height:48px;min-width:48px;width:100%;padding:10px 6px;border:0;border-radius:8px;background:transparent;color:var(--color-ink);text-align:left;line-height:1.5;font-size:14px;transition:background 120ms ease}
+.goal-point i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--priority-color,var(--color-muted))}
+.goal-point span{min-width:0;overflow-wrap:anywhere}
+.goal-point small{flex:none;color:var(--color-muted);font-size:11px;margin-left:auto}
+.goal-point:active{background:var(--priority-well,var(--color-pressed))}
+.goal-quadrant-empty{font-size:13px;color:var(--color-muted);padding:12px 6px}
+.goal-axis-top{text-align:center;font-size:12px;color:var(--color-muted);padding:0 0 8px}
+.goal-axis-bottom{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--color-muted);padding:8px 0 16px}
+.goal-label-state{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-muted);line-height:1.6;overflow-wrap:anywhere}
+.goal-label-state:has(span:empty){display:none}.goal-label-state button{flex:none}
+.goal-unset{margin-top:16px;border-top:1px solid var(--color-rule);padding-top:12px}.goal-unset h2{font-size:15px;font-weight:500}.goal-unset h2 small{color:var(--color-muted)}
+@media(max-width:359px){.goal-header{gap:2px}.goal-header .text-button{padding-inline:6px}.goal-quadrant{padding:10px 4px}.goal-point{gap:6px}}
+@media(orientation:landscape){.goal-quadrant-points{height:160px}}
+@media(prefers-reduced-motion:reduce){.goal-point{transition:none}}

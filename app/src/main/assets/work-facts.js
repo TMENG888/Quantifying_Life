@@ -6,12 +6,13 @@
  const stamp=s=>s?String(s).replace('T',' ').slice(0,16):'尚未记录';
  function amounts(value){return {grossMinutes:Math.round(value.gross),restMinutes:Math.round(value.rest),netMinutes:Math.round(value.net),netRestAlreadyDeducted:true};}
  function shift(r,period=null,now=new Date()){
+  if(r.attendance===true)return {recordId:r.id,title:r.title,date:r.date,attendance:true,state:'attended',computedAt:D.localTime(now),wholeShift:amounts({gross:0,rest:0,net:0}),inQueryRange:amounts({gross:0,rest:0,net:0}),breaks:[]};
   const whole=amounts(D.workMinutes(r,now.getTime())),range=period?amounts(D.workMinutesInRange(r,period.a,period.b,now.getTime())):whole;
   return {recordId:r.id,title:r.title,date:r.date,workStart:r.workStart,workEnd:r.workEnd||'',state:r.workEnd?'completed':(r.breaks||[]).some(b=>!b.end)?'resting':'working',computedAt:D.localTime(now),wholeShift:whole,inQueryRange:range,breaks:(r.breaks||[]).map(b=>({start:b.start,end:b.end||'',minutes:Math.round(Math.max(0,Math.min(r.workEnd?Date.parse(r.workEnd):now.getTime(),b.end?Date.parse(b.end):now.getTime())-Math.max(Date.parse(r.workStart),Date.parse(b.start)))/60000)}))};
  }
  function context(records,returned=records,period=null,now=new Date()){
   const works=records.filter(r=>r.type==='work'),raw=works.reduce((sum,r)=>{const v=period?D.workMinutesInRange(r,period.a,period.b,now.getTime()):D.workMinutes(r,now.getTime());sum.gross+=v.gross;sum.rest+=v.rest;sum.net+=v.net;return sum;},{gross:0,rest:0,net:0});
-  return {basis,scope:period?period.start+' 至 '+period.end:'全部历史',computedAt:D.localTime(now),totals:{...amounts(raw),shiftCount:works.length,ongoingShiftCount:works.filter(r=>!r.workEnd).length},shifts:returned.filter(r=>r.type==='work').map(r=>shift(r,period,now)),rule:'净工时已扣除休息，严禁再次相减。整班时长与查询日期范围内时长分别列出；进行中班次只算到computedAt，保存字段durationMinutes可能过期，不作为当前计时依据。'};
+  return {basis,scope:period?period.start+' 至 '+period.end:'全部历史',computedAt:D.localTime(now),totals:{...amounts(raw),shiftCount:works.length,ongoingShiftCount:works.filter(r=>r.attendance!==true&&!r.workEnd).length},shifts:returned.filter(r=>r.type==='work').map(r=>shift(r,period,now)),rule:'attendance=true仅表示当天已上班，不提供工时，不推断下班或休息。旧班次净工时已扣除休息，严禁再次相减。整班时长与查询日期范围内时长分别列出；进行中班次只算到computedAt，保存字段durationMinutes可能过期，不作为当前计时依据。'};
  }
  // Recognize bounded factual questions only. Project/topic filters, advice, mutations
  // and mixed learning queries remain with the planner; do not silently broaden scope.
@@ -27,8 +28,9 @@
   const status=/下班|上班/.test(text)&&/[吗嘛么]|了没|是否|有没有|[?？]/.test(text)&&!/多久|多长|时长|工时|几点|什么时候|时间/.test(text);
   return {kind:status?'status':/休息|午休/.test(text)&&!/工作|上班|下班|工时/.test(text)?'rest':'time',period,recordId:reference?.[1]||''};
  }
- function selected(records,q,now){return records.filter(r=>r.type==='work'&&(!q.recordId||r.id===q.recordId)&&(!q.period||D.workMinutesInRange(r,q.period.a,q.period.b,now.getTime()).gross>0||(r.date===q.period.start&&!r.workEnd&&Date.parse(r.workStart)<=now.getTime()))).sort((a,b)=>a.workStart.localeCompare(b.workStart));}
+ function selected(records,q,now){return records.filter(r=>r.type==='work'&&(!q.recordId||r.id===q.recordId)&&(!q.period||r.attendance===true&&r.date>=q.period.start&&r.date<=q.period.end||D.workMinutesInRange(r,q.period.a,q.period.b,now.getTime()).gross>0||(r.date===q.period.start&&!r.workEnd&&Date.parse(r.workStart)<=now.getTime()))).sort((a,b)=>(a.workStart||a.date).localeCompare(b.workStart||b.date));}
  function line(r,f,period,restOnly=false){
+  if(r.attendance===true)return r.date+' · 已上班（按日打卡）';
   const cross=period&&(r.workStart.slice(0,10)<period.start||(r.workEnd||f.computedAt).slice(0,10)>period.end);
   const schedule=`${stamp(r.workStart)} 上班，${r.workEnd?stamp(r.workEnd)+' 下班':'尚未记录下班'}`;
   const breaks=f.breaks.map(b=>`${stamp(b.start)}–${b.end?stamp(b.end):'仍在休息'}（${minutes(b.minutes)}）`).join('；');
@@ -38,7 +40,8 @@
  function reply(q,records,now=new Date()){
   const rows=selected(records,q,now),scope=q.period?(q.period.start===q.period.end?q.period.start:q.period.start+' 至 '+q.period.end):'全部历史';
   if(!rows.length)return {answer:`${scope} 没有找到${q.recordId?'该编号的':'已保存的'}工作班次，无法据此确认上下班状态或工时；未记录不代表没有工作。`,citations:[]};
-  const facts=context(rows,rows.slice(0,8),q.period,now),t=facts.totals,open=rows.filter(r=>!r.workEnd),parts=[];
+  const attendance=rows.filter(r=>r.attendance===true),legacy=rows.filter(r=>r.attendance!==true);if(attendance.length){const days=[...new Set(rows.map(r=>r.date))];if(q.kind==='status'||!legacy.length)return {answer:scope+' 已记录 **'+days.length+' 天上班**。'+(q.kind==='status'?'':'按日打卡不记录上下班、休息或工时，不能据此推断工作时长。')+'\n\n'+attendance.slice(0,8).map(r=>r.date+' · 已上班').join('\n'),citations:attendance.slice(0,8).map(r=>r.id)};}
+  const facts=context(rows,rows.slice(0,8),q.period,now),t=facts.totals,open=rows.filter(r=>r.attendance!==true&&!r.workEnd),parts=[];
   if(q.kind==='status')parts.push(open.length?`该范围有 **${open.length} 个尚未记录下班的班次**${open.some(r=>(r.breaks||[]).some(b=>!b.end))?'，其中有正在休息的班次':''}。`:`该范围的 **${rows.length} 个班次均已记录下班**。`);
   if(q.kind==='rest')parts.push(`${scope} 已记录休息合计 **${minutes(t.restMinutes)}**。`);
   else parts.push(`${scope} 净工作 **${minutes(t.netMinutes)}**（在岗总时长 ${minutes(t.grossMinutes)}，已扣除休息 ${minutes(t.restMinutes)}，不再重复扣减）。`);

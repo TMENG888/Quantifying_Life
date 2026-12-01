@@ -7,7 +7,7 @@
   const n=Math.min(s.limit,items.length);
   return `<section data-record-list="${name}"><div class="record-list-items ${classes}">${n?items.slice(0,n).map(card).join(''):empty}</div>${footer(n,items.length)}</section>`;
  }
- function footer(n,total){return `<div class="record-list-footer" aria-live="polite"><span>已显示 ${n} / ${total} 条</span>${n<total?'<button type="button" class="secondary" data-load-records>加载更多</button>':''}</div>`;}
+ function footer(n,total){return `<div class="record-list-footer" data-complete="${n>=total}" aria-live="polite"><span>已显示 ${n} / ${total} 条</span>${n<total?'<button type="button" class="secondary" data-load-records>加载更多</button>':''}</div>`;}
  function more(el){
   const s=lists.get(el.dataset.recordList);if(!s||!el.isConnected)return;
   const start=Math.min(s.limit,s.items.length),end=Math.min(start+STEP,s.items.length);if(end===start)return;

@@ -1,0 +1,79 @@
+(function(root){
+ 'use strict';
+ const D=root.AbilityGrowthDomain,$=id=>document.getElementById(id);
+ let e,selected='',limit=20,fault='',busy=false,request=null,epoch=0,taskRows=[],tasksLoaded=false;
+ const history=[],empty=()=>({nodes:[],links:[],taskDefaults:[],revision:0}),snapshot=()=>e.state.abilityGrowth||empty(),nodes=()=>snapshot().nodes,find=id=>nodes().find(n=>n.id===id),esc=value=>e.esc(value);
+ function accept(value){epoch++;e.state.abilityGrowth={nodes:value.nodes||[],links:value.links||[],taskDefaults:value.taskDefaults||[],revision:value.revision||0};e.state.abilityGrowthLoaded=true;fault='';}
+ async function load(options={}){
+  if(busy&&!options.force)return false;
+  if(!request){const version=epoch;request=(async()=>{
+   try{const value=await e.api('abilityGrowth',{command:'list'});if(version!==epoch)return false;const changed=!e.state.abilityGrowthLoaded||JSON.stringify(value)!==JSON.stringify(snapshot());accept(value);return changed;}
+   catch(err){fault=err.message;return false;}finally{request=null;}
+  })();}
+  const changed=await request;
+  if(options.tasks||e.state.page==='growth'){
+   try{const value=await e.api('goalTasks',{command:'list'});taskRows=value.items||[];tasksLoaded=true;}
+   catch(err){fault='任务读取失败：'+err.message;tasksLoaded=false;}
+  }
+  if(options.render!==false&&['growth','tasks'].includes(e.state.page)&&!$('editor')?.open&&(changed||e.state.page==='growth'||fault))e.render();
+  if(fault&&options.render===false)throw Error(fault);return !fault;
+ }
+ function metrics(id='',filter='all'){return D.summary(snapshot(),taskRows,id,filter);}
+ function summaryBar(s){return `<div class="growth-overview"><div><strong>${s.total}</strong><span>关联任务</span></div><div><strong>${s.active}</strong><span>进行中</span></div><div><strong>${s.completed}</strong><span>已完成</span></div></div>`;}
+ function nodeCard(n){const s=metrics(n.id),childCount=nodes().filter(v=>v.parentId===n.id).length;return `<button type="button" class="growth-node" data-growth-open="${esc(n.id)}"><span><strong>${esc(n.title)}</strong><small>${childCount?childCount+' 个子能力 · ':''}${s.total?s.active+' 项进行中 · '+s.completed+' 项已完成':'未关联任务'}</small></span><span class="growth-chevron" aria-hidden="true">›</span></button>`;}
+ function taskCard(t){const quantity=root.GoalDomain.quantified(t)?root.GoalDomain.number(t.actualAmount)+' / '+root.GoalDomain.number(t.targetAmount)+' '+t.targetUnit:'';return `<button type="button" class="growth-task" data-growth-task="${esc(t.id)}"><span><strong>${esc(t.title)}</strong>${quantity?`<small>${esc(quantity)}</small>`:''}</span><span class="growth-task-status ${t.status==='completed'?'is-completed':''}">${t.status==='completed'?'已完成':'进行中'}</span></button>${root.GoalDailyUI.history(t,taskRows,esc,'ability')}`;}
+ function page(){const node=selected&&find(selected);if(selected&&!node&&e.state.abilityGrowthLoaded)selected='';const children=nodes().filter(n=>(n.parentId||'')===selected),s=metrics(selected),loaded=e.state.abilityGrowthLoaded&&tasksLoaded;
+  return `<section class="growth-page" id="growth-root"><header class="growth-header"><button type="button" class="text-button" id="growth-back">‹ ${node?'返回':'任务'}</button><h1>${node?'能力详情':'能力成长'}</h1><button type="button" class="text-button" ${node?`data-growth-edit="${esc(node.id)}"`:'data-growth-add=""'}>${node?'编辑':'新建能力'}</button></header>${fault?`<div class="growth-error" role="alert">${esc(fault)}<button type="button" class="text-button" id="growth-retry">重试</button></div>`:''}${!loaded?'<p class="growth-intro" role="status">'+(fault?'暂时无法展示完整记录。':'正在读取能力与任务…')+'</p>':`${node?`<span class="growth-breadcrumb">${esc(D.path(nodes(),node.id).slice(0,-1).map(n=>n.title).join(' / ')||'我的能力')}</span><h2 class="growth-title">${esc(node.title)}</h2>${node.description?`<p class="growth-description">${esc(node.description)}</p>`:''}`:''}${nodes().length?summaryBar(s):''}${!nodes().length?'<div class="growth-empty">暂无能力</div>':`<section><div class="growth-section-head"><h2>${node?'子能力':'我的能力'}${children.length?` <small>${children.length}</small>`:''}</h2>${node?`<button type="button" class="text-button" data-growth-add="${esc(node.id)}">＋ 添加</button>`:''}</div>${children.length?children.map(nodeCard).join(''):''}</section>${node?`<section><div class="growth-section-head"><h2>关联任务 <small>${s.total}</small></h2>${!children.length?`<button type="button" class="text-button" data-growth-connect="${esc(node.id)}">＋ 关联</button>`:''}</div>${s.tasks.length?s.tasks.slice(0,limit).map(taskCard).join('')+(s.tasks.length>limit?'<button type="button" class="text-button full" data-growth-more>更多任务</button>':''):'<div class="growth-empty">暂无关联任务</div>'}</section>`:''}${node?`<button type="button" class="growth-delete" data-growth-delete="${esc(node.id)}">删除能力</button>`:''}`}`}</section>`;
+ }
+ function open(id=''){if(e.state.page!=='growth')history.length=0;else if(id!==selected)history.push(selected);selected=id;limit=20;e.go('growth');load();}
+ function back(){if(closePicker())return true;if(e.state.page!=='growth')return false;if(history.length)selected=history.pop();else if(selected)selected=find(selected)?.parentId||'';else{root.GoalTasksUI.open();return true;}limit=20;e.render({direction:'back'});return true;}
+ function taskEntry(task){const titles=snapshot().links.filter(l=>l.taskId===task.id).map(l=>find(l.abilityId)?.title).filter(Boolean),enabled=(snapshot().taskDefaults||[]).some(v=>v.taskId===task.id&&v.inheritAbilities);return `<button type="button" class="growth-task-entry" data-growth-picker="${esc(task.id)}"><span>关联能力</span><span class="growth-task-entry-value ${titles.length?'':'is-empty'}">${titles.length?esc(titles.join('、')):'选择能力'}</span><span aria-hidden="true">›</span></button>${!task.parentId&&(titles.length||enabled)?`<button type="button" class="growth-inherit-row" role="switch" aria-checked="${enabled}" data-growth-inherit="${esc(task.id)}"><span>子任务默认继承</span><span class="growth-inherit-switch" aria-hidden="true"></span></button>`:''}`;}
+ async function toggleInheritance(button){
+  if(busy)return;const taskId=button.dataset.growthInherit,enabled=button.getAttribute('aria-checked')!=='true',version=snapshot().revision;busy=true;button.disabled=true;
+  try{accept(await e.api('abilityGrowth',{command:'defaults',taskId,inheritAbilities:enabled,expectedVersion:version}));if(button.isConnected){button.setAttribute('aria-checked',String(enabled));button.disabled=false;}e.toast(enabled?'新子任务将自动继承':'已关闭默认继承');}
+  catch(err){e.toast(err.message);await load({force:true});}finally{busy=false;if(button.isConnected)button.disabled=false;}
+ }
+ function frame(title,body){e.editorFrame(title,body);$('editor')?.classList.add('growth-dialog');}
+ function formError(err,box){if(!box?.isConnected)return;box.hidden=false;box.textContent=err.message||String(err);box.tabIndex=-1;box.focus({preventScroll:true});}
+ async function submit(form,fn){if(busy)return;busy=true;const buttons=[...form.querySelectorAll('button')],error=form.querySelector('[data-growth-error]');buttons.forEach(b=>b.disabled=true);if(error)error.hidden=true;try{await fn();}catch(err){formError(err,error);}finally{busy=false;buttons.forEach(b=>b.disabled=false);}}
+ function edit(id='',parentId=''){
+  if(busy)return;const prior=id&&find(id),node=prior||{id:root.LifeDomain.uid(),title:'',description:'',parentId};if(id&&!prior)return;
+  frame(prior?'编辑能力':(parentId?'添加子能力':'新建能力'),`<form id="growth-form" class="growth-form" novalidate><div class="growth-error" data-growth-error role="alert" hidden></div><label class="growth-field"><span>能力名称</span><input id="growth-title" required maxlength="120" autocomplete="off" value="${esc(node.title)}" placeholder="输入名称"></label><label class="growth-field"><span>上级能力</span><select id="growth-parent"><option value="">无上级能力</option>${D.choices(nodes(),node.id).map(n=>`<option value="${esc(n.id)}" ${n.id===node.parentId?'selected':''}>${esc(n.path)}</option>`).join('')}</select></label><label class="growth-field"><span>说明 · 选填</span><textarea id="growth-description" rows="3" maxlength="5000" placeholder="补充说明">${esc(node.description)}</textarea></label><button type="submit" class="primary full">保存</button></form>`);
+  const form=$('growth-form');form.onsubmit=event=>{event.preventDefault();submit(form,async()=>{
+   const update={id:node.id,title:$('growth-title').value.trim(),description:$('growth-description').value.trim(),parentId:$('growth-parent').value};if(!update.title)throw Error('请填写能力名称');
+   const value=await e.api('abilityGrowth',{command:'save',node:update,expectedVersion:prior?.updatedAt??null});accept(value);
+   if(form.isConnected&&$('editor').open){await e.closeEditor();if(e.state.page==='growth'){selected=update.id;e.render();}else e.render();e.toast('能力已保存');}
+  });};
+ }
+ async function remove(id){if(busy)return;const node=find(id);if(!node)return;if(nodes().some(n=>n.parentId===id)){e.toast('请先移动或删除子能力');return;}
+  const count=snapshot().links.filter(l=>l.abilityId===id).length;if(!await e.confirm('删除这项能力？',node.title+(count?'的 '+count+' 个任务关联将解除，任务和进度仍保留。':'将从能力结构中移除。'),'删除'))return;
+  busy=true;try{accept(await e.api('abilityGrowth',{command:'delete',id,expectedVersion:node.updatedAt,detachLinks:true}));selected=node.parentId||'';history.length=0;e.render();e.toast('能力已删除');}catch(err){e.toast(err.message);await load({force:true});}finally{busy=false;}
+ }
+ let pickerSaving=false;
+ function closePicker(){const dialog=$('ability-picker');if(!dialog)return false;if(pickerSaving)return true;dialog.close();dialog.remove();return true;}
+ // This modal is separate from #editor so an unfinished task form remains intact.
+ function choose(selectedIds,onConfirm,options={}){
+  if(pickerSaving)return;closePicker();const allowed=D.parentChoices(snapshot(),taskRows,options.parentId||''),checked=new Set(selectedIds||[]),parents=new Set(nodes().map(n=>n.parentId).filter(Boolean)),leaves=D.choices(nodes()).filter(n=>!parents.has(n.id)&&(allowed===null||allowed.includes(n.id))),dialog=document.createElement('dialog'),version=snapshot().revision;
+  dialog.id='ability-picker';dialog.className='growth-dialog growth-picker-dialog';dialog.setAttribute('aria-labelledby','growth-picker-heading');
+  dialog.innerHTML=`<header class="growth-picker-heading"><h2 id="growth-picker-heading">关联能力</h2><button type="button" class="text-button" id="growth-picker-close" aria-label="关闭能力选择">取消</button></header><form id="growth-picker-form" class="growth-form"><div class="growth-error" data-growth-error role="alert" hidden></div>${leaves.length?`<label class="growth-field"><span>搜索能力</span><input id="growth-picker-search" type="search" placeholder="名称或所属能力" autocomplete="off"></label><div class="growth-picker-list">${leaves.map(n=>`<label class="growth-check" data-growth-choice="${esc(n.path.toLocaleLowerCase())}"><input type="checkbox" name="ability" value="${esc(n.id)}" ${checked.has(n.id)?'checked':''}><span>${esc(n.title)}${n.parentId?`<small>${esc(D.path(nodes(),n.id).slice(0,-1).map(p=>p.title).join(' / '))}</small>`:''}</span></label>`).join('')}</div><p id="growth-picker-none" class="growth-note" hidden>没有匹配的能力</p>`:'<div class="growth-empty">暂无可选能力</div>'}<button type="submit" class="primary full">确定</button></form>`;
+  document.body.appendChild(dialog);dialog.showModal();const form=$('growth-picker-form'),search=$('growth-picker-search');$('growth-picker-close').onclick=closePicker;
+  dialog.addEventListener('cancel',event=>{event.preventDefault();closePicker();});dialog.addEventListener('close',()=>{if(dialog.isConnected)dialog.remove();});
+  if(search)search.oninput=()=>{let count=0;form.querySelectorAll('[data-growth-choice]').forEach(row=>{row.hidden=!row.dataset.growthChoice.includes(search.value.trim().toLocaleLowerCase());if(!row.hidden)count++;});$('growth-picker-none').hidden=!!count;};
+  form.onsubmit=async event=>{event.preventDefault();if(pickerSaving)return;pickerSaving=true;const buttons=[...dialog.querySelectorAll('button')],error=form.querySelector('[data-growth-error]');buttons.forEach(b=>b.disabled=true);error.hidden=true;
+   try{const ids=[...form.querySelectorAll('input[name="ability"]:checked')].map(n=>n.value);await onConfirm(ids,version);pickerSaving=false;closePicker();}catch(err){formError(err,error);}finally{pickerSaving=false;buttons.forEach(b=>b.disabled=false);}
+  };
+ }
+ async function picker(taskId,options={}){
+  if(busy||pickerSaving)return;try{await load({tasks:true,render:false});const task=taskRows.find(t=>t.id===taskId);if(!task)throw Error('任务已不存在，请返回后刷新');const ids=snapshot().links.filter(l=>l.taskId===taskId).map(l=>l.abilityId);if(options.preselect)ids.push(options.preselect);
+   choose(ids,async(abilityIds,version)=>{accept(await e.api('abilityGrowth',{command:'link',taskId,abilityIds,expectedVersion:version}));e.render();e.toast('关联已保存');},{parentId:task.parentId||''});
+  }catch(err){e.toast(err.message);}
+ }
+ function connect(id){if(busy)return;frame('选择要关联的任务',`<div id="growth-task-choices"><label class="growth-field"><span>搜索任务</span><input type="search" id="growth-task-search" placeholder="输入任务名称" autocomplete="off"></label><div class="growth-picker-list">${taskRows.map(t=>`<button type="button" class="growth-task" data-growth-choose-task="${esc(t.id)}" data-growth-search-title="${esc(t.title.toLocaleLowerCase())}"><span><strong>${esc(t.title)}</strong><small>${t.status==='completed'?'已完成':'进行中'}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div><p class="growth-note" id="growth-task-none" ${taskRows.length?'hidden':''}>暂无任务</p></div>`);
+  const box=$('growth-task-choices');box.querySelectorAll('[data-growth-choose-task]').forEach(b=>b.onclick=async()=>{await e.closeEditor();picker(b.dataset.growthChooseTask,{preselect:id});});$('growth-task-search').oninput=()=>{let count=0;box.querySelectorAll('[data-growth-choose-task]').forEach(b=>{b.hidden=!b.dataset.growthSearchTitle.includes($('growth-task-search').value.trim().toLocaleLowerCase());if(!b.hidden)count++;});$('growth-task-none').hidden=!!count;};
+ }
+ function bind(){root.GoalDailyUI.bind(()=>e.render());document.querySelectorAll('[data-growth-inherit]').forEach(b=>b.onclick=()=>toggleInheritance(b));document.querySelectorAll('[data-growth-entry]').forEach(b=>b.onclick=()=>open());document.querySelectorAll('[data-growth-picker]').forEach(b=>b.onclick=()=>picker(b.dataset.growthPicker));if(e.state.page==='tasks'&&!e.state.abilityGrowthLoaded&&!request&&!fault)load();if(!$('growth-root'))return;
+  $('growth-back').onclick=back;if($('growth-retry'))$('growth-retry').onclick=()=>load();document.querySelectorAll('[data-growth-open]').forEach(b=>b.onclick=()=>open(b.dataset.growthOpen));document.querySelectorAll('[data-growth-add]').forEach(b=>b.onclick=()=>edit('',b.dataset.growthAdd));document.querySelectorAll('[data-growth-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.growthEdit));document.querySelectorAll('[data-growth-delete]').forEach(b=>b.onclick=()=>remove(b.dataset.growthDelete));document.querySelectorAll('[data-growth-connect]').forEach(b=>b.onclick=()=>connect(b.dataset.growthConnect));document.querySelectorAll('[data-growth-task]').forEach(b=>b.onclick=()=>root.GoalTasksUI.open(b.dataset.growthTask));document.querySelectorAll('[data-growth-more]').forEach(b=>b.onclick=()=>{limit+=20;const y=root.scrollY;e.render();root.scrollTo(0,y);});
+ }
+ function init(env){e=env;if(!e.state.abilityGrowth)e.state.abilityGrowth=empty();$('editor')?.addEventListener('close',()=>$('editor').classList.remove('growth-dialog'));document.addEventListener('visibilitychange',()=>{if(!document.hidden&&e.state.page==='growth'&&!$('editor')?.open)load();});}
+ root.AbilityGrowthUI={init,page,bind,load,open,back,picker,choose,closePicker,taskEntry,edit,viewKey:()=>selected};
+})(window);

@@ -5,7 +5,7 @@
   const tokens=[];const hold=html=>'\u0000'+(tokens.push(html)-1)+'\u0000';
   text=String(text).replace(/\\([\\`*_{}\[\]()#+.!|>~-])|`([^`\n]+)`/g,(_,literal,code)=>hold(literal!==undefined?esc(literal):'<code>'+esc(code)+'</code>'));
   text=text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,label,url)=>{try{const u=new URL(url);if(u.username||u.password)return label;return hold('<button class="inline-link" data-chat-url="'+esc(u.href)+'">'+esc(label)+'</button>');}catch{return label;}});
-  text=esc(text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/__([^_\n]+)__/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
+  text=esc(text).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/__([^_]+)__/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
   return text.replace(/\u0000(\d+)\u0000/g,(_,i)=>tokens[+i]||'');
  }
  function opening(line){const m=/^\s*(`{3,}|~{3,})([^\r\n]*)$/.exec(line);return m&&!(m[1][0]==='`'&&m[2].includes('`'))?{mark:m[1][0],length:m[1].length,language:m[2].trim().split(/\s/)[0]||''}:null;}

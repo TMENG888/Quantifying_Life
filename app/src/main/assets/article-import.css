@@ -1,0 +1,12 @@
+.article-dialog{--feishu-secondary:var(--muted);max-height:calc(100dvh - 32px);overscroll-behavior:contain}
+.article-dialog .feishu-head h2{font-size:20px;margin:0}
+.article-dialog .feishu-head button{font-size:28px}
+.article-dialog .feishu-title{font-size:21px;line-height:1.45}
+.article-dialog .feishu-source,.article-dialog .feishu-summary{color:var(--muted)}
+.article-dialog .feishu-original article pre{overflow:auto;max-width:100%}
+.article-dialog .feishu-original article table{display:block;overflow:auto;max-width:100%}
+.article-dialog .feishu-original article img{display:block;object-fit:contain}
+.article-dialog .feishu-warnings{margin-top:16px}
+.article-dialog[open]{animation:article-appear 180ms ease-out}
+@keyframes article-appear{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.article-dialog[open]{animation:none}}

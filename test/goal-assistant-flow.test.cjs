@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const D=require('../app/src/main/assets/goal-domain.js');
 const source=fs.readFileSync(require.resolve('../app/src/main/assets/goal-assistant.js'),'utf8');
 const clone=value=>JSON.parse(JSON.stringify(value));
-const proposal=[{ref:'goal',kind:'goal',title:'完成学习项目',area:'learning',targetAmount:1,targetUnit:'项成果',deadline:'2026-11-30T18:00'},
- {ref:'action',kind:'task',title:'实现第一个练习',area:'learning',targetAmount:2,targetUnit:'个练习',parentRef:'goal',plannedMinutes:30}];
+const proposal=[{ref:'goal',kind:'goal',title:'完成学习项目',area:'learning',targetAmount:2,targetUnit:'项',deadline:'2026-11-30T18:00'},
+ {ref:'action',kind:'task',title:'实现第一个练习',area:'learning',targetAmount:2,targetUnit:'项',parentRef:'goal',plannedMinutes:30}];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fixture(saved){
  const store=clone(saved||{goalTasks:[],messages:[]}),state={goalTasks:[],messages:clone(store.messages),chatSession:{id:'session-test'},candidates:[{type:'work_note',note:'原工作日志候选'}],changes:[]},calls=[],toasts=[],faults={},responses=[],buttons=[];

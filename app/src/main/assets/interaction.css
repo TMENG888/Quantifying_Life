@@ -22,11 +22,25 @@ html[data-input-mode="pointer"] .primary:hover:not(:disabled) { background:var(-
 @keyframes goal-check-in{from{opacity:0;transform:rotate(45deg) scale(.6)}to{opacity:1;transform:rotate(45deg) scale(1)}}
 /* Both directions interpolate; releasing a finger no longer snaps opacity back. */
 :is(button,a,summary,[role="button"]){transition:opacity 110ms ease-out,background-color 140ms ease-out}
-dialog[open]:not(.document-dialog){animation:dialog-appear 160ms cubic-bezier(.2,.75,.25,1)}
-@keyframes dialog-appear{from{opacity:.6;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+dialog[open]:not(.document-dialog):not(.chat-drawer){animation:dialog-appear 260ms cubic-bezier(.22,.8,.25,1)}
+@keyframes dialog-appear{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 #main { overflow-anchor: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-ui-pressed] { transition: none !important; }
   .goal-check>span,.goal-check>span::after{transition:none!important;animation:none!important}
   dialog[open]{animation:none!important}
 }
+
+[data-ui-dismissing]{pointer-events:none!important}
+dialog[open]:not(.document-dialog):not(.chat-drawer)::backdrop{animation:dialog-backdrop-in 220ms ease-out}
+dialog[data-ui-dismissing]::backdrop{animation:dialog-backdrop-out 180ms ease-in forwards!important}
+/* Full-screen documents return to the page, never shrink into a dialog or dim it. */
+dialog.document-dialog::backdrop{background:transparent;animation:none!important}
+@keyframes dialog-backdrop-in{from{opacity:0}to{opacity:1}}
+@keyframes dialog-backdrop-out{from{opacity:1}to{opacity:0}}
+.view-outgoing{pointer-events:none!important;user-select:none!important}
+@media(prefers-reduced-motion:reduce){dialog::backdrop{animation:none!important}}
+
+/* Passive notifications must not intercept composer taps after an error. */
+#toast{pointer-events:none}
+

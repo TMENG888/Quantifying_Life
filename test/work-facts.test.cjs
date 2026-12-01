@@ -37,19 +37,15 @@ test('missing records are unknown activity, not confidently zero hours',()=>{
  assert.doesNotMatch(F.reply(F.query('今天工作多久',now),[],now).answer,/净工作.*0/);
  assert.match(F.guard('你今天工时为0分钟。',F.context([],[],D.questionPeriod('今天',now),now)).answer,/不能据此判断实际工时为零/);
 });
-test('already ended clock gives status and exact facts without creating updates',()=>{
- const before=JSON.stringify(row);let err;try{A.clockActions(A.clockRequest('现在下班',now),[row],now);}catch(e){err=e;}assert.ok(err.workStatus);assert.match(err.message,/19:13 下班/);assert.match(err.message,/8 小时 5 分/);assert.match(err.message,/不需要重复打卡/);assert.deepEqual(err.citations,[row.id]);assert.equal(JSON.stringify(row),before);
- assert.throws(()=>A.prepare([{kind:'end_work',recordId:row.id}],[row],[row.id],now),e=>e.workStatus===true&&e.message.includes('8 小时 5 分'));
- assert.equal(A.clockRequest('我现在已经下班了 然后你可以帮我打一下',now).kind,'end_work');
- assert.throws(()=>A.clockActions({kind:'end_work'},[{...row,date:'2026-10-12',workEnd:'2026-10-12T19:13:00'}],now),/先记录上班/);
-});
+test('removed end-work actions cannot mutate historical completed shifts',()=>{const before=JSON.stringify(row);assert.throws(()=>A.clockActions({kind:'end_work'},[row],now),/不再登记/);assert.throws(()=>A.prepare([{kind:'end_work',recordId:row.id}],[row],[row.id],now));assert.equal(A.clockRequest('我现在已经下班了 然后你可以帮我打一下',now),null);assert.equal(JSON.stringify(row),before);});
+
 test('explicit correction still prepares a preview, preserves old data until confirmed',()=>{
  const a=A.prepare([{kind:'update_record',recordId:row.id,patch:{workEnd:'2026-10-13T20:00:00'}}],[row],[row.id],now)[0];assert.equal(a.before.workEnd,row.workEnd);assert.equal(a.after.durationMinutes,532);assert.equal(a.after.workEnd,'2026-10-13T20:00:00');assert.equal(row.workEnd,'2026-10-13T19:13:00');
 });
 test('topic/update retrieval carries computed timings even when base selection changes',()=>{
  const tagged={...row,tags:['测试项目']},topic=W.context([tagged],[],'测试项目工作多久',{...plan,intent:'topic',topic:'测试项目'},now);assert.equal(topic.records[0].workTiming.wholeShift.netMinutes,485);assert.equal(topic.workTiming.totals.netMinutes,485);
  const update=C.focusedContext([{...row,workEnd:'',date:'2026-10-12',workStart:'2026-10-12T09:38:00',breaks:[],durationMinutes:0}],[],'更正昨天工作记录',{...plan,intent:'update',dateStart:'',dateEnd:''},[],now);assert.ok(update.records[0].workTiming);
- assert.match(C.prompt(plan,'今天工作多久',D.localTime(now),{}),/严禁再减restMinutes/);
+ assert.match(C.prompt(plan,'今天工作多久',D.localTime(now),{}),/不能从新打卡推断工作时长/);
 });
 test('topic-constrained work facts cannot silently include unrelated shifts or generic book advice',()=>{
  const own={...row,id:'project-a',tags:['甲项目']},other={...row,id:'project-b',tags:['乙项目']};

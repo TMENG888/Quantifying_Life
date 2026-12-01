@@ -20,6 +20,7 @@
  function fresh(report,pages,records,cache=new Map(),ready=null){
   if(report.analyzerVersion!==VERSION||!Array.isArray(report.pageIds)||!report.pageIds.length)return false;
   const selected=report.pageIds.map(id=>pages.find(p=>p.id===id));if(selected.some(p=>!p)|| (ready?selected.some(p=>!ready.has(p.id)):eligible(selected,records).length!==selected.length))return false;
+  if(report.nativeDiscoveryVersion)return selected.every(p=>Number(p.updatedAt)===Number(report.pageVersions?.[p.id]))&&Object.entries(report.sourceVersions||{}).every(([id,v])=>Number(records.find(r=>r.id===id)?.updatedAt)===Number(v));
   return report.signature===task(selected,records,cache).signature;
  }
  // Every topic gets a local audit; every distinct topic pair is eventually compared, not just keyword neighbors.

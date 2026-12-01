@@ -3,7 +3,7 @@
  // Cache only ordinary list/detail views. Maps, chat, timers and model forms
  // retain their own lifecycle, input connection and permission handling.
  const cache=new Map(),LIMIT=5,keys=['data-record','data-goal-row','data-goal-open','data-goal-progress-entry','data-record-list','data-record-tab','data-evidence-day','data-calendar-bar'];
- let current='',currentCacheable=false,animation=null,pressed=null,origin=null;
+ let current='',currentCacheable=false,animation=null,outgoing=null,outgoingAnimation=null,outgoingEntry=null,outgoingIds=[],outgoingTimer=null,pressed=null,origin=null;
  const counters={created:0,patched:0,skipped:0,restored:0};
  function key(n){if(n.nodeType!==1)return '';if(n.id)return 'id:'+n.id;for(const a of keys)if(n.hasAttribute(a))return n.tagName+':'+a+':'+n.getAttribute(a);return '';}
  function same(a,b){return a.nodeType===b.nodeType&&(a.nodeType!==1||a.tagName===b.tagName&&key(a)===key(b));}
@@ -30,20 +30,30 @@
   }
   while(cursor){const nextNode=cursor.nextSibling;parent.removeChild(cursor);cursor=nextNode;}
  }
- function stop(){animation?.cancel();animation=null;}
+ function releaseOutgoing(){if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}const shell=outgoing,entry=outgoingEntry;outgoing=null;outgoingEntry=null;outgoingAnimation?.cancel();outgoingAnimation=null;if(shell&&entry){while(shell.firstChild)entry.nodes.append(shell.firstChild);}for(const [el,id]of outgoingIds)el.id=id;outgoingIds=[];shell?.remove();}
+ function stop(){animation?.cancel();animation=null;releaseOutgoing();}
+ function snapshot(main){
+  if(!currentCacheable||!current||current.startsWith('chat')||!main.firstChild||root.ViewMotion?.reduced()||!main.animate||main.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return null;
+  const rect=main.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null;
+  const shell=document.createElement(main.tagName);shell.className=main.className;shell.setAttribute('aria-hidden','true');shell.inert=true;shell.classList.add('view-outgoing');const css=root.getComputedStyle(main);
+  Object.assign(shell.style,{position:'fixed',left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:Math.min(rect.height,root.innerHeight-rect.top)+'px',minHeight:'0',margin:'0',padding:css.padding,overflow:'hidden',pointerEvents:'none',zIndex:'6',background:css.backgroundColor==='rgba(0, 0, 0, 0)'?'var(--bg)':css.backgroundColor});return shell;
+ }
  function enter(main,direction){
-  stop();if(!main.animate||root.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
-  animation=main.animate([{opacity:.72,transform:'translateX('+(direction==='back'?-10:10)+'px)'},{opacity:1,transform:'translateX(0)'}],{duration:160,easing:'cubic-bezier(.2,.65,.3,1)'});
+  if(!main.animate||root.document.hidden||root.matchMedia?.('(prefers-reduced-motion: reduce)').matches){releaseOutgoing();return;}
+  // A full-width page cannot translate sideways without extending document scroll bounds.
+  // Crossfade retained pages instead; inner row motion remains independently animated.
+  animation=main.animate([{opacity:.25},{opacity:1}],{duration:200,easing:'ease-out'});
+  if(outgoing){document.body.append(outgoing);outgoingAnimation=outgoing.animate([{opacity:1},{opacity:0}],{duration:180,easing:'ease-out'});const shell=outgoing;outgoingAnimation.onfinish=()=>{if(outgoing===shell)releaseOutgoing();};outgoingTimer=setTimeout(()=>{if(outgoing===shell)releaseOutgoing();},320);}
   animation.onfinish=()=>{animation=null;};
  }
  function render(main,html,view,options={}){
   const changed=current!==view,oldY=options.previousScroll?.y??root.scrollY,oldX=options.previousScroll?.x??root.scrollX;
   let cached=cache.get(view),entry=cache.get(current);
-  const positions=!changed&&options.transition==='list'?root.ViewMotion?.capture(main):null;
+  const positions=!changed&&entry?.html!==html&&options.motion!==false&&options.cache&&options.transition!=='none'?root.ViewMotion?.capture(main):null;
   if(changed){
-   root.ViewMotion?.stop();
-   stop();clearPress();
-   if(currentCacheable){entry=entry||{};entry.x=oldX;entry.y=oldY;entry.nodes=document.createDocumentFragment();while(main.firstChild)entry.nodes.append(main.firstChild);cache.delete(current);cache.set(current,entry);}
+   root.ViewMotion?.stop('layout');root.ViewMotion?.stop('exit');
+   stop();clearPress();if(options.motion!==false)outgoing=snapshot(main);
+   if(currentCacheable){entry=entry||{};entry.x=oldX;entry.y=oldY;entry.nodes=document.createDocumentFragment();if(outgoing){outgoingEntry=entry;outgoingIds=[...main.querySelectorAll('[id]')].map(el=>[el,el.id]);for(const [el]of outgoingIds)el.removeAttribute('id');}while(main.firstChild)(outgoing||entry.nodes).append(main.firstChild);cache.delete(current);cache.set(current,entry);}
    else main.textContent='';
    if(cached?.nodes){main.append(cached.nodes);counters.restored++;}else cached=null;
   }

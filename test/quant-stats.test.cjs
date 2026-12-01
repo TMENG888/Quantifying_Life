@@ -27,8 +27,15 @@ test('invalid evidence coordinates and invented quote make labels unusable',()=>
  const wrong=row('x');wrong.quantLabels.evidence[0].quote='不存在的原文';assert.equal(Q.current(wrong),false);const r=row('y');r.quantLabels.evidence[0].start=-1;assert.equal(Q.current(r),false);assert.equal(Q.summarize(data([])).buckets.length,0);
 });
 
-test('phone uses encrypted illustration key and background job; bridge never accepts an arbitrary model override',()=>{
- const java=fs.readFileSync(require.resolve('../app/src/main/java/com/insight/quantlife/QwenTransport.java'),'utf8');assert.match(java,/imageGeneration/);assert.match(java,/enable_thinking/);assert.doesNotMatch(java,/sk-[\w.-]{8}/);
- const main=fs.readFileSync(require.resolve('../app/src/main/java/com/insight/quantlife/MainActivity.java'),'utf8');assert.match(main,/case "quantLabelStatus"/);assert.match(main,/QwenLabelingService.schedule\(MainActivity.this\)/);
+test('phone cancels old statistics jobs on upgrade without consuming illustration credentials or altering saved labels',()=>{
+ const read=name=>fs.readFileSync(require.resolve('../app/src/main/java/com/insight/quantlife/'+name+'.java'),'utf8');
+ const main=read('MainActivity'),service=read('QwenLabelingService'),classification=read('WikiClassificationService'),boot=read('TrackingBootReceiver');
+ assert.match(main,/super\.onCreate\(state\);QwenLabelingService\.disable\(this\)/);
+ assert.doesNotMatch(main,/QwenLabelingService\.schedule\(/);
+ assert.match(boot,/QwenLabelingService\.disable\(c\)/);assert.doesNotMatch(boot,/QwenLabelingService\.schedule/);
+ assert.match(service,/boolean configured\(Context context\)\{return false;\}/);
+ assert.doesNotMatch(service,/imageGeneration|apiKey|InformationTransport|ModelRequests|db\.(?:delete|update|execSQL)/);
+ assert.match(classification,/WikiBackgroundService\.schedule\(context\)/);assert.match(read('WikiBackgroundService'),/ModelRequests\.ask\(this,request\)/);assert.doesNotMatch(read('WikiBackgroundService'),/imageGeneration|InformationTransport/);assert.doesNotMatch(classification,/QwenLabelingService\.schedule/);
  const manifest=fs.readFileSync(require.resolve('../app/src/main/AndroidManifest.xml'),'utf8');assert.match(manifest,/QwenLabelingService.*BIND_JOB_SERVICE.*exported="false"/);
+ const index=fs.readFileSync(require.resolve('../app/src/main/assets/index.html'),'utf8');assert.doesNotMatch(index,/(?:quant-dashboard|evidence-dashboard|domain-dashboard)\.(?:js|css)/);
 });

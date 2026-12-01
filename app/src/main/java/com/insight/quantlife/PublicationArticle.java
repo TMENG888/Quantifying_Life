@@ -32,8 +32,10 @@ public final class PublicationArticle {
             for(int i=0;i<paragraphs.length;i++){blocks.add(paragraphs[i]);if(positions.containsKey(i+1))blocks.addAll(positions.get(i+1));}
             body=String.join("\n\n",blocks);
         }
+        JSONObject cover=null;JSONArray channels=source.optJSONArray("channels");if(channels!=null&&channels.length()>0){JSONObject selected=channels.getJSONObject(0);for(int c=0;c<channels.length();c++)if("douyin".equals(channels.getJSONObject(c).optString("key"))){selected=channels.getJSONObject(c);break;}JSONObject asset=selected.optJSONObject("cover");if(asset!=null)cover=RecordMedia.fromBytes(context,Files.readAllBytes(library.assetFile(source.getString("id"),asset.getString("sha256")).toPath()),"文章封面");}
+        JSONObject learningBook=source.optJSONObject("learningBook");if(learningBook!=null){learningBook=new JSONObject(learningBook.toString());JSONObject bookAsset=source.optJSONObject("bookCover");if(bookAsset!=null)learningBook.put("coverImage",RecordMedia.fromBytes(context,Files.readAllBytes(library.assetFile(source.getString("id"),bookAsset.getString("sha256")).toPath()),"认知网书架封面"));}
         long time=source.getLong("importedAt");String date=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date(time));
-        return new JSONObject().put("id",id).put("type","creation").put("title",source.getString("title")).put("note",body).put("images",images)
+        return new JSONObject().put("coverImage",cover).put("learningBook",learningBook).put("collectionKeyword",source.optString("keyword")).put("id",id).put("type","creation").put("title",source.getString("title")).put("note",body).put("images",images)
             .put("date",date).put("createdAt",time).put("durationMinutes",0).put("tags",new JSONArray()).put("creatorPlatform","").put("creationStatus","draft").put("publishedUrl","")
             .put("knowflowImageMap",imageMap).put("knowflowRevision",source.optJSONObject("revision")).put("source","knowflow-zip").put("publicationPackageId",source.getString("id")).put("knowflowCreationId",source.optString("sourceId"));
     }

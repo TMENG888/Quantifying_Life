@@ -138,8 +138,8 @@ dialog::backdrop { background:var(--color-backdrop); }
 .markdown pre { background:var(--soft); color:var(--ink); }
 .markdown blockquote { border-color:var(--color-rule-2); color:var(--muted); }
 .markdown th { background:var(--soft); color:var(--ink); }
-dialog.chat-drawer { background:var(--surface); color:var(--ink); box-shadow:none; }
-.chat-drawer::backdrop { background:var(--color-backdrop); }
+dialog.chat-drawer { background:transparent; color:var(--ink); box-shadow:none; }
+.chat-drawer::backdrop { background:transparent; }
 .drawer-search { background:var(--bg); }
 .drawer-new, .drawer-session.current { background:var(--soft); color:var(--green); }
 .drawer-session small, .drawer-results h3, .drawer-footer small { font-size:var(--text-xs); }
@@ -251,7 +251,7 @@ input,select,textarea{border-color:var(--color-rule-2)}
 
 
 /* Flat groups, rather than a wall of decorated cards. */
-main { padding-top:0; }
+main, .work-mode main { padding-top:0; }
 .page-title,.thoughts-heading { font-size:20px; margin:16px 0; }
 .page-bar { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px; }
 .page-bar h1 { margin:0;font-size:19px;font-weight:600; }
@@ -283,7 +283,7 @@ button:enabled:active { opacity:.65; }
 .record-navigation { background:var(--bg);gap:8px;margin:0;min-height:56px; }
 .record-navigation .record-tabs { margin:0;min-width:180px; }
 .record-tabs { gap:16px;margin-bottom:12px; }
-.record-tabs button { min-width:48px;padding:12px 4px;font-size:16px; }
+.record-tabs button, .work-mode .record-tabs button { min-width:48px;min-height:48px;padding:12px 4px;font-size:16px;border-radius:0; }
 .topic-entry { border:0;background:transparent;color:var(--green);padding:8px 0;font-size:14px; }
 .topic-entry[aria-pressed=true] { background:transparent;color:var(--green); }
 .compact-summary { display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:14px;padding:12px 0; }
@@ -339,7 +339,7 @@ dialog { border:0;border-radius:12px; }
 .doc-draft-card { border-radius:0;border:0;border-bottom:1px solid var(--line); }
 .doc-code-card { border-radius:6px; }
 .document-tools { background:var(--surface); }
-@media(min-width:600px) { main { padding-inline:24px; }.panel { border-radius:6px; } }
+@media(min-width:600px) { main, .work-mode main { padding-inline:24px; }.panel { border-radius:6px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition:none!important;scroll-behavior:auto!important; } }
 
 

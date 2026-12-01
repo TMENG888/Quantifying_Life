@@ -7,14 +7,14 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 const guide = read('app/src/main/assets/user-guide.html');
 
 test('offline guide covers each user workflow and important limitations', () => {
-  for (const text of ['第一次使用', 'API Key', '净工作时间', '待确认的记录', '截图', '紫色虚线', '恢复只合并原始记录', '验证码', '最近任务预览']) assert.ok(guide.includes(text), text);
+  for (const text of ['第一次使用', 'API Key', '上班打卡', '待确认的记录', '截图', '紫色虚线', '恢复只合并原始记录', '验证码', '最近任务预览']) assert.ok(guide.includes(text), text);
   assert.equal((guide.match(/<details(?: open)?>/g) || []).length, 15);
   assert.equal((guide.match(/<\/details>/g) || []).length, 15);
 });
 test('bundled guide has no executable or external resources', () => {
   assert.doesNotMatch(guide, /<script|<iframe|<img|<link|on\w+\s*=|(?:src|href)\s*=/i);
   assert.ok(read('app/src/main/assets/app.js').includes("fetch('user-guide.html')"));
-  assert.ok(read('app/src/main/assets/chat-ui.js').includes('data-action="user-guide"'));
+  assert.ok(read('app/src/main/assets/chat-ui.js').includes('id="chat-user-guide"'));
 });
 test('repository manual contains the same guidance as the in-app guide', () => {
   const manual = read('docs/用户使用说明.md');
@@ -26,8 +26,8 @@ test('screenshot policy permits system capture without adding capture permission
   assert.doesNotMatch(read('app/src/main/AndroidManifest.xml'), /WRITE_EXTERNAL_STORAGE|CAPTURE_VIDEO_OUTPUT|MANAGE_EXTERNAL_STORAGE/);
 });
 test('version identifiers agree for the new signed upgrade', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.25.3');
-  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.25.3');
-  assert.match(read('app/build.gradle'), /versionCode 89/);
-  assert.match(read('tools/build.ps1'), /'--version-code','89','--version-name','1.25.3'/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.27.57');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.27.57');
+  assert.match(read('app/build.gradle'), /versionCode 157/);
+  assert.match(read('tools/build.ps1'), /'--version-code','157','--version-name','1.27.57'/);
 });

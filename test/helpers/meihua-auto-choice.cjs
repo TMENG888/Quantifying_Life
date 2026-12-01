@@ -1,0 +1,2 @@
+// Legacy regressions explicitly accept the first eligible method. New choice tests do not install this helper.
+module.exports=A=>{let state;const init=A.init;A.init=env=>{state=env.state;init(env);};for(const name of ['reply','confirmClarification','retry']){const run=A[name];A[name]=async(...args)=>{const result=await run(...args);const pending=state.messages.at(-1);if(pending?.divination?.status==='needs_method')await A.confirmMethod(pending.id,pending.divination.methodOptions[0].id);return result;};}};

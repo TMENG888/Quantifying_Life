@@ -39,7 +39,16 @@ test('integrated calendar replaces separate modules, renders bars and safely esc
  const index=fs.readFileSync(require.resolve('../app/src/main/assets/index.html'),'utf8'),topic=fs.readFileSync(require.resolve('../app/src/main/assets/topic-insights.js'),'utf8');
  a.doesNotMatch(index,/quant-dashboard|information-dashboard/);a.doesNotMatch(topic,/QuantDashboard|InformationDashboard/);
 });
-test('production worker uses the main DeepSeek profile with bounded concurrency and retries',()=>{
+test('retired dashboard worker cannot analyze records or restart through legacy retry paths',()=>{
  const java=fs.readFileSync(require.resolve('../app/src/main/java/com/insight/quantlife/QwenLabelingService.java'),'utf8');
- a.match(java,/InformationUnits.step/);a.match(java,/InformationTransport.MAX_PARALLEL/);a.match(java,/InformationTransport.config\(ModelRequests.settings/);a.match(java,/InformationTransport.information/);a.doesNotMatch(java,/QwenTransport.information|QwenBudget.MAX_PARALLEL|QwenLabels.step|QwenLabels.needs/);a.match(java,/retryAt/);
+ a.match(java,/private static final int JOB=7305/);
+ a.match(java,/scheduler\.cancel\(JOB\)/);a.match(java,/context\.stopService/);
+ a.match(java,/void schedule\(Context context\)\{disable\(context\);\}/);
+ a.match(java,/JSONObject retry\([^]*?disable\(context\);return status\(context,db\);/);
+ a.match(java,/boolean onStartJob\(JobParameters params\)\{disable\(this\);return false;\}/);
+ a.match(java,/boolean onStopJob\(JobParameters params\)\{return false;\}/);
+ a.match(java,/\.put\("state","disabled"\)/);a.match(java,/\.put\("parallel",0\)/);
+ a.doesNotMatch(java,/InformationUnits\.step|InformationTransport\.|ModelRequests\.settings|QwenTransport\.|QwenLabels\.step|scheduler\.schedule|new Thread|Executors\./);
+ // Old label payloads and source records remain available for existing backup/export calculations.
+ a.doesNotMatch(java,/db\.(?:delete|update|execSQL)\(/);
 });

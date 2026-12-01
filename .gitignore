@@ -12,6 +12,7 @@ node_modules/
 !.env.example
 *.apk
 *.aab
+*.apk.idsig
 *.db
 *.db-shm
 *.db-wal

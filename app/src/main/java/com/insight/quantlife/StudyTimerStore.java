@@ -49,35 +49,24 @@ public final class StudyTimerStore {
         JSONObject timing=new JSONObject().put("id",s.getString("id")).put("startedAt",start).put("endedAt",end).put("durationMs",ms).put("recoveredAfterReboot",s.optBoolean("recoveredAfterReboot")).put("limitReached",s.optBoolean("limitReached"));
         return new JSONObject().put("id","study-"+s.getString("id")).put("type","learning").put("date",s.getString("date")).put("title","").put("studyInput",s.optString("title")).put("platform","").put("contentType","other").put("durationMinutes",ms/60000d).put("note","").put("tags",new JSONArray()).put("url","").put("source","manual").put("createdAt",start).put("studyTiming",timing);
     }
-    public static synchronized JSONObject execute(SQLiteDatabase db,JSONObject p,MeditationStore.Clock c)throws Exception{
+    /** Freeze unfinished legacy stopwatches once; never delete their data or create a record. */
+    public static synchronized void retire(SQLiteDatabase db,MeditationStore.Clock c)throws Exception{
         create(db);db.beginTransaction();try{
-            String command=p.optString("command","status"),id=p.optString("id");JSONObject active=snapshot(db,c).optJSONObject("active");
-            if(!"status".equals(command)&&!id.matches("[A-Za-z0-9_-]{8,80}"))throw new Exception("学习计时编号无效");
-            if("start".equals(command)){
-                if(active!=null&&!id.equals(active.getString("id")))throw new Exception("已有学习正在计时，请先结束");
-                if(find(db,id)==null)put(db,new JSONObject().put("id",id).put("state","running").put("startedAt",c.wall()).put("date",local(c.wall(),"yyyy-MM-dd")).put("segmentElapsed",c.elapsed()).put("boot",c.boot()).put("accumulatedMs",0).put("checkpointMs",0).put("title",""));
-            }else if(!"status".equals(command)){
-                JSONObject s=find(db,id);if(s==null)throw new Exception("找不到这次学习计时，请刷新后重试");recover(s,c);String state=s.getString("state");
-                if("discard".equals(command)){
-                    if("finished".equals(state))throw new Exception("已保存的学习记录请到记录中删除");db.delete("study_timers","id=? AND finished=0",new String[]{id});
-                }else{
-                    if(p.has("title")&&!"finished".equals(state)){String title=p.getString("title").trim();if(title.length()>300)throw new Exception("学习内容最多300字");s.put("title",title);}
-                    if("finish".equals(command)){
-                        if(!"finished".equals(state)){
-                            s.put("accumulatedMs",elapsed(s,c)).put("endedAt",c.wall()).put("state","finished");
-                            // Finish prepares only a recoverable draft. It never inserts a learning record.
-                            s.put("draft",record(s,c));
-                        }
-                    }else if("pause".equals(command)){
-                        if("running".equals(state))s.put("accumulatedMs",elapsed(s,c)).put("state","paused");
-                    }else if("resume".equals(command)){
-                        if("paused".equals(state)){if(s.optBoolean("limitReached"))throw new Exception("本次已达7天，请结束记录后重新开始");s.put("state","running").put("segmentElapsed",c.elapsed()).put("boot",c.boot());}
-                    }else if(!"title".equals(command))throw new Exception("未知学习计时操作");
-                    put(db,s);if("finish".equals(command))active=s;
+            try(Cursor cur=db.rawQuery("SELECT payload FROM study_timers WHERE finished=0",null)){
+                while(cur.moveToNext()){
+                    JSONObject s=new JSONObject(cur.getString(0));
+                    if(!s.optBoolean("retired")){
+                        recover(s,c);s.put("accumulatedMs",elapsed(s,c)).put("state","paused").put("retired",true);
+                        put(db,s);
+                    }
                 }
             }
-            JSONObject result=snapshot(db,c);if("finish".equals(command)&&active!=null)result.put("draft",active.getJSONObject("draft"));
-            db.setTransactionSuccessful();return result;
+            db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+    }
+    public static synchronized JSONObject execute(SQLiteDatabase db,JSONObject p,MeditationStore.Clock c)throws Exception{
+        retire(db,c);
+        if(!p.optString("command","status").equals("status"))throw new Exception("学习计时功能已移除，请直接填写学习记录");
+        return new JSONObject().put("active",JSONObject.NULL).put("retired",true);
     }
 }

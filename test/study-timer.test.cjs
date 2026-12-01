@@ -26,7 +26,18 @@ test('timer UI shows elapsed time from anchor, no screen-reader announcements ev
 test('double start uses one command, finish opens the exact persisted learning record',async()=>{const t=browser();await settle();t.api.bind();let release;t.setGate(new Promise(r=>release=r));const first=t.entry.onclick();await settle();assert.equal(t.entry.disabled,true);await t.entry.onclick();assert.equal(t.calls.filter(c=>c.command==='start').length,1);release();await first;t.setGate(null);t.api.bind();await t.elements.get('study-finish').onclick();assert.equal(t.opened.id,'study-'+t.calls.find(c=>c.command==='start').id);assert.equal(t.env.state.page,'learning');});
 test('failed finish leaves a recoverable same operation id, status cannot start another timer',async()=>{const t=browser();await settle();t.api.bind();await t.entry.onclick();t.loseFinish();await t.elements.get('study-finish').onclick();assert.match(t.toasts.at(-1),/可重试/);t.api.bind();assert.equal(t.elements.get('study-start').textContent,'继续填写学习记录');assert.equal(t.calls.filter(c=>c.command==='start').length,1);});
 test('background title checkpoint does not lock finish controls or upload notes to an LLM',async()=>{const t=browser();await settle();t.api.accept({active:{id,state:'running',durationMs:0,startedAt:begin,title:''}});t.api.bind();t.elements.get('study-title').oninput({target:{value:'阅读一篇文章'}});assert.equal(t.elements.get('study-title').onchange,undefined);t.handlers.visibilitychange();assert.ok(t.calls.every(c=>!c.messages));assert.match(t.api.page(),/阅读一篇文章/);});
-test('native persistence uses monotonic elapsed clock, transaction and a single-active constraint',()=>{const java=fs.readFileSync(__dirname+'/../app/src/main/java/com/insight/quantlife/StudyTimerStore.java','utf8');assert.match(java,/c\.elapsed\(\)-s\.optLong\("segmentElapsed"\)/);assert.match(java,/create unique index.*where finished=0/i);assert.match(java,/db\.beginTransaction\(\)/);assert.match(java,/s\.put\("draft",record\(s,c\)\)/);assert.doesNotMatch(java,/writer\.save/);assert.match(java,/recoveredAfterReboot/);});
+test('native retirement freezes unfinished learning timers once and refuses starts without deleting prior data',()=>{
+ const java=fs.readFileSync(__dirname+'/../app/src/main/java/com/insight/quantlife/StudyTimerStore.java','utf8'),main=fs.readFileSync(__dirname+'/../app/src/main/java/com/insight/quantlife/MainActivity.java','utf8');
+ const retirement=java.slice(java.indexOf('public static synchronized void retire')),execute=java.slice(java.indexOf('public static synchronized JSONObject execute'));
+ assert.match(retirement,/db\.beginTransaction\(\)/);assert.match(retirement,/SELECT payload FROM study_timers WHERE finished=0/);
+ assert.match(retirement,/if\(!s\.optBoolean\("retired"\)\)/);
+ assert.match(retirement,/recover\(s,c\);s\.put\("accumulatedMs",elapsed\(s,c\)\)\.put\("state","paused"\)\.put\("retired",true\)/);
+ assert.match(retirement,/put\(db,s\)/);assert.match(java,/c\.elapsed\(\)-s\.optLong\("segmentElapsed"\)/);
+ assert.match(execute,/retire\(db,c\)/);assert.match(execute,/!p\.optString\("command","status"\)\.equals\("status"\)/);
+ assert.match(execute,/学习计时功能已移除/);assert.match(execute,/put\("active",JSONObject.NULL\)\.put\("retired",true\)/);
+ assert.doesNotMatch(retirement,/db\.delete|DROP TABLE|DELETE FROM|writer\.save|put\("draft",record/);
+ assert.match(main,/StudyTimerStore\.retire\(db,MeditationStore\.clock\(MainActivity\.this\)\)/);
+});
 test('late metadata enrichment cannot overwrite a draft edited while its request was pending',async()=>{
  const t=browser();await settle();t.api.bind();await t.entry.onclick();
  let release;t.setEnrich(record=>new Promise(resolve=>{release=()=>resolve({record:{...record,title:'迟到的AI标题',note:'迟到内容'}});}));

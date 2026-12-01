@@ -16,7 +16,7 @@ public final class WikiInsightStore {
   for(int i=0;i<pageIds.length();i++){String id=pageIds.getString(i);JSONObject page=row(db,"wiki_pages",id);if(page==null||page.optBoolean("partial")||page.optBoolean("notesTruncated")||page.optInt("compilerVersion")!=2||page.getLong("updatedAt")!=pageVersions.getLong(id))throw new Exception("知识页已变化，发现结果等待重新分析");
    JSONArray sources=page.getJSONArray("sourceIds"),indexed=page.optJSONArray("indexSourceIds");if(indexed==null)indexed=sources;
    JSONObject pv=page.getJSONObject("sourceVersions");for(String rid:ids(indexed)){JSONObject r=row(db,"records",rid);if(r==null||r.optLong("updatedAt")!=pv.getLong(rid))throw new Exception("知识页来源已变化，请等待重新整理");}
-   if(!ids(indexed).equals(ids(sources))||!ids(indexed).equals(matching(db,page)))throw new Exception("主题来源集合已变化，请等待重新整理");
+   if(!ids(indexed).equals(ids(sources))||!(report.optInt("nativeDiscoveryVersion")>0?WikiReadStore.fresh(db,page):ids(indexed).equals(matching(db,page))))throw new Exception("主题来源集合已变化，请等待重新整理");
    expected.addAll(ids(sources));pages.put(id,page);
   }
   Set<String> actual=new HashSet<>();Iterator<String> it=versions.keys();while(it.hasNext()){String id=it.next();actual.add(id);JSONObject r=row(db,"records",id);if(r==null||r.optLong("updatedAt")!=versions.getLong(id))throw new Exception("发现来源已变化，未覆盖新内容");}

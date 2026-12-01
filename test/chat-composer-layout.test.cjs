@@ -4,7 +4,7 @@ function fixture(shellBottom,composerTop,inputHeight=44){
  const input={style:{},value:'unsent draft',scrollHeight:inputHeight},button={style:{}},send={},box={isConnected:true,scrollHeight:1000,clientHeight:400,scrollTop:0,scrollTo(o){this.scrollTop=o.top;}};
  const composer={getBoundingClientRect:()=>({top:composerTop})},shell={getBoundingClientRect:()=>({bottom:shellBottom}),querySelector:()=>composer};
  const nodes={'chat-input':input,'chat-bottom':button,'chat-scroll':box},events={};
- const sandbox={window:{addEventListener:(name,fn)=>events[name]=fn},innerHeight:800,document:{activeElement:null,getElementById:id=>nodes[id],body:{classList:{contains:()=>true,toggle(){},remove(){}}},querySelector:s=>s==='.chat-shell'?shell:s==='.chat-send'?send:composer}};
+ const sandbox={window:{addEventListener:(name,fn)=>events[name]=fn},innerHeight:800,document:{activeElement:null,getElementById:id=>nodes[id],body:{classList:{contains:k=>k==='chat-mode',toggle(){},remove(){}}},querySelector:s=>['.chat-shell','.chat-surface'].includes(s)?shell:s==='.chat-send'?send:composer}};
  vm.runInNewContext(read('app/src/main/assets/chat-ui.js'),sandbox);sandbox.window.ChatUI.init({state:{busy:false}});
  events.resize();return {input,button,send};
 }

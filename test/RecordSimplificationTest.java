@@ -1,0 +1,20 @@
+package com.insight.quantlife.tests;
+import android.app.*;import android.os.*;import org.json.*;import java.util.*;
+/** Actual WebView and native bridge, synthetic dates only. */
+public final class RecordSimplificationTest extends DocumentEditorTest {
+ final List<String> ids=new ArrayList<>();
+ void checks()throws Exception{
+  h=new MainHost(this);h.open();h.js("AutoWiki.kick=()=>{};AutoWiki.resume=()=>{}");
+  check(h.js("!window.StudyTimerUI&&!window.RecordMetrics&&!window.DomainDashboard&&!window.EvidenceDashboard&&!window.CalendarMetrics").equals("true"),"Removed dashboard and study timer modules are not loaded");
+  check(h.js("!document.querySelector('#main').innerText.match(/学习计时|仪表盘|学习时长|净工作时长/)").equals("true"),"Today has no timing or dashboard UI");h.screenshot("simplified-today.png");
+  for(String date:new String[]{"2025-02-03","2025-02-04"}){
+   h.js("window.__checked=null;WorkAttendance.checkIn("+JSONObject.quote(date)+").then(r=>__checked=r.id).catch(e=>__checked='ERROR:'+e.message)");until("__checked!==null");String id=new JSONArray("["+h.js("__checked")+"]").getString(0);check(!id.startsWith("ERROR:"),"Daily check-in works on "+date+" without an ongoing shift conflict");ids.add(id);JSONObject r=record(id);check(r.getBoolean("attendance")&&r.getInt("durationMinutes")==0&&r.optString("workStart").isEmpty()&&r.optString("workEnd").isEmpty(),"Check-in only stores attendance and date");
+   JSONObject dupe=new JSONObject(r.toString()).put("id",id+"-duplicate");boolean blocked=false;try{h.call("saveRecord",new JSONObject().put("record",dupe).put("allowDuplicate",true));ids.add(dupe.getString("id"));}catch(Exception expected){blocked=true;}check(blocked,"Native bridge refuses a second daily check-in even with allowDuplicate");
+  }
+  click("[data-page=records]");until("!!document.querySelector('[data-record-tab=work]')");click("[data-record-tab=work]");until("!!document.querySelector('.work-collection')");check(h.js("!document.querySelector('#main').innerText.match(/开始休息|结束工作|工时|仪表盘/)&&!!document.querySelector('[data-action=add-work-note]')").equals("true"),"Work contains check-in and journal without shift controls");h.screenshot("simplified-work.png");
+  click("[data-action=add-work-note]");until("!!document.querySelector('#doc-body')");input("工作日志简化验证 "+System.currentTimeMillis(),"不需要工作时间也能保存工作日志。");String logId=new JSONArray("["+h.js("RecordEditor.illustrationRecordId()")+"]").getString(0);ids.add(logId);click("#doc-save");until("!!document.querySelector('#doc-read').getClientRects().length&&!document.querySelector('#doc-save').disabled");check(record(logId).getString("note").contains("不需要工作时间"),"Work journal saves independently and opens in reader");close();
+  open("learning");click("#doc-info");check(h.js("!document.querySelector('#editor-content').innerText.match(/学习计时|学习分钟|信息密度|信息单元|产出效率/)").equals("true"),"Learning metadata no longer exposes timing or dashboard metrics");close();
+  h.js("GoalTasksUI.edit()");until("!!document.querySelector('#goal-form')");check(h.js("!document.querySelector('#goal-minutes')&&!document.querySelector('#goal-form').innerText.match(/预计分钟|计划用时|计时|耗时/)&&!!document.querySelector('#goal-deadline')&&!!document.querySelector('#goal-amount')").equals("true"),"Task form keeps quantity and deadlines with no stopwatch or duration fields");h.screenshot("simplified-task.png");click("#close-editor");until("!document.querySelector('#editor').open");
+ }
+ @Override public void onStart(){Bundle b=new Bundle();boolean ok=false;try{if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new Exception("Disposable emulator required");checks();ok=true;b.putString("stream","PASS RecordSimplificationTest: "+passed+" checks\n");}catch(Throwable e){b.putString("stream","FAIL RecordSimplificationTest after "+passed+": "+android.util.Log.getStackTraceString(e));}finally{try{if(h!=null)for(String id:ids){h.call("deleteRecord",new JSONObject().put("id",id));h.call("clearDocumentDraft",new JSONObject().put("id",id));}}catch(Exception e){ok=false;}}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,b);}
+}

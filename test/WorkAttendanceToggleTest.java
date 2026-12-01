@@ -1,0 +1,33 @@
+package com.insight.quantlife.tests;
+import android.app.*;import android.os.*;import org.json.*;import java.util.*;
+/** Actual home button and native store on the disposable emulator. Fixtures are restored in finally. */
+public final class WorkAttendanceToggleTest extends DocumentEditorTest {
+ final List<JSONObject> original=new ArrayList<>();final List<String> ids=new ArrayList<>();String today,prefix="attendance-toggle-"+System.currentTimeMillis()+"-";
+ void reload()throws Exception{h.js("window.__attendanceReload=1;location.reload()");until("!window.__attendanceReload&&!!document.querySelector('.home-work-toggle')");h.js("AutoWiki.kick=()=>{};AutoWiki.resume=()=>{}");}
+ int attendance()throws Exception{int count=0;JSONArray a=records();for(int i=0;i<a.length();i++){JSONObject r=a.getJSONObject(i);if(r.optString("type").equals("work")&&r.optString("date").equals(today))count++;}return count;}
+ void settled(boolean checked)throws Exception{until("!!document.querySelector('.home-work-toggle')&&!WorkAttendance.isBusy()&&!document.querySelector('.home-work-toggle').disabled&&document.querySelector('.home-work-toggle').getAttribute('aria-pressed')==='"+checked+"'");}
+ void tapToggle(boolean checked)throws Exception{h.js("document.querySelector('.home-work-toggle').scrollIntoView({block:'center',behavior:'instant'})");Thread.sleep(400);h.tap(".home-work-toggle",false);settled(checked);}
+ JSONObject fixture(String suffix,String type,String date,String title)throws Exception{JSONObject r=new JSONObject().put("id",prefix+suffix).put("type",type).put("date",date).put("title",title).put("note",type.equals("work")?"":"正文必须保留").put("durationMinutes",0).put("tags",new JSONArray());if(type.equals("work"))r.put("attendance",true).put("workStart","").put("workEnd","").put("breaks",new JSONArray());ids.add(r.getString("id"));return r;}
+ void checks()throws Exception{
+  h=new MainHost(this);h.open();today=new JSONArray("["+h.js("LifeDomain.localDate()")+"]").getString(0);
+  JSONArray saved=records();for(int i=0;i<saved.length();i++){JSONObject r=saved.getJSONObject(i);if(r.optString("type").equals("work")&&r.optString("date").equals(today)){original.add(r);h.call("deleteRecord",new JSONObject().put("id",r.getString("id")));}}
+  JSONObject log=fixture("log","work_note",today,"打卡切换保留的工作日志"),learn=fixture("learn","learning",today,"打卡切换保留的学习记录"),old=fixture("old","work","2001-05-15","历史打卡");
+  for(JSONObject r:new JSONObject[]{log,learn,old})h.call("saveRecord",new JSONObject().put("record",r));reload();settled(false);
+  check(attendance()==0,"Home starts unchecked with no attendance for today");
+  tapToggle(true);check(attendance()==1,"One physical tap creates exactly one check-in for today");
+  check(h.js("document.querySelector('.home-work-toggle').innerText.includes('今日已打卡')&&!document.querySelector('.home-work-toggle').disabled").equals("true"),"Checked home button remains enabled with a cancellation label");
+  check(h.js("getComputedStyle(document.querySelector('.home-work-toggle')).color===getComputedStyle(document.querySelector('.home-work-toggle .home-icon')).color").equals("true"),"Selected label and icon share the accent colour");
+  check(h.js("[...document.querySelectorAll('.home-record')].some(n=>n.innerText.includes('上班打卡'))").equals("true"),"Today's list immediately includes the check-in");h.screenshot("attendance-on.png");
+  tapToggle(false);check(attendance()==0,"Second physical tap cancels the check-in without a confirmation dialog");
+  check(h.js("!document.querySelector('#confirm-dialog').open&&![...document.querySelectorAll('.home-record')].some(n=>n.innerText.includes('上班打卡'))").equals("true"),"Cancelled check-in disappears from today's list");
+  check(record(log.getString("id")).getString("note").equals("正文必须保留")&&record(learn.getString("id")).getString("note").equals("正文必须保留")&&record(old.getString("id")).getString("date").equals("2001-05-15"),"Cancellation preserves journals, learning records and historical attendance");h.screenshot("attendance-off.png");
+  h.js("(()=>{const b=document.querySelector('.home-work-toggle');b.click();b.click();})()");settled(true);check(attendance()==1,"Same-turn double click creates one check-in instead of immediately cancelling it");
+  click("[data-page=records]");click("[data-record-tab=work]");until("!!document.querySelector('.work-collection')");check(h.js("document.querySelector('.work-clock-bar').innerText.includes('今天已打卡')").equals("true"),"Work page reflects home check-in state");
+  click("[data-page=today]");settled(true);h.js("document.querySelector('#today-date').value='2001-05-15';document.querySelector('#today-date').dispatchEvent(new Event('change'))");settled(true);
+  tapToggle(false);check(attendance()==0&&record(old.getString("id")).getString("date").equals("2001-05-15"),"Browsing a historical day still toggles today's attendance only");
+  check(h.js("document.querySelector('#today-date').value==='2001-05-15'").equals("true"),"Toggling attendance does not change the selected journal date");
+  click("[data-page=records]");click("[data-record-tab=work]");until("!!document.querySelector('.work-collection')");check(h.js("document.querySelector('.work-clock-bar').innerText.includes('今天尚未打卡')").equals("true"),"Work page reflects cancellation");
+  reload();settled(false);check(attendance()==0,"Cancelled state survives reloading the real WebView");tapToggle(true);check(attendance()==1,"A fresh tap after cancellation can check in again");reload();settled(true);check(attendance()==1,"Checked state survives reload without duplicating attendance");tapToggle(false);
+ }
+ @Override public void onStart(){Bundle b=new Bundle();boolean ok=false;try{if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new Exception("Disposable emulator required");checks();ok=true;b.putString("stream","PASS WorkAttendanceToggleTest: "+passed+" checks\n");}catch(Throwable e){try{if(h!=null)h.screenshot("attendance-failure.png");}catch(Exception ignored){}b.putString("stream","FAIL WorkAttendanceToggleTest after "+passed+": "+android.util.Log.getStackTraceString(e));}finally{try{if(h!=null&&today!=null){JSONArray a=records();for(int i=0;i<a.length();i++){JSONObject r=a.getJSONObject(i);if(ids.contains(r.optString("id"))||(r.optString("type").equals("work")&&r.optString("date").equals(today)))h.call("deleteRecord",new JSONObject().put("id",r.getString("id")));}for(JSONObject r:original)h.call("saveRecord",new JSONObject().put("record",r));runOnMainSync(()->h.activity.finish());}}catch(Exception e){ok=false;b.putString("stream",b.getString("stream","")+"\nFAIL cleanup: "+e);}}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,b);}
+}

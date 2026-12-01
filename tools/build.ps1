@@ -1,6 +1,8 @@
-param([string]$Output = '', [string]$BuildDir = 'E:\Codex\work\2026-11-03-interaction-polish\build')
+param([string]$Output = '', [string]$BuildDir = 'E:\Codex\work\2026-11-20-chat-input-stress\build')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+& node (Join-Path $PSScriptRoot 'build-meihua-knowledge.cjs')
+if($LASTEXITCODE -ne 0){throw 'Meihua knowledge snapshot build failed'}
 $build = $BuildDir
 if(!(Test-Path 'E:\')){throw 'E drive is unavailable; build output was not redirected to C.'}
 $javaDir = (Get-ChildItem (Join-Path $PSScriptRoot 'android/jdk') -Directory | Select-Object -First 1).FullName
@@ -16,7 +18,7 @@ function Invoke-Checked([string]$Program,[string[]]$Arguments) {
   if ($LASTEXITCODE -ne 0) { throw "Failed: $Program (exit $LASTEXITCODE)" }
 }
 Invoke-Checked (Join-Path $tools 'aapt2.exe') @('compile','--dir',(Join-Path $root 'app/src/main/res'),'-o',(Join-Path $build 'resources.zip'))
-Invoke-Checked (Join-Path $tools 'aapt2.exe') @('link','-o',(Join-Path $build 'unsigned.apk'),'-I',$androidJar,'--manifest',(Join-Path $root 'app/src/main/AndroidManifest.xml'),'--min-sdk-version','26','--target-sdk-version','35','--version-code','89','--version-name','1.25.3','-A',(Join-Path $root 'app/src/main/assets'),'--java',(Join-Path $build 'generated'),(Join-Path $build 'resources.zip'))
+Invoke-Checked (Join-Path $tools 'aapt2.exe') @('link','-o',(Join-Path $build 'unsigned.apk'),'-I',$androidJar,'--manifest',(Join-Path $root 'app/src/main/AndroidManifest.xml'),'--min-sdk-version','26','--target-sdk-version','35','--version-code','157','--version-name','1.27.57','-A',(Join-Path $root 'app/src/main/assets'),'--java',(Join-Path $build 'generated'),(Join-Path $build 'resources.zip'))
 # Windows aapt2 may use backslashes for nested assets; Android AssetManager expects slash paths.
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -58,7 +60,7 @@ if (Test-Path $passwordPath) {
   ConvertTo-SecureString $env:LIFE_SIGN_PASS -AsPlainText -Force | Export-Clixml -LiteralPath $passwordPath
   Invoke-Checked (Join-Path $javaDir 'bin/keytool.exe') @('-genkeypair','-keystore',$keyPath,'-alias','quantlife','-keyalg','RSA','-keysize','2048','-validity','10000','-dname','CN=QuantLife Personal, OU=Personal Apps, O=Insight, C=CN','-storepass:env','LIFE_SIGN_PASS','-keypass:env','LIFE_SIGN_PASS')
 }
-if (!$Output) { $Output = Join-Path $build 'quantlife-1.25.3.apk' }
+if (!$Output) { $Output = Join-Path $build 'quantlife-1.27.57.apk' }
 Invoke-Checked (Join-Path $tools 'apksigner.bat') @('sign','--ks',$keyPath,'--ks-key-alias','quantlife','--ks-pass','env:LIFE_SIGN_PASS','--key-pass','env:LIFE_SIGN_PASS','--out',$Output,(Join-Path $build 'aligned.apk'))
 Remove-Item Env:LIFE_SIGN_PASS
 Invoke-Checked (Join-Path $tools 'apksigner.bat') @('verify','--verbose','--print-certs',$Output)

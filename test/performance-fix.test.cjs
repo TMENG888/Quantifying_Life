@@ -1,0 +1,12 @@
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const read=n=>fs.readFileSync(__dirname+'/../app/src/main/assets/'+n,'utf8');
+test('long conversation initially renders recent 60 without discarding messages or jumping window on append',()=>{
+ const state={messages:Array.from({length:1000},(_,i)=>({id:'msg'+i,role:'assistant',text:'answer'+i})),records:[],candidates:[],changes:[],chatSession:{id:'long'}},context={window:{addEventListener(){}},document:{},ChatMarkdown:{render:x=>x}};
+ vm.runInNewContext(read('chat-ui.js'),context);const ui=context.window.ChatUI;ui.init({state,profile:()=>({}),esc:x=>String(x??'')});let html=ui.page();assert.equal((html.match(/class="chat-message /g)||[]).length,60);assert.ok(html.includes('data-message-id="msg940"'));assert.ok(!html.includes('data-message-id="msg939"'));assert.equal(state.messages.length,1000);
+ state.messages.push({id:'new',role:'user',text:'new answer'});html=ui.page();assert.ok(html.includes('data-message-id="msg940"'));assert.ok(html.includes('data-message-id="new"'));state.chatSession={id:'other'};state.messages=state.messages.slice(0,2);html=ui.page();assert.equal((html.match(/class="chat-message /g)||[]).length,2);assert.match(html,/id="chat-older" class="chat-older" hidden/);
+});
+test('message action binding uses one lookup per bubble and retains existing handlers',()=>{
+ let closest=0;const messages=Array.from({length:1000},(_,i)=>({id:'m'+i,role:i%2?'assistant':'user',text:'text'}));messages.find=()=>{throw Error('quadratic search must not run')};
+ const bubbles=messages.map(m=>({closest(){closest++;return {dataset:{messageId:m.id}}},setAttribute(){}}));const document={getElementById:id=>id==='chat-message-menu'?{}:null,querySelector:()=>({}),querySelectorAll:selector=>selector==='.chat-message .message-content'?bubbles:[],addEventListener(){}};
+ const context={window:{},document,clearTimeout(){}};vm.runInNewContext(read('chat-message-actions.js'),context);const env={state:{messages,chatSession:{id:'a'}},resize(){}};context.window.ChatMessageActions.bind(env);assert.equal(closest,1000);const handler=bubbles[5].onpointerdown;context.window.ChatMessageActions.bind(env);assert.equal(closest,2000);assert.equal(bubbles[5].onpointerdown,handler);messages[5]={...messages[5],text:'edited'};context.window.ChatMessageActions.bind(env);assert.notEqual(bubbles[5].onpointerdown,handler);
+});

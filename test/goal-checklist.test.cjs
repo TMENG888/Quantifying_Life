@@ -1,29 +1,39 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const D=require('../app/src/main/assets/goal-domain.js');
-const now=1794800000000;
-const item=(id,kind='task',parentId='')=>({id,kind,parentId,title:'阅读并整理笔记',area:'learning',targetAmount:10,targetUnit:'节',plannedMinutes:30,deadline:'',scheduledStart:'',scheduledEnd:''});
-function action(data,command,id,extra={},time=now){return D.execute(data,{command,id,expectedVersion:data.goalTasks?.find(t=>t.id===id)?.updatedAt,...extra},time).saved;}
-function create(data,id,kind='task',parentId=''){return D.execute(data,{command:'save',item:item(id,kind,parentId),expectedVersion:null},now).saved;}
-test('checkbox completes zero-progress task and goal without inventing quantity; reopen keeps the ledger',()=>{
- for(const kind of ['task','goal']){const data={};create(data,'test-one',kind);const checked=action(data,'check','test-one');assert.equal(checked.status,'completed');assert.equal(checked.manualCompleted,true);assert.equal(checked.actualAmount,0);assert.equal(checked.actualMinutes,0);assert.deepEqual(checked.entries,[]);assert.equal(D.execute(data,{command:'list'}).items[0].status,'completed');const reopened=action(data,'reopen','test-one');assert.equal(reopened.status,'active');assert.equal(reopened.actualAmount,0);assert.equal(reopened.manualCompleted,undefined);assert.equal(reopened.completedAt,undefined);}
+const now=1795000000000;
+const item=(id,parentId='',unit='项',targetAmount=3)=>({id,parentId,kind:'task',title:id,area:'life',targetAmount,targetUnit:unit,plannedMinutes:0});
+const create=(data,r)=>D.execute(data,{command:'save',item:r,expectedVersion:null},now).saved;
+const action=(data,command,id,extra={})=>D.execute(data,{command,id,expectedVersion:data.goalTasks.find(t=>t.id===id).updatedAt,...extra},now);
+const get=(data,id)=>D.execute(data,{command:'list'},now).items.find(t=>t.id===id);
+test('quantity is the only completion control; legacy flags never manufacture progress',()=>{
+ const data={};create(data,item('test-one'));assert.throws(()=>action(data,'check','test-one'),/数量/);
+ Object.assign(data.goalTasks[0],{manualCompleted:true,status:'completed',completedAt:now});
+ const r=get(data,'test-one');assert.equal(r.status,'active');assert.equal(r.actualAmount,0);assert.equal(r.manualCompleted,undefined);assert.equal(r.completedAt,undefined);assert.deepEqual(r.entries,[]);
+ action(data,'progress','test-one',{entryId:'entry-one',amount:3,minutes:0});assert.equal(get(data,'test-one').status,'completed');assert.equal(data.goalTasks.length,1);
+ action(data,'updateProgress','test-one',{entryId:'entry-one',editId:'edit-one',amount:1,minutes:0});assert.equal(get(data,'test-one').status,'active');assert.equal(get(data,'test-one').actualAmount,1);
 });
-test('checking settles a running timer once, never starts it on reopening',()=>{
- const data={};create(data,'test-timer');data.goalTasks[0].timerStartedAt=now;const checked=action(data,'check','test-timer',{},now+120000);assert.equal(checked.actualMinutes,2);assert.equal(checked.timerStartedAt,0);assert.equal(action(data,'check','test-timer',{},now+240000).actualMinutes,2);const reopened=action(data,'reopen','test-timer',{},now+240000);assert.equal(reopened.actualMinutes,2);assert.equal(reopened.timerStartedAt,0);
+test('descendant quantities propagate once and corrections reopen all ancestors',()=>{
+ const data={};create(data,item('root-task','','项成果'));create(data,item('child-task','root-task'));create(data,item('leaf-task'));data.goalTasks.find(t=>t.id==='leaf-task').parentId='child-task'; // Legacy three-level fixture remains readable.
+
+ const version=get(data,'root-task').updatedAt;
+ const p={entryId:'entry-leaf',amount:3,minutes:0};action(data,'progress','leaf-task',p);action(data,'progress','leaf-task',p);
+ for(const id of ['root-task','child-task','leaf-task']){const t=get(data,id);assert.equal(t.actualAmount,3);assert.equal(t.status,'completed');}
+ assert(get(data,'root-task').updatedAt>version);assert.equal(data.goalTasks[0].actualAmount,0);
+ assert.equal(D.rollup(get(data,'root-task'),D.execute(data,{command:'list'},now).items).actualAmount,3);
+ const restored={};assert.equal(D.restore(restored,D.backup(D.execute(data,{command:'list'},now).items)),3);assert.equal(get(restored,'root-task').actualAmount,3);
+ action(data,'updateProgress','leaf-task',{entryId:'entry-leaf',editId:'edit-leaf',amount:1,minutes:0});
+ for(const id of ['root-task','child-task','leaf-task'])assert.equal(get(data,id).status,'active');
+ action(data,'deleteProgress','leaf-task',{entryId:'entry-leaf'});assert.equal(get(data,'root-task').actualAmount,0);
 });
-test('parent manual completion survives child changes, backup and metadata edits',()=>{
- const data={};create(data,'test-goal','goal');create(data,'test-child','task','test-goal');action(data,'check','test-goal');action(data,'progress','test-child',{entryId:'entry-one',amount:2,minutes:3});const goal=data.goalTasks.find(t=>t.id==='test-goal');assert.equal(goal.status,'completed');assert.equal(goal.actualAmount,0);assert.equal(D.execute(data,{command:'list'}).items.find(t=>t.id===goal.id).actualAmount,2);
- D.execute(data,{command:'save',item:{...goal,title:'更新标题',targetAmount:20},expectedVersion:goal.updatedAt},now);assert.equal(data.goalTasks.find(t=>t.id===goal.id).manualCompleted,true);
- action(data,'check','test-child');action(data,'updateProgress','test-child',{entryId:'entry-one',editId:'edit-one',amount:1,minutes:3});assert.equal(data.goalTasks.find(t=>t.id==='test-child').status,'completed');action(data,'deleteProgress','test-child',{entryId:'entry-one'});assert.equal(data.goalTasks.find(t=>t.id==='test-child').status,'completed');
- const restored={};assert.equal(D.restore(restored,D.backup(data.goalTasks,now)),2);assert(restored.goalTasks.every(t=>t.manualCompleted&&t.status==='completed'));assert(restored.goalTasks.every(t=>t.actualAmount===0));
+test('cycles are rejected atomically; deleting a parent retains descendants and their ledger',()=>{
+ const data={};create(data,item('root-task'));create(data,item('child-task','root-task'));
+ action(data,'progress','child-task',{entryId:'entry-child',amount:1,minutes:0});const snapshot=JSON.stringify(data);
+ assert.throws(()=>D.execute(data,{command:'save',item:{...data.goalTasks[0],parentId:'child-task'},expectedVersion:data.goalTasks[0].updatedAt},now),/循环|子任务/);assert.equal(JSON.stringify(data),snapshot);
+ action(data,'delete','root-task',{detachChildren:true,stopTimer:true});assert.equal(data.goalTasks.length,1);assert.equal(get(data,'child-task').parentId,'');assert.equal(get(data,'child-task').actualAmount,1);
 });
-test('checkbox rejects stale writes; explicit deletes detach children and stop deleted timers',()=>{
- const data={};const initial=create(data,'test-goal','goal');create(data,'test-child','task','test-goal');assert.throws(()=>D.execute(data,{command:'check',id:initial.id,expectedVersion:initial.updatedAt},now),/已变化/);
- data.goalTasks.find(t=>t.id==='test-child').timerStartedAt=now;assert.throws(()=>action(data,'delete','test-goal'),/解除/);action(data,'delete','test-goal',{detachChildren:true,stopTimer:true});assert.equal(data.goalTasks.length,1);assert.equal(data.goalTasks[0].parentId,'');assert.equal(data.goalTasks[0].timerStartedAt,0);action(data,'delete','test-child',{stopTimer:true});assert.equal(data.goalTasks.length,0);
-});
-test('completed unscheduled and overdue tasks stay in today so their boxes can be unchecked',()=>{
- const today=new Date('2026-11-16T12:00').getTime();
- for(const extra of [{},{scheduledStart:'2026-11-15T10:00',scheduledEnd:'2026-11-15T11:00'}]){
-  assert(D.isToday({...item('test-today'),...extra,status:'completed',completedAt:today},today));
-  assert(!D.isToday({...item('test-yesterday'),...extra,status:'completed',completedAt:today-86400000},today));
- }
+test('unrelated units never add; decimals and old backup flags do not invent entries',()=>{
+ const data={};create(data,item('root-task','','章',0.3));create(data,item('child-task','root-task','次'));
+ action(data,'progress','child-task',{entryId:'entry-child',amount:1,minutes:0});assert.equal(get(data,'root-task').actualAmount,0);assert.equal(get(data,'root-task').excludedQuantityChildren,1);
+ action(data,'progress','root-task',{entryId:'entry-root',amount:0.1+0.2,minutes:0});assert.equal(get(data,'root-task').status,'completed');
+ const old={...item('legacy-task'),actualAmount:0,actualMinutes:0,status:'completed',manualCompleted:true,createdAt:now,updatedAt:now,entries:[]};const restored={};D.restore(restored,[old]);assert.equal(get(restored,'legacy-task').status,'active');assert.equal(get(restored,'legacy-task').entries.length,0);
 });

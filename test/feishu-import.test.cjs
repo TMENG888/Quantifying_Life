@@ -18,9 +18,9 @@ test('从中文说明中提取，不把说明拼入文档编号',()=>{
  assert.deepEqual(F.links(url+'?from=from_copylink。'),[url]);
 });
 test('学习日期默认来自文档创建日，不用最后编辑日或导入当天冒充',()=>{
- assert.equal(F.initialDate({documentCreatedDate:'2026-03-27'}),'2026-03-27');
+ assert.equal(F.initialDate({documentCreatedDate:'2026-03-27'},new Date(2026,10,25)),'2026-11-25');
  assert.equal(F.initialDate({documentCreatedDate:'2026-03-27',existing:{date:'2026-04-02'}}),'2026-04-02','preserve manually selected dates on updates');
- for(const data of [{},{documentCreatedDate:'2026-02-30'},{documentCreatedDate:'2026-03-27<script>'},{lastEditedDate:'2026-10-27'}])assert.equal(F.initialDate(data),'');
+ for(const data of [{},{documentCreatedDate:'2026-02-30'},{documentCreatedDate:'2026-03-27<script>'},{lastEditedDate:'2026-10-27'}])assert.equal(F.initialDate(data,new Date(2026,10,25)),'2026-11-25');
  assert.equal(F.sourceDate({documentCreatedDate:'2024-02-29'}),'2024-02-29');
  assert.equal(F.sourceDate({documentCreatedDate:'2025-02-29'}),'');
 });

@@ -26,7 +26,7 @@
   function learningTitle(note){const text=String(note||'').replace(/^(?:我)?(?:今天|刚刚|刚才)?(?:学习|阅读|看|读)(?:了)?(?:这个|这篇|这段)?(?:视频|文章|内容)?(?:内容)?[，,：:\s]*(?:有关|关于)?/,'').trim(),parts=text.split(/[\n。！？!?，,；;]/).map(s=>s.replace(/^(?:为最近的一个|这是一个|为一个|是一个|有关|关于)/,'').trim()).filter(Boolean);let title='';for(const part of parts.slice(0,3)){if(title.length+part.length+3>40)break;title+=(title?' · ':'')+part;}return title||(parts[0]?parts[0].slice(0,39)+(parts[0].length>39?'…':''):'学习笔记');}
   function validLocalTime(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&localTime(new Date(s))===s;}
   function validate(r,now=Date.now()) {
-    if (!r || !['learning','work','work_note','idea','experience','creation'].includes(r.type)) throw Error('记录类型不正确');
+    if (!r || !['learning','work','work_note','idea','experience','creation','xinyi'].includes(r.type)) throw Error('记录类型不正确');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || localDate(new Date(r.date+'T12:00:00')) !== r.date) throw Error('日期无效');
     if (typeof r.title!=='string'||!r.title.trim()||r.title.length>300) throw Error('请填写标题，最多 300 字');
     if (r.tags!==undefined&&(!Array.isArray(r.tags)||r.tags.some(t=>typeof t!=='string'))) throw Error('标签格式不正确');
@@ -36,15 +36,17 @@
     if(r.evidenceType!==undefined&&!['none','self','practice','tested'].includes(r.evidenceType))throw Error('掌握证据格式不正确');
     if(r.evidenceNote!==undefined&&(typeof r.evidenceNote!=='string'||r.evidenceNote.length>5000))throw Error('掌握证据最多5000字');
     if (!Number.isFinite(Number(r.durationMinutes)) || Number(r.durationMinutes)<0 || Number(r.durationMinutes)>10080) throw Error('时长应为 0～10080 分钟');
+    if(r.type==='xinyi'){if(typeof r.note!=='string'||!r.note.trim())throw Error('请填写心易正文');if(Number(r.durationMinutes)!==0||r.workStart||r.workEnd||r.studyTiming)throw Error('心易记录不包含学习或班次工时');if(r.occurredAt&&(!validLocalTime(r.occurredAt)||r.occurredAt.slice(0,10)!==r.date))throw Error('心易日期与时间不一致');}
     if(r.type==='creation'){if(typeof r.note!=='string'||!r.note.trim())throw Error('请填写创作正文');if(Number(r.durationMinutes)!==0||r.workStart||r.workEnd||r.studyTiming)throw Error('创作稿件不包含学习或班次工时');if(r.creatorPlatform!==undefined&&(typeof r.creatorPlatform!=='string'||r.creatorPlatform.length>100))throw Error('发布平台最多100字');if(r.creationStatus!==undefined&&!['draft','ready','published'].includes(r.creationStatus))throw Error('稿件状态无效');if(r.publishedUrl!==undefined&&(typeof r.publishedUrl!=='string'||r.publishedUrl.length>4000||r.publishedUrl&&!/^https?:\/\/[^\s]+$/i.test(r.publishedUrl)))throw Error('已发布链接应为有效的http或https地址');if(r.occurredAt&&(!validLocalTime(r.occurredAt)||r.occurredAt.slice(0,10)!==r.date))throw Error('稿件时间与日期不一致');}
     if(r.type==='work_note'){if(typeof r.note!=='string'||!r.note.trim())throw Error('请填写工作日志内容，');if(Number(r.durationMinutes)!==0||r.workStart||r.workEnd)throw Error('工作日志不包含班次或工时');if(r.occurredAt&&(!validLocalTime(r.occurredAt)||r.occurredAt.slice(0,10)!==r.date))throw Error('工作日志时间与日期不一致');}
     if(isThought(r)){
-      if(!validLocalTime(r.occurredAt)||r.occurredAt.slice(0,10)!==r.date)throw Error('随笔的发生时间无效，日期须与时间点一致');
+      if(!(r.timePrecision==='date'&&!r.occurredAt)&&(!validLocalTime(r.occurredAt)||r.occurredAt.slice(0,10)!==r.date))throw Error('随笔的发生时间无效，日期须与时间点一致');
       if(typeof r.note!=='string'||!r.note.trim())throw Error('请填写随笔内容，');
       if(Number(r.durationMinutes)!==0)throw Error('随笔不记录学习或工作时长');
       if((r.masteryLevel&&r.masteryLevel!=='unspecified')||(r.evidenceType&&r.evidenceType!=='none'))throw Error('随笔不作为掌握程度证据');
     }
-    if (r.type === 'work') {
+    if (r.type === 'work'&&r.attendance===true) {if(Number(r.durationMinutes)!==0||r.workStart||r.workEnd||(r.breaks||[]).length)throw Error('上班打卡只标记日期，不记录工时');}
+    if (r.type === 'work'&&r.attendance!==true) {
       if(r.breaks!==undefined&&!Array.isArray(r.breaks))throw Error('休息时间格式不正确');
       if (!r.workStart || !Number.isFinite(Date.parse(r.workStart))) throw Error('请填写上班时间');
       const start = Date.parse(r.workStart), end = r.workEnd ? Date.parse(r.workEnd) : now;
@@ -62,6 +64,7 @@
     return r;
   }
   function workMinutes(r, now = Date.now()) {
+    if(r.attendance===true)return {gross:0,rest:0,net:0};
     const start = Date.parse(r.workStart), end = r.workEnd ? Date.parse(r.workEnd) : now;
     if (!Number.isFinite(start) || !Number.isFinite(end)) return {gross:0,rest:0,net:0};
     const gross = Math.max(0,end-start)/60000;
@@ -73,6 +76,7 @@
     return workMinutesInRange(r,a,next.getTime(),now).net;
   }
   function workMinutesInRange(r,a,b,now=Date.now()) {
+    if(r.attendance===true)return {gross:0,rest:0,net:0};
     const start=Math.max(a,Date.parse(r.workStart)),end=Math.min(b,r.workEnd?Date.parse(r.workEnd):now);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end<=start) return {gross:0,rest:0,net:0};
     const rest=(r.breaks||[]).reduce((n,x)=>n+Math.max(0,Math.min(end,x.end?Date.parse(x.end):now)-Math.max(start,Date.parse(x.start))),0);
@@ -104,17 +108,17 @@
   function localContext(records,question,now=new Date()) {
     const period=questionPeriod(question,now),time=now.getTime();
     const work=r=>period?workMinutesInRange(r,period.a,period.b,time):workMinutes(r,time);
-    const candidates=records.filter(r=>!period||(r.type==='work'?work(r).gross>0:r.date>=period.start&&r.date<=period.end));
+    const candidates=records.filter(r=>!period||(r.type==='work'?(r.attendance===true?r.date>=period.start&&r.date<=period.end:work(r).gross>0):r.date>=period.start&&r.date<=period.end));
     const learning=candidates.filter(r=>r.type==='learning'),works=candidates.filter(r=>r.type==='work'),platforms={};
     learning.forEach(r=>{const key=r.platform||'未标记平台';platforms[key]=(platforms[key]||0)+Number(r.durationMinutes||0);});
     return {period:period?`${period.start} 至 ${period.end}`:'全部历史',summary:{totalMatchingRecords:candidates.length,learningCount:learning.length,learningMinutes:Math.round(learning.reduce((s,r)=>s+Number(r.durationMinutes||0),0)),workNoteCount:candidates.filter(r=>r.type==='work_note').length,ideaCount:candidates.filter(r=>r.type==='idea').length,experienceCount:candidates.filter(r=>r.type==='experience').length,grossWorkMinutes:Math.round(works.reduce((s,r)=>s+work(r).gross,0)),netWorkMinutes:Math.round(works.reduce((s,r)=>s+work(r).net,0)),workMinutesBasis:'net_rest_already_deducted',workMinutes:Math.round(works.reduce((s,r)=>s+work(r).net,0)),restMinutes:Math.round(works.reduce((s,r)=>s+work(r).rest,0)),platforms},records:retrieval(candidates,question,14).map(r=>({...r,note:String(r.note||'').slice(0,3500),computedMinutes:Math.round(r.type==='work'?work(r).net:Number(r.durationMinutes||0))})),retrievalNote:'关键词检索的有限记录，汇总覆盖该范围的全部记录；工作和休息按自然日截取；不代表所有笔记全文。'};
   }
   function duplicate(candidate, records) {
-    return records.find(r=> r.id!==candidate.id && r.type===candidate.type && r.date===candidate.date && (r.type==='work' ? r.workStart===candidate.workStart : r.type==='work_note' ? String(r.note||'').trim()===String(candidate.note||'').trim() : (normalizeText(r.title)===normalizeText(candidate.title) && normalizeText(r.platform)===normalizeText(candidate.platform))));
+    return records.find(r=> r.id!==candidate.id && r.type===candidate.type && (r.type!=='learning'||(r.recordCollection||'notes')===(candidate.recordCollection||'notes')) && r.date===candidate.date && (r.type==='work' ? (r.attendance===true||candidate.attendance===true||r.workStart===candidate.workStart) : r.type==='work_note' ? String(r.note||'').trim()===String(candidate.note||'').trim() : (normalizeText(r.title)===normalizeText(candidate.title) && normalizeText(r.platform)===normalizeText(candidate.platform))));
   }
   function similar(candidate,records) {
     if(candidate.type==='work_note')return [];const tokens=s=>new Set([...normalizeText(s)]), a=tokens(candidate.title);
-    return records.filter(r=>r.id!==candidate.id&&r.type===candidate.type&&r.date===candidate.date).map(r=>{
+    return records.filter(r=>r.id!==candidate.id&&r.type===candidate.type&&(r.type!=='learning'||(r.recordCollection||'notes')===(candidate.recordCollection||'notes'))&&r.date===candidate.date).map(r=>{
       const b=tokens(r.title); const common=[...a].filter(c=>b.has(c)).length;
       return {record:r,score:common/Math.max(1,new Set([...a,...b]).size)};
     }).filter(x=>x.score>=0.65).sort((a,b)=>b.score-a.score).slice(0,3);
@@ -136,12 +140,12 @@
     if (!Array.isArray(items) || items.length>30) throw Error('AI 返回的记录列表格式无效');
     return items.flatMap(x=> {
       const r={id:uid(),type:x.type,date:x.date,title:String(x.title||'').slice(0,300),platform:String(x.platform||'').slice(0,100),contentType:['article','video','course','book','other'].includes(x.contentType)?x.contentType:'article',tags:Array.isArray(x.tags)?x.tags.slice(0,20).map(String):[],note:String(x.note||''),url:String(x.url||''),durationMinutes:Number(x.durationMinutes||0),workStart:x.workStart||'',workEnd:x.workEnd||'',breaks:Array.isArray(x.breaks)?x.breaks:[],source:'ai',status:'completed'};
-      if(r.type==='learning'){const fields=splitLearningInput(r.note);if(fields.durationMinutes!==null){r.note=fields.noteText;r.durationMinutes=fields.durationMinutes;}}
+      if(r.type==='learning'){r.recordCollection=x.recordCollection==='learning'?'learning':'notes';const fields=splitLearningInput(r.note);if(fields.durationMinutes!==null){r.note=fields.noteText;r.durationMinutes=fields.durationMinutes;}}
       if(r.type==='learning'&&missingLearningTitle(r.title)&&r.note.trim()){r.title=learningTitle(r.note);r.titleOrigin='note';}else if(r.type==='learning'&&['note','web','user'].includes(x.titleOrigin))r.titleOrigin=x.titleOrigin;
       r.masteryLevel=x.masteryLevel||'unspecified';r.evidenceType=x.evidenceType||'none';r.evidenceNote=String(x.evidenceNote||'').slice(0,5000);
       if(r.type==='work_note'){r.occurredAt=String(x.occurredAt||'');if(r.occurredAt.length===16)r.occurredAt+=':00';r.title=r.title.trim()||thoughtTitle(r.note);r.durationMinutes=0;r.workStart=r.workEnd='';r.breaks=[];r.masteryLevel='unspecified';r.evidenceType='none';r.evidenceNote='';}
       if(isThought(r)){r.occurredAt=String(x.occurredAt||'');if(r.occurredAt.length===16)r.occurredAt+=':00';r.title=r.title.trim()||thoughtTitle(r.note);r.durationMinutes=0;r.masteryLevel='unspecified';r.evidenceType='none';r.evidenceNote='';r.contentType='other';}
-      if(r.type==='work') { r.workStart=r.workStart.length===16?r.workStart+':00':r.workStart;r.workEnd=r.workEnd.length===16?r.workEnd+':00':r.workEnd;r.breaks=r.breaks.map(b=>({start:b.start?.length===16?b.start+':00':b.start,end:b.end?.length===16?b.end+':00':b.end||''}));r.status=r.workEnd?'completed':'running'; r.durationMinutes=Math.round(workMinutes(r).net); }
+      if(r.type==='work') {r.attendance=true;r.workStart=r.workEnd='';r.breaks=[];r.durationMinutes=0;r.status='completed';r.title=r.title.trim()||'上班打卡';}
       if(r.type==='work'&&r.note.trim()){const log=aiRecords([{type:'work_note',date:r.date,title:thoughtTitle(r.note),note:r.note,tags:r.tags,durationMinutes:0}])[0];r.note='';return [validate(r),log];}return [validate(r)];
     });
   }

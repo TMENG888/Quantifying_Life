@@ -25,7 +25,8 @@
 .chat-followups button:active>span{background:var(--soft)}
 .chat-mode .composer{margin:0 12px 6px;padding:5px;border-radius:23px;border:1px solid var(--line);background:var(--surface);box-shadow:none}
 .chat-mode .composer-main{display:flex;align-items:flex-end;gap:2px;margin:0;min-width:0}
-.chat-mode .composer-main textarea{flex:1;min-width:0;width:0;min-height:44px;max-height:144px;margin:0;padding:8px 4px;font-size:16px;line-height:1.7;border:0;border-radius:0;overflow-y:auto}
+.chat-mode .composer-writing{min-width:0;padding:4px 8px 0}
+.chat-mode .composer-writing textarea{display:block;box-sizing:border-box;min-width:0;width:100%;min-height:44px;max-height:144px;margin:0;padding:8px 4px;font-size:16px;line-height:1.7;border:0;border-radius:0;overflow-y:auto}
 .chat-mode .composer-main .chat-icon,.chat-mode .composer-main .chat-send{display:flex;align-items:center;justify-content:center;flex:0 0 48px;width:48px;height:48px;min-height:48px;margin:0;padding:12px;border-radius:50%}
 .chat-mode .composer-main .chat-send{background:var(--green);color:var(--color-accent-ink)}
 .chat-mode .composer-main .chat-send:disabled{background:var(--soft);color:var(--muted);opacity:1}
@@ -38,3 +39,76 @@
 @media(min-width:600px){.chat-mode .chat-scroll{padding-inline:24px}.chat-mode .composer{margin-inline:20px}}
 @media(max-width:359px){.chat-mode .chat-scroll{padding-inline:12px}.chat-mode .composer{margin-inline:8px}.chat-mode .chat-message.user{max-width:90%}}
 @media(prefers-reduced-motion:reduce){.chat-processing,.assistant-mark{animation:none}}
+/* The message list owns scrolling. The app frame, composer and navigation do not. */
+html.chat-viewport{height:100%;overflow:hidden;overscroll-behavior:none}
+body.chat-mode{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+.chat-mode .app{position:absolute;top:0;right:0;bottom:auto;left:0;width:100%;height:var(--chat-visible-height,100dvh);min-height:0;max-height:100%;margin:0 auto;padding:0;overflow:hidden;display:flex;flex-direction:column}
+/* Android's resized WebView is the sole height owner, including IME animation. */
+.chat-mode.chat-native-viewport .app{height:var(--chat-visible-height,100%);max-height:none}
+.chat-mode .app>main{flex:1 1 0;min-height:0;min-width:0;overflow:hidden;display:flex;padding:0}
+.chat-mode .bottom-nav{position:static;left:auto;bottom:auto;transform:none;flex:0 0 auto;width:100%;margin:0;min-height:64px}
+.chat-mode .chat-shell{height:100%;overflow:hidden;flex:1 1 0;min-height:0}
+.chat-surface{--chat-drawer-shift:0px;--chat-drawer-roundness:0px;position:relative;display:flex;flex-direction:column;flex:1 1 0;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--bg);transform:translate3d(var(--chat-drawer-shift),0,0);border-radius:var(--chat-drawer-roundness);touch-action:pan-y}
+.chat-mode .chat-scroll{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+.chat-mode .chat-toolbar,.chat-mode .composer,.chat-mode .chat-footnote{flex-shrink:0}
+.chat-surface pre,.chat-surface .table-scroll{touch-action:pan-x pan-y}
+/* The transparent click-catcher closes history without dimming the conversation. */
+dialog.chat-drawer{top:0;right:0;bottom:0;left:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:hidden}
+dialog.chat-drawer[open]{display:block;animation:none}
+dialog.chat-drawer::backdrop{background:transparent}
+.chat-history-scrim{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;opacity:1;touch-action:pan-y}
+#chat-history-drawer,#chat-history-drawer::backdrop,#chat-history-drawer .chat-history-scrim{background:transparent;box-shadow:none;filter:none;backdrop-filter:none;animation:none;transition:none;opacity:1}
+.chat-history-panel{position:relative;display:flex;flex-direction:column;width:86vw;max-width:360px;height:100%;min-height:0;background:var(--surface);border-radius:0 18px 18px 0;overflow:hidden;transform:translate3d(-100%,0,0);touch-action:pan-y}
+.chat-history-panel .drawer-results{min-height:0;overscroll-behavior:contain;touch-action:pan-y}
+.chat-drawer[data-dragging] .chat-history-panel{user-select:none;-webkit-user-select:none}
+
+/* Unlike hidden, clip cannot be scrolled by Chromium's caret-reveal logic.
+   Keep the transcript, textarea and horizontal code blocks independently scrollable. */
+@supports (overflow:clip){
+ .chat-mode .app,.chat-mode .app>main,.chat-mode .chat-shell,.chat-mode .chat-surface{overflow:clip}
+}
+
+.chat-delivery{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:6px;font-size:12px;line-height:1.6;color:var(--color-muted);overflow-wrap:anywhere}.chat-delivery.is-failed{color:var(--color-error)}.chat-delivery button{flex:none;min-height:44px;min-width:48px;border:0;background:transparent;color:var(--color-accent);font:inherit;font-weight:600;padding:8px}
+
+.chat-older{display:block;min-height:44px;margin:4px auto 12px;padding:8px 16px;border:0;background:transparent;color:var(--color-muted);font-size:13px}.chat-older[hidden]{display:none}
+
+/* Text gets the full row; actions stay separate from the writing surface. */
+.composer-spacer{flex:1;min-width:0}
+.chat-mode .composer-main{align-items:center;flex-shrink:0}
+.chat-mode .composer-main .chat-icon:active{background:var(--soft)}
+.chat-mode .composer-expanded .composer{position:absolute;inset:6px 0 0;bottom:0;margin:0 12px 6px;z-index:4;display:flex;flex-direction:column;padding-top:52px;min-height:0}
+.chat-mode .composer-expanded .composer-writing{flex:1;min-height:0;overflow:hidden}
+.chat-mode .composer-expanded .composer-writing textarea{height:100%;min-height:0;max-height:none}
+.chat-mode .composer-expanded .chat-expand{position:absolute;top:4px;right:5px}
+.chat-mode .composer-expanded #chat-scroll,.chat-mode .composer-expanded .chat-toolbar{visibility:hidden}
+.chat-mode .composer-expanded #chat-bottom{display:none}
+@media(max-height:420px){.chat-mode .composer-writing textarea{max-height:72px}.chat-mode .composer-expanded .composer-writing textarea{max-height:none}}
+
+#chat-expand[hidden]{display:none}
+
+/* Render automatic essay layout before the user confirms saving. */
+.chat-mode .candidate .thought-preview{font-size:16px;line-height:1.7;overflow-wrap:anywhere;white-space:normal}
+.chat-mode .candidate .thought-preview p{font-size:inherit;line-height:inherit;color:var(--ink);white-space:normal}
+.chat-mode .candidate .thought-preview h3{margin:20px 0 8px;font-size:17px;line-height:1.5}
+.chat-mode .candidate .thought-preview h3:first-child{margin-top:0}
+
+/* One action per row; secondary tools share the same quiet menu treatment. */
+.chat-tool-list{display:grid;gap:12px;margin-top:8px}
+.chat-tool-group{display:grid;gap:0}
+.chat-tool-list button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:52px;padding:14px 4px;border:0;border-radius:8px;background:transparent;color:var(--color-ink);font-size:16px;font-weight:400;text-align:left;line-height:1.5;transition:background-color 120ms ease}
+.chat-tool-list button+button{border-top:1px solid var(--color-rule);border-radius:0 0 8px 8px}
+.chat-tool-list button>span:last-child{flex:none;color:var(--color-accent);font-size:22px;line-height:1}
+.chat-tool-list button:active{background:var(--color-paper-3)}
+.chat-tool-list button:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.chat-tool-list button{transition:none}}
+
+.chat-tool-icon{flex:0 0 21px;width:21px;height:21px;color:var(--color-accent)}
+.chat-tool-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.chat-tool-list button{padding-inline:10px;gap:14px}
+
+/* Sources form one quiet list under the answer, rather than competing cards. */
+.chat-mode .chat-message>footer{display:grid;gap:0;margin-top:16px;padding:4px 0;border-top:1px solid var(--color-rule)}
+.chat-mode .chat-message>footer .citation{display:block;width:100%;min-height:48px;margin:0;padding:10px 4px;background:transparent;border:0;border-radius:8px;color:var(--color-accent);font-size:13px;line-height:1.6;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.chat-mode .chat-message>footer .citation:active{background:var(--color-accent-soft)}
+
+.finance-step{padding:12px 0;overflow-wrap:anywhere}.finance-step+.finance-step{border-top:1px solid var(--line)}.finance-step>p{margin:4px 0 8px}

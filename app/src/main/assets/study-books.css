@@ -1,0 +1,75 @@
+/* Reading library: cover first, restrained metadata and clear drill-down. */
+.study-shelf{margin:24px 0 32px}
+.study-books{display:grid;grid-template-columns:1fr;gap:12px}
+.library-swipe{position:relative;overflow:hidden;border-radius:12px;background:var(--surface);isolation:isolate}
+.library-swipe-front{position:relative;z-index:1;display:flex;align-items:stretch;background:var(--surface);transition:transform 180ms var(--ease-out);touch-action:pan-y}
+.library-swipe.is-open>.library-swipe-front{transform:translateX(-84px)}
+.library-delete-well{position:absolute;inset:0 0 0 auto;width:84px;display:flex;align-items:stretch;background:var(--color-error);visibility:hidden}
+.library-swipe.is-open>.library-delete-well{visibility:visible}
+.library-delete{width:100%;border:0;border-radius:0;background:var(--color-error);color:var(--color-accent-ink);font:inherit;min-height:48px}
+.library-more{flex:0 0 48px;width:48px;min-height:48px;border:0;border-radius:0;background:transparent;color:var(--muted);font-size:22px;letter-spacing:1px;align-self:stretch;padding:0}
+.library-swipe button:focus-visible{outline:2px solid var(--color-focus);outline-offset:-3px}
+.library-swipe button:active,.study-chapter:active{background:var(--color-accent-soft)}
+.library-swipe .library-delete:active{background:var(--color-error);filter:brightness(.9)}
+.library-cover{position:relative;display:block;flex:0 0 76px;width:76px;height:76px;overflow:hidden;border-radius:6px;background:var(--color-accent-soft);color:var(--green)}
+.library-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.library-cover.is-book{flex-basis:72px;width:72px;height:102px;border-radius:3px 6px 6px 3px;box-shadow:none}
+.library-cover.is-book::after{content:'';position:absolute;inset:0;pointer-events:none;box-shadow:inset 3px 0 0 var(--color-scrim-soft)}
+.library-cover-title{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;font-weight:600;line-height:1.6;padding:10px;overflow-wrap:anywhere}
+.study-book{display:flex;align-items:center;gap:16px;flex:1;min-width:0;text-align:left;padding:20px 0 20px 16px;border:0;border-radius:0;background:transparent;color:var(--ink);box-shadow:none}
+.study-book-content{display:flex;flex:1;flex-direction:column;gap:8px;min-width:0}
+.study-book-content>strong{font-size:18px;line-height:1.5;font-weight:650;overflow-wrap:anywhere}
+.study-book-detail{font-size:13px;color:var(--muted);line-height:1.6}
+.study-book-foot{display:block;font-size:13px;line-height:1.5;color:var(--green)}
+.study-meter{height:4px;background:var(--soft);border-radius:8px;overflow:hidden;margin-top:4px}
+.study-meter>span{height:100%;display:block;background:var(--green);border-radius:inherit}
+.library-chevron{flex-shrink:0;color:var(--muted);font-size:22px;line-height:1}
+.study-book .library-chevron{display:none}
+.study-book-page{max-width:var(--container);margin:auto;padding-bottom:32px;min-width:0}
+.study-back{padding-left:0;max-width:100%;overflow-wrap:anywhere;text-align:left;min-height:48px}
+.study-book-header{padding:16px 0 24px}
+.study-book-header h1{font-size:24px;font-weight:650;line-height:1.45;margin:0 0 8px;overflow-wrap:anywhere}
+.study-book-header p{font-size:14px;color:var(--muted);line-height:1.75;margin:0 0 8px}
+.study-book-summary{display:flex;gap:20px;align-items:center}
+.study-book-summary>div{flex:1;min-width:0}
+.study-book-summary .library-cover{flex-basis:88px;width:88px;height:124px}
+.study-book-summary .study-meter{margin-block:12px 8px}
+.study-actions{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 0}
+.study-book-page button{min-height:48px}
+.study-directory-title{font-size:18px;font-weight:600;line-height:1.5;margin:8px 0 16px}
+.study-chapters{list-style:none;padding:0;margin:0;background:var(--surface);border-radius:12px;overflow:hidden}
+.study-chapters>li+li{border-top:1px solid var(--line)}
+.study-chapter{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;padding:20px 16px;border:0;border-radius:0;background:transparent;color:var(--ink)}
+.study-chapter-number{flex:0 0 28px;font-size:14px;font-weight:600;line-height:28px;color:var(--green);font-variant-numeric:tabular-nums}
+.study-chapter-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.study-chapter-copy>strong{font-size:17px;line-height:1.6;font-weight:600;overflow-wrap:anywhere}
+.study-chapter-copy>span{font-size:14px;color:var(--muted);line-height:1.75;overflow-wrap:anywhere}
+.study-chapter-copy>small{font-size:13px;line-height:1.5;color:var(--muted)}
+.study-chapter>.library-chevron{align-self:center}
+.study-chapter:focus-visible{outline:2px solid var(--color-focus);outline-offset:-3px}
+.library-articles{display:grid;gap:1px;background:var(--line);border-radius:12px;overflow:hidden}
+.library-articles>.library-swipe{border-radius:0}
+.creation-library .record-list-footer[data-complete=true],.study-book-page .record-list-footer[data-complete=true]{display:none}
+@media(min-width:680px){.study-books{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:360px){.study-book{gap:12px;padding-left:12px}.library-cover{flex-basis:64px;width:64px;height:64px}.library-cover.is-book{flex-basis:60px;width:60px;height:88px}.study-book-summary{gap:16px}.study-chapter{padding:16px 12px;gap:8px}}
+@media(prefers-reduced-motion:reduce){.library-swipe-front{transition:none}}
+
+.library-cover-title{position:absolute;inset:0}.library-cover img{position:relative;z-index:1}.library-cover img[hidden]{display:none}.library-more{display:grid;place-items:center}
+
+.creation-library .study-shelf{margin:24px 0 28px}
+.creation-library .study-books>.library-swipe{border-radius:var(--radius-card)}
+.creation-library .study-book{padding:20px 0 20px 16px;gap:16px}
+.creation-library .study-book-content{gap:6px}
+.creation-library .study-book-content>strong{font-size:var(--text-lg);line-height:1.5;font-weight:600}
+.creation-library .study-book-detail,.study-book-page .study-book-detail{font-size:var(--text-xs);line-height:1.6;color:var(--muted)}
+.creation-library .study-book-foot{font-size:var(--text-xs);line-height:1.5}
+.study-book-page .study-book-header{padding:16px 0 24px}
+.study-book-page .study-book-header h1{font-size:var(--text-2xl);line-height:1.4;font-weight:650}
+.study-book-page .study-book-header p{font-size:var(--text-sm);line-height:1.7}
+.study-book-page .study-actions{margin-top:20px;gap:8px}
+.study-book-page .study-actions button{min-height:48px;padding:12px 16px;font-size:var(--text-sm)}
+.study-book-page .study-chapters{border-radius:var(--radius-card)}
+.study-book-page .study-chapter{padding:20px 16px;gap:12px}
+.study-book-page .study-chapter-copy>strong{font-size:var(--text-md);line-height:1.6;font-weight:600}
+.study-book-page .study-chapter-copy>span{font-size:var(--text-sm);line-height:1.7}
+.study-book-page .study-chapter-copy>small{font-size:var(--text-xs)}

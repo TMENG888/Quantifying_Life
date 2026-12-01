@@ -10,7 +10,7 @@ test('creation metadata drafts survive but default empty editor does not create 
  const blank={...base(),title:'',note:'',tags:[],creatorPlatform:''};assert.equal(R.draftContent(blank),false);
  for(const patch of [{creatorPlatform:'公众号'},{creationStatus:'ready'},{publishedUrl:'https://example.com'}])assert.equal(R.draftContent({...blank,...patch}),true);
 });
-test('explicit bare creation commands open the right editor without intercepting content',()=>{
- for(const text of ['新建自媒体创作','打开自媒体稿件','写一篇创作图文'])assert.equal(R.openIntent(text),'creation');
+test('retired creation commands no longer open a separate editor',()=>{
+ for(const text of ['新建自媒体创作','打开自媒体稿件','写一篇创作图文'])assert.equal(R.openIntent(text),null);
  for(const text of ['记录自媒体创作的学习心得：写作要用例子','自媒体创作应该怎么做？'])assert.equal(R.openIntent(text),null);
 });
