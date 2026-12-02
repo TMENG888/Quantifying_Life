@@ -8,6 +8,7 @@
   for(const t of items){const active=effective(t,items),was=t.dailyEffective===true;let changed=false;
    if(!active&&!was&&!t.routinePeriods?.length)continue;
    const legacyInherited=!t.routineIndependent&&was&&!active&&!!t.parentId;
+   if(active&&was&&raiseTarget(t,items,today))changed=true;
    if(!t.routineIndependent){t.routineIndependent=true;changed=true;}
    if(active&&!was){const first=!t.routinePeriods?.length;let start=first?(t.entries||[]).reduce((d,v)=>date(v.at)<d?date(v.at):d,today):today;if(first&&t.manualCompleted&&t.completedAt&&date(t.completedAt)<start)start=date(t.completedAt);t.routinePeriods=t.routinePeriods||[];const last=t.routinePeriods.at(-1);if(last?.end===today)last.end='';else t.routinePeriods.push({start,end:''});
     if(t.manualCompleted&&t.completedAt){t.routineCompletions=[...new Set([...(t.routineCompletions||[]),date(t.completedAt)])];}
@@ -21,6 +22,27 @@
    }else delete t.routineDate;
    if(changed)t.updatedAt=Math.max(now,(t.updatedAt||0)+1);
   }
+ }
+ function raiseTarget(t,items,today){
+  const seen=t.routineSeenDay;let target=Number(t.targetAmount)||0,changed=false;
+  if(!seen||seen>=today||target<=0)return false;
+  const amounts=new Map(),unit=s=>String(s||'').trim().replace(/^项成果$/,'项');
+  function collect(r,path=new Set()){
+   if(path.has(r.id))return;path=new Set(path).add(r.id);
+   for(const e of r.entries||[]){const d=date(e.at);if(d>=seen&&d<today)amounts.set(d,(amounts.get(d)||0)+Number(e.amount||0));}
+   for(const c of items)if(c.parentId===r.id&&Number(r.targetAmount)>0&&Number(c.targetAmount)>0&&unit(c.targetUnit)===unit(r.targetUnit))collect(c,path);
+  }
+  collect(t);
+  for(const [day,actual] of [...amounts].sort((a,b)=>a[0].localeCompare(b[0]))){
+   if(!Number.isFinite(actual)||actual>1e9||actual<=target+1e-9)continue;
+   t.routineTargets=t.routineTargets||[];if(!t.routineTargets.length)t.routineTargets.push({date:seen,targetAmount:target,targetUnit:t.targetUnit||'',title:t.title});
+   const next=new Date(day+'T12:00:00');next.setDate(next.getDate()+1);const effective=date(next),last=t.routineTargets.at(-1);
+   if(last.date>effective)continue;
+   const snapshot={date:effective,targetAmount:actual,targetUnit:t.targetUnit||'',title:t.title};
+   if(last.date===effective)t.routineTargets[t.routineTargets.length-1]=snapshot;else t.routineTargets.push(snapshot);
+   target=actual;t.targetAmount=target;changed=true;
+  }
+  return changed;
  }
  function ownAmount(t,now=Date.now()){
   const today=date(now);if(t.dailyEffective)return amountOn(t,today);

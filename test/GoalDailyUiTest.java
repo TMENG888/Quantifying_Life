@@ -18,12 +18,13 @@ public final class GoalDailyUiTest extends AbilityGrowthUiTest {
   h.js("GoalTasksUI.load({force:true,render:false}).then(()=>{GoalTasksUI.open("+JSONObject.quote(routine)+");AbilityGrowthUI.load({force:true})})");
   until("document.querySelector('[data-goal-detail]')?.dataset.goalDetail==="+JSONObject.quote(routine));
  }
- void seed()throws Exception{
+ void seed()throws Exception{seed(15,7);}
+ void seed(double target,double achieved)throws Exception{
   Calendar now=Calendar.getInstance();today=day(now);now.add(Calendar.DAY_OF_MONTH,-1);yesterday=day(now);now.set(Calendar.HOUR_OF_DAY,12);now.set(Calendar.MINUTE,0);now.set(Calendar.SECOND,0);
   GoalDailyTest.Clock clock=new GoalDailyTest.Clock();clock.wall=now.getTimeInMillis();JSONArray seed;
   try(SQLiteDatabase isolated=SQLiteDatabase.create(null)){
-   JSONObject t=GoalTaskStore.execute(isolated,new JSONObject().put("command","save").put("expectedVersion",JSONObject.NULL).put("item",new JSONObject().put("id",routine).put("title","每日阅读练习（测试）").put("kind","task").put("priority","P1").put("targetAmount",15).put("targetUnit","个").put("repeatDaily",true)),clock).getJSONObject("saved");
-   GoalTaskStore.execute(isolated,new JSONObject().put("command","progress").put("id",routine).put("entryId",prefix+"yesterday").put("amount",7).put("minutes",0).put("expectedVersion",t.getLong("updatedAt")),clock);
+   JSONObject t=GoalTaskStore.execute(isolated,new JSONObject().put("command","save").put("expectedVersion",JSONObject.NULL).put("item",new JSONObject().put("id",routine).put("title","每日阅读练习（测试）").put("kind","task").put("priority","P1").put("targetAmount",target).put("targetUnit","个").put("repeatDaily",true)),clock).getJSONObject("saved");
+   GoalTaskStore.execute(isolated,new JSONObject().put("command","progress").put("id",routine).put("entryId",routine+"-yesterday").put("amount",achieved).put("minutes",0).put("expectedVersion",t.getLong("updatedAt")),clock);
    seed=GoalTaskStore.export(isolated,clock);
   }
   taskIds.add(routine);
@@ -49,5 +50,10 @@ public final class GoalDailyUiTest extends AbilityGrowthUiTest {
   check(hasDay("ability",yesterday,"7 / 15 个")&&hasDay("ability",today,"3 / 15 个"),"Linked ability exposes both days with their own actual quantities");
   check(h.js("document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('.growth-task').textContent.includes('3 / 15 个')").equals("true"),"Ability task summary agrees with native daily quantity and fits viewport");
   h.screenshot("daily-ability.png");
+  routine=prefix+"overachievement";seed(7,9);openTask();until("document.querySelector('.goal-quantity strong')?.textContent==='0'");
+  check(task(routine).getDouble("targetAmount")==9&&h.js("document.querySelector('.goal-quantity').textContent.replace(/\\s/g,'').includes('0/9个')").equals("true"),"Actual task detail shows today 0/9 after yesterday 9/7");
+  click(history("task")+">summary");until("document.querySelectorAll("+JSONObject.quote(history("task")+" ol li")+").length===2");
+  check(hasDay("task",yesterday,"9 / 7 个")&&hasDay("task",today,"0 / 9 个"),"Actual history keeps yesterday 9/7 alongside today 0/9");
+  h.screenshot("daily-raised-target.png");
  }
 }

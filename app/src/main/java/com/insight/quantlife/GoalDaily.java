@@ -21,6 +21,7 @@ public final class GoalDaily {
         Set<String> changed=new HashSet<>();String today=day(now);
         for(JSONObject r:rows){boolean enabled=r.optBoolean("repeatDaily"),was=r.optBoolean("dailyEffective");if(!enabled&&!was&&!r.has("dailyEffective"))continue;String before=r.toString();
             boolean legacyInherited=!r.optBoolean("routineIndependent")&&was&&!enabled&&!r.optString("parentId").isEmpty();
+            if(enabled&&was)raiseTarget(r,rows,today);
             r.put("routineIndependent",true);
             JSONArray periods=r.optJSONArray("routinePeriods");if(periods==null)periods=new JSONArray();
             if(enabled){
@@ -51,6 +52,29 @@ public final class GoalDaily {
             if(!before.equals(r.toString()))changed.add(r.getString("id"));
         }
         return changed;
+    }
+    private static String unit(String value){return value.trim().equals("项成果")?"项":value.trim();}
+    private static void datedAmounts(JSONObject r,List<JSONObject> rows,String from,String until,Map<String,Double> amounts,Set<String> path)throws Exception{
+        if(!path.add(r.getString("id")))return;
+        JSONArray entries=r.optJSONArray("entries");if(entries!=null)for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String d=day(e.optLong("at"));if(d.compareTo(from)>=0&&d.compareTo(until)<0)amounts.put(d,amounts.getOrDefault(d,0d)+e.optDouble("amount"));}
+        for(JSONObject child:rows)if(child.optString("parentId").equals(r.getString("id"))&&r.optDouble("targetAmount")>0&&child.optDouble("targetAmount")>0&&unit(r.optString("targetUnit")).equals(unit(child.optString("targetUnit"))))datedAmounts(child,rows,from,until,amounts,path);
+        path.remove(r.getString("id"));
+    }
+    /** Only closed days can raise a routine's target. Never substitute lifetime totals for daily effort. */
+    private static void raiseTarget(JSONObject r,List<JSONObject> rows,String today)throws Exception{
+        String seen=r.optString("routineSeenDay");double target=r.optDouble("targetAmount");
+        if(seen.isEmpty()||seen.compareTo(today)>=0||target<=0)return;
+        TreeMap<String,Double> amounts=new TreeMap<>();datedAmounts(r,rows,seen,today,amounts,new HashSet<>());
+        JSONArray targets=r.optJSONArray("routineTargets");if(targets==null)targets=new JSONArray();
+        for(Map.Entry<String,Double> entry:amounts.entrySet()){
+            double actual=entry.getValue();if(!Double.isFinite(actual)||actual>1e9||actual<=target+1e-9)continue;
+            if(targets.length()==0)targets.put(new JSONObject().put("date",seen).put("targetAmount",target).put("targetUnit",r.optString("targetUnit")).put("title",r.optString("title")));
+            Calendar next=Calendar.getInstance();next.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).parse(entry.getKey()));next.add(Calendar.DAY_OF_MONTH,1);String effective=day(next.getTimeInMillis());
+            JSONObject snapshot=new JSONObject().put("date",effective).put("targetAmount",actual).put("targetUnit",r.optString("targetUnit")).put("title",r.optString("title"));
+            JSONObject last=targets.getJSONObject(targets.length()-1);if(last.optString("date").compareTo(effective)>0)continue;
+            if(last.optString("date").equals(effective))targets.put(targets.length()-1,snapshot);else targets.put(snapshot);
+            target=actual;r.put("targetAmount",target).put("routineTargets",targets);
+        }
     }
     public static double amount(JSONObject r,long now){
         String scope=r.optBoolean("dailyEffective")?day(now):r.optString("routineStoppedOn");if(scope.isEmpty())return r.optDouble("actualAmount");

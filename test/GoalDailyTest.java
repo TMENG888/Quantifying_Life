@@ -72,5 +72,24 @@ public final class GoalDailyTest extends DocumentEditorTest {
             check(get(db,c,"plain-child").getString("status").equals("completed")&&get(db,c,"plain-parent").getString("status").equals("active"),"Legacy unquantified completion survives without falsely completing today's parent");
         }
     }
-    @Override public void onStart(){Bundle result=new Bundle();boolean ok=false;TimeZone previous=TimeZone.getDefault();try{TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));verify();ok=true;result.putString("stream","PASS GoalDailyTest: "+passed+" checks\n");}catch(Throwable e){result.putString("stream","FAIL GoalDailyTest: "+android.util.Log.getStackTraceString(e));}finally{TimeZone.setDefault(previous);}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);}
+    void raisedTargets()throws Exception{
+        Clock c=new Clock();c.at("2026-12-02 23:59");try(SQLiteDatabase db=SQLiteDatabase.create(null)){
+            JSONObject t=save(db,c,item("raised-target",7,true),null);t=run(db,c,progress(t,"nine-units",9)).getJSONObject("saved");
+            check(t.getDouble("actualAmount")==9&&t.getDouble("targetAmount")==7,"Overachievement stays 9/7 until the day closes");
+            c.at("2026-12-03 00:00");t=get(db,c,"raised-target");check(t.getDouble("actualAmount")==0&&t.getDouble("targetAmount")==9&&t.getString("status").equals("active"),"Midnight promotes yesterday nine to today's target and starts at zero");
+            check(t.getJSONArray("routineTargets").length()==2&&t.getJSONArray("routineTargets").getJSONObject(0).getDouble("targetAmount")==7&&t.getJSONArray("routineTargets").getJSONObject(1).getString("date").equals("2026-12-03"),"Historical target seven retained with next-day target snapshot");
+            long version=t.getLong("updatedAt");check(get(db,c,"raised-target").getLong("updatedAt")==version,"Repeated reads cannot promote the target twice");
+            t=run(db,c,progress(t,"eight-units",8)).getJSONObject("saved");c.at("2026-12-04 00:00");t=get(db,c,"raised-target");check(t.getDouble("targetAmount")==9&&t.getDouble("ownLifetimeAmount")==17,"Underachievement keeps nine; lifetime seventeen is never tomorrow's target");
+            t=run(db,c,progress(t,"exact-nine",9)).getJSONObject("saved");c.at("2026-12-05 00:00");t=get(db,c,"raised-target");check(t.getDouble("targetAmount")==9,"Exact completion keeps configured target");
+            t=run(db,c,progress(t,"twelve-units",12)).getJSONObject("saved");t=run(db,c,command("updateProgress",t).put("entryId","twelve-units").put("editId","final-eleven").put("amount",11).put("minutes",0).put("note","")).getJSONObject("saved");
+            c.at("2027-01-03 08:00");t=get(db,c,"raised-target");check(t.getDouble("targetAmount")==11&&t.getDouble("actualAmount")==0,"Late reopening uses final edited daily amount across month and year");
+            check(t.getJSONArray("routineTargets").getJSONObject(2).getString("date").equals("2026-12-06"),"Late opening records actual next-day effective date instead of opening date");
+            JSONArray backup=GoalTaskStore.export(db,c);try(SQLiteDatabase restored=SQLiteDatabase.create(null)){GoalTaskStore.restore(restored,backup);JSONObject copy=get(restored,c,"raised-target");check(copy.getDouble("targetAmount")==11&&copy.getJSONArray("routineTargets").getJSONObject(0).getDouble("targetAmount")==7,"Backup preserves raised target and original target history");}
+            t=save(db,c,new JSONObject(t.toString()).put("targetAmount",6),t);c.at("2027-01-04 00:00");check(get(db,c,"raised-target").getDouble("targetAmount")==6,"Explicit lower target is not raised again by old settled evidence");
+            JSONObject ordinary=save(db,c,item("ordinary-over",7,false),null);run(db,c,progress(ordinary,"ordinary-nine",9));JSONObject parent=save(db,c,item("daily-over-parent",7,true),null),child=save(db,c,item("ordinary-over-child",20,false).put("parentId",parent.getString("id")),null);
+            run(db,c,progress(child,"child-over-nine",9));c.at("2027-01-05 00:00");check(get(db,c,"ordinary-over").getDouble("targetAmount")==7,"Ordinary task targets remain unchanged after overachievement");
+            check(get(db,c,"daily-over-parent").getDouble("targetAmount")==9&&get(db,c,"ordinary-over-child").getDouble("targetAmount")==20&&!get(db,c,"ordinary-over-child").getBoolean("repeatDaily"),"Daily parent promotes same-unit child effort without enabling recurrence on child");
+        }
+    }
+    @Override public void onStart(){Bundle result=new Bundle();boolean ok=false;TimeZone previous=TimeZone.getDefault();try{TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));verify();raisedTargets();ok=true;result.putString("stream","PASS GoalDailyTest: "+passed+" checks\n");}catch(Throwable e){result.putString("stream","FAIL GoalDailyTest: "+android.util.Log.getStackTraceString(e));}finally{TimeZone.setDefault(previous);}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);}
 }
