@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.insight.quantlife.tests">
+  <instrumentation android:name="com.insight.quantlife.tests.WikiTopicOnlyTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.CandidateRevisionTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.FinanceTransportTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.PerformanceOptimizationTest" android:targetPackage="com.insight.quantlife" />

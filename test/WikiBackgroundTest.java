@@ -1,7 +1,7 @@
 package com.insight.quantlife.tests;
 import android.app.*;import android.os.*;import android.content.ContentValues;import android.database.Cursor;import android.database.sqlite.SQLiteDatabase;import com.insight.quantlife.*;import org.json.*;import java.io.File;
 /** Disposable database only; exercises the native pipeline without an Activity, WebView or real API key. */
-public final class WikiBackgroundTest extends DocumentEditorTest {
+public class WikiBackgroundTest extends DocumentEditorTest {
  SQLiteDatabase db;File file;
  void openDb()throws Exception{db=SQLiteDatabase.openOrCreateDatabase(file,null);db.execSQL("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,type TEXT NOT NULL,date TEXT NOT NULL,payload TEXT NOT NULL)");db.execSQL("CREATE TABLE IF NOT EXISTS wiki_pages(id TEXT PRIMARY KEY,payload TEXT NOT NULL)");db.execSQL("CREATE TABLE IF NOT EXISTS wiki_queue(id TEXT PRIMARY KEY,version INTEGER NOT NULL,operation TEXT NOT NULL)");db.execSQL("CREATE TABLE IF NOT EXISTS wiki_classification_jobs(id TEXT PRIMARY KEY,payload TEXT NOT NULL)");WikiBackgroundStore.create(db);}
  JSONObject row(String id,String topic,String note,long version,boolean classified)throws Exception{
@@ -20,7 +20,7 @@ public final class WikiBackgroundTest extends DocumentEditorTest {
   int classifyCalls,readCalls,mergeCalls;StringBuilder read=new StringBuilder();
   public JSONObject ask(JSONObject request)throws Exception{
    String name=request.getJSONObject("tool").getString("name");JSONObject input=new JSONObject(request.getJSONArray("messages").getJSONObject(1).getString("content"));
-   if(name.equals("classify_knowledge")){classifyCalls++;return new JSONObject().put("text",new JSONObject().put("recordId",input.getString("recordId")).put("topics",new JSONArray().put(input.getString("title"))).put("domains",new JSONArray().put("AI 与技术")).toString());}
+   if(name.equals("classify_knowledge")){classifyCalls++;return new JSONObject().put("text",new JSONObject().put("recordId",input.getString("recordId")).put("topics",new JSONArray().put(input.getString("title"))).toString());}
    if(!name.equals("compile_learning_wiki"))throw new Exception("Unexpected model route "+name);
    boolean tail=false;JSONArray records=input.optJSONArray("records");if(records!=null){readCalls++;for(int i=0;i<records.length();i++){String note=records.getJSONObject(i).getString("note");read.append(note);tail|=note.contains("末尾证据");}}
    else{mergeCalls++;JSONArray parts=input.getJSONArray("partialPages");for(int i=0;i<parts.length();i++)tail|=parts.getJSONObject(i).getString("summary").contains("末尾证据");}

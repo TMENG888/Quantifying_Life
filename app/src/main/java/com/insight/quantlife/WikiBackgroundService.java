@@ -12,7 +12,7 @@ public final class WikiBackgroundService extends JobService {
   if(!WikiBackgroundStore.current(db,j))return;JSONObject r=WikiInsightStore.row(db,"records",j.getString("id"));
   if(j.optString("operation").equals("upsert")&&(r==null||r.optLong("updatedAt")!=j.optLong("version")))throw new Exception("来源版本变化，等待队列更新");
   if(r!=null&&WikiClassificationService.needs(r)){
-   WikiBackgroundStore.running(db,j,"主题分类");WikiClassificationService.step(db,r,model::ask);WikiBackgroundStore.progress(db,j);return;
+   WikiBackgroundStore.running(db,j,"提取知识主题");WikiClassificationService.step(db,r,model::ask);WikiBackgroundStore.progress(db,j);return;
   }
   WikiBackgroundStore.running(db,j,"编译Wiki文档");
   for(String topic:WikiNativeCompiler.affected(db,r,j.getString("id"))){

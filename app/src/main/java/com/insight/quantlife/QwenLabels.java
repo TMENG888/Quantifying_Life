@@ -40,7 +40,7 @@ public final class QwenLabels {
  public static JSONObject input(JSONObject r,JSONObject job)throws Exception{
   String note=r.optString("note");int offset=job.optInt("offset"),end=Math.min(note.length(),offset+CHUNK);if(end<note.length()&&end>offset&&Character.isHighSurrogate(note.charAt(end-1)))end--;
   String chunk=note.substring(offset,end);
-  return new JSONObject().put("recordId",r.getString("id")).put("type",r.optString("type")).put("title",r.optString("title")).put("userTags",r.optJSONArray("tags")).put("note",chunk).put("sources",sources(chunk,offset)).put("offset",offset).put("end",end).put("totalCharacters",note.length()).put("allowedDomains",new JSONArray(Arrays.asList(WikiClassificationService.allowed(r).split("\\|"))));
+  return new JSONObject().put("recordId",r.getString("id")).put("type",r.optString("type")).put("title",r.optString("title")).put("userTags",r.optJSONArray("tags")).put("note",chunk).put("sources",sources(chunk,offset)).put("offset",offset).put("end",end).put("totalCharacters",note.length()).put("allowedDomains",new JSONArray(Arrays.asList(legacyDomains(r).split("\\|"))));
  }
  /** Lossless source anchors: the model selects IDs; only the device constructs quotes. */
  public static JSONArray sources(String note,int offset)throws Exception{
@@ -79,7 +79,7 @@ public final class QwenLabels {
   JSONArray topics=answer.getJSONArray("topics"),domains=answer.getJSONArray("domains"),evidence=answer.getJSONArray("evidence"),clean=new JSONArray();
   if(topics.length()<1||topics.length()>3||domains.length()<1||domains.length()>2||evidence.length()>8)throw new Exception("打标数量格式无效");
   for(int i=0;i<topics.length();i++){Object t=topics.get(i);if(!(t instanceof String)||((String)t).trim().length()<2||((String)t).length()>60)throw new Exception("打标主题无效");}
-  Set<String> allowed=new HashSet<>(Arrays.asList(WikiClassificationService.allowed(r).split("\\|")));for(int i=0;i<domains.length();i++)if(!(domains.get(i) instanceof String)||!allowed.contains(domains.getString(i)))throw new Exception("打标领域无效");
+  Set<String> allowed=new HashSet<>(Arrays.asList(legacyDomains(r).split("\\|")));for(int i=0;i<domains.length();i++)if(!(domains.get(i) instanceof String)||!allowed.contains(domains.getString(i)))throw new Exception("打标领域无效");
   if(domains.length()>1&&domains.toString().contains("其他主题"))throw new Exception("打标领域含混");
   String note=in.getString("note");int offset=in.getInt("offset");
   for(int i=0;i<evidence.length();i++){
@@ -119,5 +119,7 @@ public final class QwenLabels {
    db.setTransactionSuccessful();return complete;
   }finally{db.endTransaction();}
  }
+ // Historical export/test compatibility only. QwenLabelingService is permanently disabled.
+ private static String legacyDomains(JSONObject r){String type=r.optString("type");return type.equals("learning")?"AI 与技术|商业与管理|人文与阅读|语言与表达|健康与生活|其他主题":type.equals("work")||type.equals("work_note")?"研究与分析|产品与技术|沟通与协作|规划与复盘|执行与交付|其他主题":"技术思考|工作与成长|产品与创意|人文与生活|自我与关系|其他主题";}
  private QwenLabels(){}
 }

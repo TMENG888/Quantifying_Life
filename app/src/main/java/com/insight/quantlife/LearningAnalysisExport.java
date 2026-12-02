@@ -45,8 +45,7 @@ public final class LearningAnalysisExport {
         JSONObject quality=new JSONObject().put("noteCodePoints",r.optString("note").codePointCount(0,r.optString("note").length()))
             .put("hasRecordedPositiveLearningMinutes",r.optString("type").equals("learning")&&r.optDouble("durationMinutes",0)>0)
             .put("hasUserTags",r.optJSONArray("tags")!=null&&r.optJSONArray("tags").length()>0)
-            .put("domainCurrent",r.optInt("wikiClassificationVersion")==WikiClassificationService.currentVersion()&&r.optLong("wikiDomainVersion",-1)==r.optLong("updatedAt")&&r.optJSONArray("wikiDomains")!=null&&r.optJSONArray("wikiDomains").length()>0)
-            .put("topicCurrent",r.optInt("wikiClassificationVersion")==WikiClassificationService.currentVersion()&&r.optLong("wikiTopicVersion",-1)==r.optLong("updatedAt")&&r.optJSONArray("wikiTopics")!=null&&r.optJSONArray("wikiTopics").length()>0);
+            .put("topicCurrent",r.optLong("wikiTopicVersion",-1)==r.optLong("updatedAt")&&r.optJSONArray("wikiTopics")!=null&&r.optJSONArray("wikiTopics").length()>0);
         return out.put("analysisFields",quality);
     }
     private static JSONObject page(JSONObject raw)throws Exception{
@@ -78,7 +77,7 @@ public final class LearningAnalysisExport {
             .put("records.analysisFields","noteCodePoints是原文Unicode码点数，包含Markdown和图片占位文本，不是字数、信息量或认知分数。topicCurrent/domainCurrent只检查版本与字段，不能保证语义正确。")
             .put("records.quantLabels","qwen3.7-flash的版本化派生标签；完整结果须与sourceVersion/sourceHash核对。primary为内容类型，evidence中的start/end是原文UTF-16偏移、quote为原文。actor=self仅表示本人记录，measured仍为记录自述，不等于独立核验；计划和目标不可算已实现结果。")
             .put("records.informationUnits","DeepSeek提取并在单篇内部去重的信息单元，属于模型估计。核对sourceVersion/sourceHash；sources为UTF-16原文定位。characters排除格式、空白、URL与图片占位，density=count/characters*1000。跨篇重复仍计数；只有有效学习分钟与已分析记录匹配时计算每小时单元数，不能直接解释为认知进步。")
-            .put("records.wikiTopics/wikiDomains","Wiki派生主题与宽领域。需核对版本；旧分类可能过期，不能将待分类算作其他主题。")
+            .put("records.wikiTopics/wikiDomains","wikiTopics 为检索知识主题，需核对来源版本；wikiDomains 仅为历史仪表盘字段，已停止生成。")
             .put("records.masteryLevel/evidenceType/evidenceNote","历史自评或实践/测验证据字段。缺失、unspecified、none不等于能力为零；内容须人工核对，不能由阅读篇数推定熟练。")
             .put("wikiPages/wikiInsights","摘要、概念、跨主题联系、冲突和知识缺口，均为模型派生内容。sourceIds/sourceVersions和原文引句用于核查；历史结果可能失效，不代表新增认知。")
             .put("sampling","全部历史、无抽样。记录缺失的日期不等于当天投入为零；同内容跨日复读可有多条记录，需分析时区分记录数和唯一内容数。")
