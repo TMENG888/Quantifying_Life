@@ -163,5 +163,6 @@
   <instrumentation android:name="com.insight.quantlife.tests.GoalMetadataUiTest" android:targetPackage="com.insight.quantlife" android:label="Task metadata UI" />
 <instrumentation android:name="com.insight.quantlife.tests.WorkStatisticsChatTest" android:targetPackage="com.insight.quantlife" android:label="Work statistics" /><instrumentation android:name="com.insight.quantlife.tests.AbilityGrowthStoreTest" android:targetPackage="com.insight.quantlife" /><instrumentation android:name="com.insight.quantlife.tests.AbilityGrowthUiTest" android:targetPackage="com.insight.quantlife" /><instrumentation android:name="com.insight.quantlife.tests.AbilityInheritanceUiTest" android:targetPackage="com.insight.quantlife" />  <instrumentation android:name="com.insight.quantlife.tests.GoalDailyTest" android:targetPackage="com.insight.quantlife" android:functionalTest="true" />
   <instrumentation android:name="com.insight.quantlife.tests.GoalDailyUiTest" android:targetPackage="com.insight.quantlife" android:functionalTest="true" />
+<instrumentation android:name="com.insight.quantlife.tests.AssistantIntentTest" android:targetPackage="com.insight.quantlife" />
 </manifest>
 

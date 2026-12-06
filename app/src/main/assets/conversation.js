@@ -30,6 +30,7 @@
     return {intent:'history',purpose:'record_overview',retrievalMode:'scope',topic:'',keywords:[],dateStart:period.start,dateEnd:period.end,recordTypes:types,recordCollection:collection};
   }
   function needsEvidence(plan,text=''){
+    if(plan.modelRouted)return plan.needsEvidence===true;
     if(['record','update'].includes(plan.intent)||['article','conversation'].includes(plan.purpose))return false;
     return !/^(?:你好|您好|早上好|晚上好|谢谢(?:你)?|好的|收到)[！!。，.\s]*$/.test(text.trim());
   }
@@ -40,7 +41,7 @@
   function groundedContext(evidence,plan,text,base={}){
     const records=Array.isArray(evidence.records)?evidence.records.map(r=>({...r,sourceContext:sourceContext(r)})):[];
     // Discovery hypotheses are never used as evidence for ordinary record questions.
-    const out={...base,...evidence,plan,records,groundedRecords:true,allowGeneral:allowGeneral(text),availableCitationIds:records.map(r=>r.id)};
+    const out={...base,...evidence,plan,records,groundedRecords:true,allowGeneral:plan.modelRouted?plan.allowGeneral===true:allowGeneral(text),availableCitationIds:records.map(r=>r.id)};
     // Native counts and evidence share one exact scope. Old frontend summary/time
     // fields can describe a different subset and must not compete with it.
     if(plan.retrievalMode==='scope'||evidence.coverage?.mode==='date_type_scope'){delete out.summary;delete out.workTiming;delete out.dailySeries;delete out.topicSummary;out.period={start:plan.dateStart,end:plan.dateEnd};}

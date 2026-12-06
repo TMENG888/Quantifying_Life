@@ -36,8 +36,8 @@
   }
   function inferredTypes(question){const types=[];if(/灵感|创意|点子/.test(question))types.push('idea');if(/经验|感悟|启发|反思/.test(question))types.push('experience');if(/学习|学了|阅读|文章|视频/.test(question))types.push('learning');if(/工作|上班|下班|休息/.test(question))types.push('work','work_note');return types;}
   function context(records,pages,question,plan,now=new Date()){
-    const parsed=validatePlan(plan);const localPeriod=D.questionPeriod(question,now),period=localPeriod||(parsed.dateStart?D.questionPeriod(parsed.dateStart+'至'+parsed.dateEnd,now):null);
-    const types=parsed.recordTypes?.length?parsed.recordTypes:inferredTypes(question);
+    const parsed=validatePlan(plan);const localPeriod=parsed.modelRouted?null:D.questionPeriod(question,now),period=localPeriod||(parsed.dateStart?D.questionPeriod(parsed.dateStart+'至'+parsed.dateEnd,now):null);
+    const types=parsed.recordTypes?.length?parsed.recordTypes:(parsed.modelRouted?[]:inferredTypes(question));
     const reference=question.match(/记录编号[：:]\s*([\w-]+)/)?.[1],referenced=records.some(r=>r.id===reference);
     const scoped=records.filter(r=>(referenced?r.id===reference:(!types.length||types.includes(r.type)))&&(!period||(r.type==='work'?D.workMinutesInRange(r,period.a,period.b,now.getTime()).gross>0:r.date>=period.start&&r.date<=period.end)));
     const dateQuestion=period?period.start+'至'+period.end:'全部历史';const base=D.localContext(scoped,dateQuestion,now);
