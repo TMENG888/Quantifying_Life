@@ -442,6 +442,7 @@ public class MainActivity extends Activity {
                 JSONObject o=new JSONObject();o.put("records",store.recordIndex());JSONObject chat=ChatStore.get(store.getWritableDatabase(),this,null);o.put("messages",chat.getJSONArray("messages"));o.put("chatSession",chat.getJSONObject("session"));o.put("chatSessions",chat.getJSONArray("sessions"));o.put("wikiPages",new JSONArray());o.put("wikiInsights",new JSONObject().put("reports",new JSONArray()).put("reviews",new JSONArray()));WikiBackgroundService.ensureScheduled(this);o.put("settings",publicSettings());o.put("goalTasks",GoalTaskStore.execute(store.getWritableDatabase(),new JSONObject(),MeditationStore.clock(this)).getJSONArray("items"));o.put("meditation",MeditationStore.execute(store.getWritableDatabase(),new JSONObject(),MeditationStore.clock(this)));return o;
             }
             case "getWikiInsights": return WikiInsightStore.get(store.getWritableDatabase());
+            case "wikiBrowse": return WikiBrowseTools.execute(store.getReadableDatabase(),p);
             case "retrieveWikiEvidence": return WikiRetrieval.search(store.getReadableDatabase(),this,p);
             case "verifyWikiSources": return WikiRetrieval.current(store.getReadableDatabase(),p.getJSONArray("sources"));
             case "setWikiDiscoveryEnabled": WikiWorkPolicy.discoveryEnabled(this,p.getBoolean("enabled"));WikiBackgroundService.schedule(this);return wikiPipeline(new JSONObject());

@@ -3,7 +3,7 @@ const D=require('../app/src/main/assets/goal-domain.js'),A=require('../app/src/m
 function ui(){
  const nodes={editor:{addEventListener(){}}};const document={getElementById:id=>nodes[id],querySelectorAll:()=>[],addEventListener(){}};
  const window={GoalDomain:D,LifeDomain:{uid:()=> 'new-task-test'}};
- vm.runInNewContext(fs.readFileSync('app/src/main/assets/goal-tasks.js','utf8'),{window,document,Date});
+ vm.runInNewContext(fs.readFileSync('app/src/main/assets/goal-tasks.js','utf8'),{window,document,Date,setTimeout:()=>1,clearTimeout(){}});
  let editor='';const record={id:'legacy-task',kind:'task',title:'阅读第1章',area:'learning',targetAmount:3,targetUnit:'章',actualAmount:1,plannedMinutes:55,actualMinutes:25,timerStartedAt:0,updatedAt:1,status:'active',createdAt:1,deadline:'',scheduledStart:'',scheduledEnd:'',entries:[]};
  window.GoalTasksUI.init({state:{page:'tasks',goalTasksLoaded:true,goalTasks:[record]},esc:String,editorFrame:(_,html)=>{editor=html;nodes.editor.classList={add(){}};nodes['goal-form']={};},api:()=>Promise.resolve({items:[record]})});
  return {ui:window.GoalTasksUI,record,editor:()=>editor,nodes};

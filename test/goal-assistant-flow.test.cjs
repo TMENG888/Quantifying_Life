@@ -8,7 +8,7 @@ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 function fixture(saved){
  const store=clone(saved||{goalTasks:[],messages:[]}),state={goalTasks:[],messages:clone(store.messages),chatSession:{id:'session-test'},candidates:[{type:'work_note',note:'原工作日志候选'}],changes:[]},calls=[],toasts=[],faults={},responses=[],buttons=[];
  let uid=0,html='',holdBatch=null;
- const w={GoalDomain:D,LifeDomain:{localTime:()=> '2026-10-30T12:00',uid:()=>`goal-test-${++uid}`},LifeWiki:{parseJSON:JSON.parse}};
+ const w={ChatMemory:require('../app/src/main/assets/chat-memory.js'),GoalDomain:D,LifeDomain:{localTime:()=> '2026-10-30T12:00',uid:()=>`goal-test-${++uid}`},LifeWiki:{parseJSON:JSON.parse}};
  const context={window:w,document:{querySelectorAll:()=>buttons}};vm.createContext(context);vm.runInContext(source,context);const A=w.GoalAssistant;
  function fail(name){if(faults[name]){faults[name]--;throw Error('Synthetic '+name+' failure');}}
  const env={state,esc:escape,progress:()=>{},toast:t=>toasts.push(t),render:()=>{html=A.cards();buttons.length=0;for(const m of html.matchAll(/data-goal-plan="([^"]+)" data-id="([^"]+)"/g))buttons.push({dataset:{goalPlan:m[1],id:m[2]}});A.bind();},api:async(action,p={})=>{

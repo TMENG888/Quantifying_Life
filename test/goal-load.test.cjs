@@ -1,10 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+// Midnight scheduling is inert here; these tests control only native load promises.
 function harness(){
  let resolve,reject,calls=0,renders=0,failure=null;const command={dataset:{goalCommand:'reopen',id:'task-test'}},nodes={editor:{open:false,addEventListener(){}},'goal-root':{},'goal-back':{}};
  const doc={getElementById:id=>nodes[id],querySelectorAll:s=>s==='[data-goal-command]'?[command]:[],addEventListener(){}};
  const item={id:'task-test',updatedAt:1,actualAmount:1,targetAmount:4,status:'active'},state={page:'tasks',goalTasks:[item],goalTasksLoaded:true};
  const env={state,render:()=>renders++,go:p=>state.page=p,toast(){},api:(name,p)=>{if(p.command==='list'){calls++;return new Promise((yes,no)=>{resolve=yes;reject=no;});}if(failure)return Promise.reject(failure);return Promise.resolve({items:[{...item,updatedAt:2,actualAmount:2}]});}};
- const window={scrollY:0,scrollTo(){},GoalDomain:{number:String},GoalProgressSwipe:{bind(){}}};vm.runInNewContext(fs.readFileSync('app/src/main/assets/goal-tasks.js','utf8'),{window,document:doc,setInterval(){},Date});window.GoalTasksUI.init(env);
+ const window={scrollY:0,scrollTo(){},GoalDomain:require('../app/src/main/assets/goal-domain.js'),GoalProgressSwipe:{bind(){}},GoalDailyUI:{bind(){}}};vm.runInNewContext(fs.readFileSync('app/src/main/assets/goal-tasks.js','utf8'),{window,document:doc,setInterval(){},setTimeout:()=>1,clearTimeout(){},Date});window.GoalTasksUI.init(env);
  return {ui:window.GoalTasksUI,state,item,command,fail:e=>failure=e,resolve:v=>resolve(v),reject:e=>reject(e),calls:()=>calls,renders:()=>renders};
 }
 test('concurrent goal reads share one native request and unchanged data does not render',async()=>{

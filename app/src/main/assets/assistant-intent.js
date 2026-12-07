@@ -20,7 +20,7 @@ finance：出勤天数、工资/薪资、日/月/年计薪与相关日期计算�
 goal：创建或查询目标/任务、计划行动；不是已完成工作的日志。修改/删除任务暂不能通过该工具执行，须澄清并说明到任务页操作。不会自动执行候选保存。
 meihua：起卦(new)、如何提供起卦信息(help)、原理咨询(knowledge)、补充已有起卦材料(continue)、选择已有方法卡(method_reply)、原卦解读追问(followup)。后三种必须引用本会话真实的 divination 消息 ID；其余不要引用旧卦。纠正起卦材料时 continue 且 correction=true，不让旧卦占用无关对话。
 plan：基于本地时间和会话理解日期，dateStart/dateEnd 是 yyyy-MM-dd 闭区间；无日期限定均空，不能把不存在日期修成别的天。主题与 keywords 保留具体原词，最多8个，不能用“学习/知识”等泛词扩大范围。recordTypes 未限制为[]，随笔查 idea 与 experience，笔记和学习资料都为 learning，靠 recordCollection 区别。全面列出某时段记录用 retrievalMode=scope、purpose=record_overview；具体知识检索用 search。连续追问继承历史 grounding.scope 的日期/栏目，仅改变用户明确变更部分。
-忠于用户记录：一般知识问题默认 needsEvidence=true，从记录与学习资料查证；允许训练知识补充只能由用户明确授权 allowGeneral=true。记录创建/更新、问候、会话回顾、文章原文问题 needsEvidence=false；不要替用户扩展使用外部知识权限。返回完整 plan 时每个字段都要有合法值。
+忠于用户记录：一般知识问题默认 needsEvidence=true，从记录与学习资料查证；允许训练知识补充只能由用户明确授权 allowGeneral=true。intent为history/topic/insight或purpose为record_evidence/record_overview时必须needsEvidence=true；“那几条随笔写了什么”“还有吗”若指向记录，即便历史助手列过标题，也必须重新读取真实原文，不能把回查记录误判为仅回顾聊天。记录创建/更新、问候、仅回顾对话说过的话、当前已提供文章原文的问题 needsEvidence=false；不要替用户扩展使用外部知识权限。返回完整 plan 时每个字段都要有合法值。
 clarify 返回简短 clarification，其他 action clarification 留空。除了 records 以外不需要 plan，除了 meihua 不需要 divination。
 JSON 示例（问候）：{"action":"records","destination":"","clarification":"","urls":[],"plan":{"intent":"general","purpose":"conversation","topic":"","keywords":[],"dateStart":"","dateEnd":"","recordTypes":[],"recordCollection":"","retrievalMode":"search","needsEvidence":false,"allowGeneral":false}}。不检索时 retrievalMode 也填 search，不能返回 none 或空值。`;
  function scoped(options){return (options.messages||[]).filter(m=>(!options.sessionId||m.sessionId===options.sessionId)&&!m.delivery);}
@@ -42,7 +42,10 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
   if(p.action==='clarify'&&!p.clarification.trim())throw Error('模型没有返回需要补充的信息，请重试');
   if(p.action==='records'){
    p.plan=W.validatePlan(p.plan);
+   if(!schema.properties.plan.properties.purpose.enum.includes(p.plan.purpose)||!Array.isArray(p.plan.recordTypes))throw Error('检索用途或记录类型格式无效，请按工具schema返回完整plan');
    if(typeof p.plan.needsEvidence!=='boolean'||typeof p.plan.allowGeneral!=='boolean'||!['scope','search'].includes(p.plan.retrievalMode)||!['','notes','learning'].includes(p.plan.recordCollection))throw Error('检索决策字段缺失，请重试');
+   if(['record','update'].includes(p.plan.intent)&&p.plan.needsEvidence)throw Error('创建/修改记录不能进入只读知识回答链路，请使用 needsEvidence=false；若实际在回查记录请纠正intent');
+   if((['history','topic','insight'].includes(p.plan.intent)||['record_evidence','record_overview'].includes(p.plan.purpose))&&!p.plan.needsEvidence)throw Error('记录检索/回顾必须 needsEvidence=true 并阅读原文，不能把历史助手回复当记录证据；仅回顾聊天请明确选择 general/conversation');
    p.plan.modelRouted=true;
   }
   if(p.action==='meihua'){
@@ -64,7 +67,15 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
    catch(error){if(attempt)throw error;options.progress?.('正在复核意图参数…');request.messages.push({role:'assistant',content:result.text||''},{role:'user',content:'上次决策未执行。参数校验失败：'+error.message+'。请重新调用工具，纠正格式或选择 clarify 说明缺失信息；不得猜测链接、记录或卡片编号。'});}
   }
  }
- function recordSchema(base){const item=base.properties.records.items,{type,recordCollection,...properties}=item.properties;return {...base,properties:{...base.properties,records:{...base.properties.records,items:{...item,properties:{...properties,destination:{type:'string',enum:destinations,description:'保存到唯一栏目：notes个人笔记；learning外部学习资料；thoughts随笔；work_log工作日志；attendance打卡'}},required:[...item.required.filter(k=>!['type','recordCollection'].includes(k)),'destination']}}}};}
+ function recordSchema(base){const item=base.properties.records.items,{type,recordCollection,...properties}=item.properties;return {...base,properties:{...base.properties,records:{...base.properties.records,items:{...item,properties:{...properties,destination:{type:'string',enum:destinations,description:'保存到唯一栏目：notes个人笔记；learning外部学习资料；thoughts随笔；work_log工作日志；attendance打卡'}},required:[...new Set([...item.required.filter(k=>!['type','recordCollection'].includes(k)),...['note','occurredAt'].filter(k=>properties[k]),'destination'])]}}}};}
  function recordReply(raw,expectedDestination=''){const p=W.parseJSON(raw);if(!Array.isArray(p.records))throw Error('记录工具未返回记录列表');p.records=p.records.map(r=>{if(!destinations.includes(r.destination))throw Error('模型未指定合法的记录保存栏目，请重试');if(expectedDestination&&r.destination!==expectedDestination)throw Error('记录保存栏目与本轮意图不一致，原草稿已保留，请重试');const {destination,...item}=r;delete item.recordCollection;return {...item,type:{notes:'learning',learning:'learning',thoughts:'idea',work_log:'work_note',attendance:'work'}[destination],...(['notes','learning'].includes(destination)?{recordCollection:destination}:{})};});return JSON.stringify(p);}
- const api={schema,instructions,context,validate,run,recordSchema,recordReply};if(node)module.exports=api;else root.AssistantIntent=api;
+ async function prepareRecords({api,request,destination='',intent,parse,progress=()=>{}}){
+  const retryRequest={...request,messages:[...request.messages]};
+  for(let attempt=0;attempt<2;attempt++){
+   const response=await api('ask',retryRequest);
+   try{const text=recordReply(response.text,destination);return {response:{...response,text},parsed:parse(text,intent)};}
+   catch(error){if(attempt)throw error;progress('正在核对待确认记录的格式…');retryRequest.messages.push({role:'assistant',content:response.text||''},{role:'user',content:'候选记录尚未保存，参数校验失败：'+error.message+'。请纠正字段后再次调用prepare_life_records，保留用户要保存的逐字原文和指定栏目；随笔必须填写有效occurredAt并与date一致，当前时间仅用system中给出的本地时间。不能把刚才助手转述或你的补充当用户原文。若用户提供的信息确实不足则返回records=[]并问必要问题，不猜过去事件时刻。'});}
+  }
+ }
+ const api={schema,instructions,context,validate,run,recordSchema,recordReply,prepareRecords};if(node)module.exports=api;else root.AssistantIntent=api;
 })(typeof window!=='undefined'?window:globalThis);

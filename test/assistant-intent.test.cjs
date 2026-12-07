@@ -17,6 +17,50 @@ test('schema repair goes back to DeepSeek once and never invents a local intent'
  assert.equal((await A.run(o)).action,'records');assert.equal(calls,2);
  calls=0;await assert.rejects(()=>A.run({...o,api:async()=>{calls++;return {text:'{}'};}}));assert.equal(calls,2);
 });
+
+test('record retrieval intents and purposes cannot opt out of original evidence',()=>{
+ for(const p of [
+  ...['history','topic','insight'].map(intent=>({...plan(),intent})),
+  ...['record_evidence','record_overview'].map(purpose=>({...plan(),purpose}))
+ ]){
+  const decision=choice('records',{plan:p});
+  assert.throws(()=>A.validate(decision,{text:'那6条随笔写了什么？'}),/needsEvidence=true/);
+  assert.equal(p.needsEvidence,false,'validation must not silently rewrite the model decision');
+  assert.equal(A.validate(choice('records',{plan:{...p,needsEvidence:true}}),{}).plan.needsEvidence,true);
+ }
+ for(const intent of ['record','update','general']){
+  const p={...plan(),intent};
+  assert.equal(A.validate(choice('records',{plan:p}),{}).plan.needsEvidence,false);
+ }
+});
+
+test('six-reflection follow-up returns contradictory routing to the model and keeps the repaired scope',async()=>{
+ const bad=choice('records',{plan:{...plan(),intent:'history',purpose:'record_overview',dateStart:'2026-11-22',dateEnd:'2026-11-29',recordTypes:['idea','experience'],retrievalMode:'scope'}});
+ const fixed={...bad,plan:{...bad.plan,needsEvidence:true}};let calls=0;
+ const result=await A.run({text:'那6条随笔写了什么？',sessionId:'s',messages:[{sessionId:'s',role:'assistant',text:'11月22日至29日有6条随笔。'}],api:async(op,p)=>{
+  calls++;assert.equal(p.purpose,'assistant-intent');
+  if(calls===2){assert.match(p.messages.at(-1).content,/needsEvidence=true/);assert.equal(JSON.parse(p.messages.at(-2).content).plan.needsEvidence,false);}
+  return {model:'synthetic',text:JSON.stringify(calls===1?bad:fixed)};
+ }});
+ assert.equal(calls,2);assert.equal(result.plan.needsEvidence,true);assert.equal(result.plan.dateStart,'2026-11-22');assert.equal(result.plan.dateEnd,'2026-11-29');assert.deepEqual(result.plan.recordTypes,['idea','experience']);
+});
+
+test('persistent evidence contradictions fail after one model repair without a local fallback',async()=>{
+ let calls=0;await assert.rejects(A.run({text:'还有吗',api:async()=>{calls++;return {text:JSON.stringify(choice('records',{plan:{...plan(),intent:'topic'}}))};}}),/needsEvidence=true/);assert.equal(calls,2);
+});
+
+test('purpose enum and required recordTypes cannot bypass evidence consistency checks',()=>{
+ for(const purpose of [undefined,null,'','record_overview_typo'])assert.throws(()=>A.validate(choice('records',{plan:{...plan(),purpose}}),{}),/用途|schema/);
+ for(const recordTypes of [undefined,null,'idea',{}])assert.throws(()=>A.validate(choice('records',{plan:{...plan(),recordTypes}}),{}),/类型|schema/);
+ assert.equal(A.validate(choice('records',{plan:plan()}),{}).plan.purpose,'conversation');
+});
+
+test('record creation and updates cannot be misrouted into read-only evidence answering',()=>{
+ for(const intent of ['record','update']){
+  assert.throws(()=>A.validate(choice('records',{plan:{...plan(),intent,needsEvidence:true}}),{}));
+  assert.equal(A.validate(choice('records',{plan:{...plan(),intent,needsEvidence:false}}),{}).plan.intent,intent);
+ }
+});
 test('only user-supplied HTTPS URLs can be dispatched',()=>{
  const url='https://mp.weixin.qq.com/s/example';
  assert.equal(A.validate(choice('article_import',{urls:[url]}),{text:'导入 '+url}).urls[0],url);
@@ -49,4 +93,48 @@ test('send entry contains no legacy semantic routers or record fallbacks',()=>{
  const s=fs.readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8').split('async function send(retryMessage=null){')[1].split('async function saveCandidate')[0];
  for(const forbidden of ['.intent(text)','openIntent(text)','MeihuaAssistant.route','directPlan(','recordScope(','clockRequest(','workDraft(','learningTimeRequest(','LifeLinks.bare(','LifeLinks.noteRecords(','LifeLinks.guardRecords('])assert.ok(!s.includes(forbidden),forbidden);
  assert.ok(s.includes('AssistantIntent.run('));assert.ok(s.indexOf("await api('saveMessage'")<s.indexOf('AssistantIntent.run('));
+});
+
+const essayNote='今天绑鞋带时鞋带忽然断了，我想到事物都会变化。\n这只是我自己的感悟。';
+const essayCandidate=(extra={})=>({destination:'thoughts',date:'2026-12-06',title:'鞋带与变化',note:essayNote,...extra});
+const candidateResponse=record=>({model:'synthetic',text:JSON.stringify({answer:'请确认这条随笔。',records:[record],citations:[]})});
+const candidateRequest=()=>({purpose:'assistant-record',messages:[{role:'system',content:'当前手机本地时间 2026-12-06T17:00:33；栏目 thoughts。'},{role:'user',content:essayNote},{role:'user',content:'对，记成随笔'}],tool:{name:'prepare_life_records',description:'仅准备候选，不保存',parameters:{type:'object'}}});
+
+test('missing essay occurrence time is repaired by the model without rewriting user note or original request',async()=>{
+ const request=candidateRequest(),original=structuredClone(request),calls=[];
+ const result=await A.prepareRecords({request,destination:'thoughts',intent:'record',parse:C.parseReply,api:async(action,p)=>{
+  assert.equal(action,'ask');calls.push(structuredClone(p));
+  return candidateResponse(essayCandidate(calls.length===1?{}:{occurredAt:'2026-12-06T17:00:33'}));
+ }});
+ assert.equal(calls.length,2);assert.match(calls[1].messages.at(-1).content,/发生时间无效/);
+ assert.match(calls[1].messages.at(-1).content,/保留用户要保存的逐字原文和指定栏目/);
+ assert.equal(JSON.parse(calls[1].messages.at(-2).content).records[0].occurredAt,undefined,'retry keeps the actual invalid response, not a locally invented timestamp');
+ assert.deepEqual(request,original);assert.deepEqual(calls[1].messages.slice(0,original.messages.length),original.messages);assert.deepEqual(calls[1].tool,original.tool);
+ const record=result.parsed.records[0];assert.equal(record.occurredAt,'2026-12-06T17:00:33');assert.equal(record.date,'2026-12-06');assert.equal(record.type,'idea');assert.equal(record.note,essayNote);
+});
+
+test('two malformed essay candidates fail without a third generation or database writes',async()=>{
+ let calls=0;await assert.rejects(A.prepareRecords({request:candidateRequest(),destination:'thoughts',intent:'record',parse:C.parseReply,api:async(action)=>{
+  assert.equal(action,'ask');calls++;return candidateResponse(essayCandidate(calls===1?{}:{occurredAt:'2026-12-05T17:00:33'}));
+ }}),/发生时间无效/);assert.equal(calls,2);
+});
+
+test('candidate transport failures are not retried and do not invoke parsing or persistence',async()=>{
+ let calls=0,parses=0;const request=candidateRequest(),before=structuredClone(request);
+ await assert.rejects(A.prepareRecords({request,destination:'thoughts',intent:'record',parse(){parses++;},api:async(action)=>{assert.equal(action,'ask');calls++;throw Error('HTTP 429');}}),/429/);
+ assert.equal(calls,1);assert.equal(parses,0);assert.deepEqual(request,before);
+});
+
+test('format repair cannot silently change the selected record destination',async()=>{
+ let calls=0;await assert.rejects(A.prepareRecords({request:candidateRequest(),destination:'thoughts',intent:'record',parse:C.parseReply,api:async(action)=>{
+  assert.equal(action,'ask');calls++;return candidateResponse(essayCandidate(calls===1?{}:{destination:'work_log',occurredAt:'2026-12-06T17:00:33'}));
+ }}),/栏目与本轮意图不一致/);assert.equal(calls,2);
+});
+
+test('genuinely missing past occurrence time can return a clarification instead of inventing a time',async()=>{
+ let calls=0;const request=candidateRequest();request.messages.at(-1).content='那是昨天的感想，具体几点我没说。';
+ const result=await A.prepareRecords({request,destination:'thoughts',intent:'record',parse:C.parseReply,api:async(action)=>{
+  assert.equal(action,'ask');calls++;return calls===1?candidateResponse(essayCandidate({date:'2026-12-05'})):{model:'synthetic',text:JSON.stringify({answer:'这条感想大约发生在几点？',records:[],citations:[]})};
+ }});
+ assert.equal(calls,2);assert.equal(result.parsed.records.length,0);assert.match(result.parsed.answer,/几点/);
 });
