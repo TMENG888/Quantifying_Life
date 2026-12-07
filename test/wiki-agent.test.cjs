@@ -11,7 +11,7 @@ const readArgs = {id:source.id,offset:0,limit:6000,version:0};
 const finishArgs = (selections=[{evidenceId:'read-1',start:0,end:body.length}]) => ({resolvedQuestion:'我对于财富的看法是什么？',selections,scopeId:'',missingInformation:[]});
 const call = (id,name,args,reasoning) => ({role:'assistant',content:null,...(reasoning?{reasoning_content:reasoning}:{}),tool_calls:[{id,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
 const baseSteps = () => [call('c1','browse_knowledge_catalog',catalogArgs),call('c2','read_knowledge_page',{id:'wiki-a',offset:0,limit:20}),call('c3','read_original_record',readArgs),call('c4','finish_evidence_selection',finishArgs())];
-const goodAnswer = () => ({answer:'你把赚钱理解为帮助别人解决问题后的副产品。[1]',basis:'records',citations:[source.id],evidence:[{recordId:source.id,quote:'帮助别人解决问题，钱只是副产品。'}],followUps:[]});
+const goodAnswer = () => ({answer:'你把赚钱理解为帮助别人解决问题后的副产品。[1]',basis:'records',citations:['block-1'],followUps:[]});
 const options = api => ({api,question:'还有吗',messages:[{sessionId:'s',role:'user',text:'我对于财富的看法是什么？'}],sessionId:'s',plan:{needsEvidence:true},now:new Date('2026-12-06T12:00:00+08:00')});
 function mock({steps=baseSteps(),answers=[goodAnswer()],audits=[{verdict:'supported',issues:[]}],verify=()=>true}={}) {
   const seen=[];let round=0,answerIndex=0,auditIndex=0;
@@ -72,17 +72,35 @@ test('unread evidence IDs, invented scope IDs, out-of-range and overlapping exce
   assert.throws(()=>A.select(s,finishArgs([{evidenceId:'read-1',start:0,end:10},{evidenceId:'read-1',start:5,end:15}])),/重叠/);
 });
 
-test('invented citations and paraphrased or spliced quotations fail local validation',()=>{
-  const p=pack(),a=goodAnswer();
+test('block selection permits paraphrase and changed punctuation without copied quotes',()=>{
+  const a={...goodAnswer(),answer:'你的记录把收入看作帮助他人之后的收获。[1]'},p=pack();
+  const result=A.verifyAnswer(JSON.stringify(a),p);
+  assert.equal(result.knowledgeCitations[0].text,body);
+  assert.equal(result.knowledgeCitations[0].recordId,source.id);
+  assert.equal(result.knowledgeCitations[0].sourceVersion,200);
+  assert.equal(result.knowledgeCitations[0].start,0);
+  assert.equal(result.knowledgeCitations[0].end,body.length);
+  assert.equal(result.evidence,undefined);
   assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,citations:['not-read']}),p),/引用/);
-  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,evidence:[{recordId:source.id,quote:'帮助别人，钱就是必然获得的产物。'}]}),p),/引文/);
-  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,evidence:[]}),p),/引用/);
+  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,citations:[]}),p),/引用/);
+  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,answer:'错误编号[2]'}),p),/引用/);
+  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,answer:'没有标记'}),p),/引用/);
 });
 
-test('complete short originals can be quoted but arbitrary short substrings cannot',()=>{
-  const text='今天好烦。',a={answer:'这条随笔写的是今天烦躁。',basis:'records',citations:[source.id],evidence:[{recordId:source.id,quote:text}],followUps:[]};
+test('multiple blocks in one record retain separate offsets and stable numbers',()=>{
+  const s=A.state();A.addRead(s,read());
+  const p=A.select(s,finishArgs([{evidenceId:'read-1',start:0,end:8},{evidenceId:'read-1',start:10,end:body.length}]));
+  assert.deepEqual(p.availableCitationIds,['block-1','block-2']);
+  const a={...goodAnswer(),answer:'后半段的观点。[1]',citations:['block-2']};
+  const result=A.verifyAnswer(JSON.stringify(a),p);
+  assert.equal(result.knowledgeCitations[0].number,1);assert.equal(result.knowledgeCitations[0].start,10);
+  assert.equal(result.knowledgeCitations[0].text,body.slice(10));
+});
+
+test('short originals are valid blocks and literal code/link numbers are not citations',()=>{
+  const text='今天好烦。',a={answer:'这条随笔写的是今天烦躁。[1]',basis:'records',citations:['block-1'],followUps:[]};
   assert.equal(A.verifyAnswer(JSON.stringify(a),pack(text)).answer,a.answer);
-  assert.throws(()=>A.verifyAnswer(JSON.stringify({...a,evidence:[{recordId:source.id,quote:'帮助别人'}]}),pack()),/引文/);
+  assert.deepEqual(A.citationNumbers('正文[1][2] `a[9]` [8](https://example.com)\n```js\nx[7]\n```'),[1,2]);
 });
 
 test('the same source cannot mix different versions during reading',()=>{
@@ -108,20 +126,20 @@ test('real quote with unsupported conclusion is audited, repaired once, then rea
 });
 
 test('repeated unsupported conclusions fail closed after a bounded repair attempt',async()=>{
-  const m=mock({answers:[{...goodAnswer(),answer:'你的月收入已经达到十万元。'}],audits:[{verdict:'revise',issues:['结论缺乏依据']}]});
+  const m=mock({answers:[{...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'}],audits:[{verdict:'revise',issues:['结论缺乏依据']}]});
   await assert.rejects(A.answer(options(m.api),pack()));
   assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,2);
   assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-verifier').length,2);
 });
 
-test('one quote repair does not consume the independent semantic repair allowance',async()=>{
-  const badQuote={...goodAnswer(),evidence:[{recordId:source.id,quote:'这段引文并不存在于任何已读原文。'}]},badMeaning={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'};
+test('one block reference repair does not consume the independent semantic repair allowance',async()=>{
+  const badQuote={...goodAnswer(),citations:['invented']},badMeaning={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'};
   const m=mock({answers:[badQuote,badMeaning,goodAnswer()],audits:[{verdict:'revise',issues:['原文没有月收入金额']},{verdict:'supported',issues:[]}]});
   const result=await A.answer(options(m.api),pack());assert.equal(result.answer,goodAnswer().answer);assert.equal(result.verification.attempts,3);
   assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-answer','knowledge-answer','knowledge-verifier','knowledge-answer','knowledge-verifier']);
 });
 
-test('semantic repair followed by a quote error still has one format repair',async()=>{
+test('semantic repair followed by a block reference error still has one format repair',async()=>{
   const badMeaning={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'},badQuote={...goodAnswer(),citations:['invented']};
   const m=mock({answers:[badMeaning,badQuote,goodAnswer()],audits:[{verdict:'revise',issues:['原文没有月收入金额']},{verdict:'supported',issues:[]}]});
   const result=await A.answer(options(m.api),pack());assert.equal(result.answer,goodAnswer().answer);assert.equal(result.verification.attempts,3);
@@ -134,7 +152,7 @@ test('repeated format failures stop after two answers and never reach semantic a
 });
 
 test('mixed failure categories cannot trigger a fourth answer attempt',async()=>{
-  const badQuote={...goodAnswer(),citations:['invented']},badMeaning={...goodAnswer(),answer:'你已赚十万元。'};
+  const badQuote={...goodAnswer(),citations:['invented']},badMeaning={...goodAnswer(),answer:'你已赚十万元。[1]'};
   const m=mock({answers:[badQuote,badMeaning,badQuote],audits:[{verdict:'revise',issues:['没有金额依据']}]});
   await assert.rejects(A.answer(options(m.api),pack()));assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,3);
 });
@@ -194,4 +212,25 @@ test('the final 32nd call can submit evidence and budget reminder reserves that 
   const reminder=JSON.parse(last.payload.messages.at(-1).content);assert.equal(reminder.executionBudget.remainingCalls,1);assert.match(reminder.instruction,/预留1次finish_evidence_selection/);
   const overflow=mock({steps:[batch(0,16),batch(16,16),call('finish','finish_evidence_selection',finishArgs([]))]});
   await assert.rejects(A.navigate(options(overflow.api)),/调用上限/);
+});
+
+test('selected block boundaries cannot split emoji surrogate pairs',()=>{
+ const s=A.state(),text='甲😀乙';A.addRead(s,read(text));
+ for(const [start,end] of [[0,2],[2,4]])assert.throws(()=>A.select(s,finishArgs([{evidenceId:'read-1',start,end}])),/截断字符/);
+ const p=A.select(s,finishArgs([{evidenceId:'read-1',start:1,end:3}]));assert.equal(p.records[0].excerpts[0].text,'😀');
+});
+
+test('display numbers follow selected citation order rather than source block suffix',()=>{
+ const s=A.state();A.addRead(s,read());const p=A.select(s,finishArgs([{evidenceId:'read-1',start:0,end:8},{evidenceId:'read-1',start:10,end:body.length}]));
+ const result=A.verifyAnswer(JSON.stringify({...goodAnswer(),answer:'先讲后半段[1]，再讲前半段[2]。',citations:['block-2','block-1']}),p);
+ assert.deepEqual(result.knowledgeCitations.map(c=>[c.number,c.blockId,c.start]),[[1,'block-2',10],[2,'block-1',0]]);
+});
+
+test('semantic verifier receives sources in displayed number order without ambiguous block suffixes',async()=>{
+ const s=A.state();A.addRead(s,read());const p=A.select(s,finishArgs([{evidenceId:'read-1',start:0,end:8},{evidenceId:'read-1',start:10,end:body.length}]));
+ const a=A.verifyAnswer(JSON.stringify({...goodAnswer(),answer:'后半段[1]，前半段[2]。',citations:['block-2','block-1']}),p),m=mock();
+ await A.auditAnswer(options(m.api),p,a);
+ const payload=JSON.parse(m.seen[0].payload.messages[1].content);
+ assert.deepEqual(payload.citationSources.map(c=>[c.number,c.text]),[[1,body.slice(10)],[2,body.slice(0,8)]]);
+ assert.equal(payload.answer.citations,undefined);assert.equal(payload.evidencePackage,undefined);
 });

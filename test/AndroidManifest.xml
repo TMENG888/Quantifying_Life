@@ -168,5 +168,6 @@
 <instrumentation android:name="com.insight.quantlife.tests.WikiReplayHost" android:targetPackage="com.insight.quantlife" />
 <instrumentation android:name="com.insight.quantlife.tests.WikiAgentTransportTest" android:targetPackage="com.insight.quantlife" />
 <instrumentation android:name="com.insight.quantlife.tests.WikiAgentFlowTest" android:targetPackage="com.insight.quantlife" />
+<instrumentation android:name="com.insight.quantlife.tests.ReaderCitationTest" android:targetPackage="com.insight.quantlife" />
 </manifest>
 

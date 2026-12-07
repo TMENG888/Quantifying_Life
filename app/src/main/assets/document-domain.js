@@ -18,7 +18,17 @@
  function openIntent(text){const clean=String(text||'').trim().replace(/[。！!？?\s]+$/,'');const m=/^(?:(?:请)?(?:帮我|给我)|我(?:想要|想|要))?(?:打开|新建|添加|写|记|记录)(?:一下|下)?(?:一条|一篇|一个|条|篇)?(?:新的)?(笔记|学习(?:记录|笔记)|工作(?:记录|日志)|随笔|灵感(?:创意)?|创意(?:记录)?|经验(?:感悟|记录)?)(?:的?(?:编辑器|界面))?$/.exec(clean);if(!m)return null;return m[1]==='笔记'?'notes':/学习/.test(m[1])?'learning':/工作/.test(m[1])?'work_note':'idea';}
  function pageForOffset(offset,stride,count){return Math.max(0,Math.min(Math.max(0,count-1),Math.floor(Math.max(0,offset)/Math.max(1,stride))));}
  function occupiedPages(offsets,stride){return offsets.reduce((count,x)=>Number.isFinite(x)?Math.max(count,Math.floor(Math.max(0,x)/Math.max(1,stride))+1):count,1);}
+ // Navigation only, never an answer validator: unchanged sources use trusted block
+ // offsets; a changed source can relocate only an unambiguous saved text fragment.
+ function citationPosition(record,citation){
+  if(!citation||citation.recordId!==record.id)return {status:'unavailable'};
+  const note=String(record.note||''),boundary=at=>Number.isSafeInteger(at)&&at>=0&&at<=note.length&&!(at>0&&at<note.length&&/[\uD800-\uDBFF]/.test(note[at-1])&&/[\uDC00-\uDFFF]/.test(note[at]));
+  if(Number.isSafeInteger(citation.sourceVersion)&&citation.sourceVersion===Number(record.updatedAt||0)&&boundary(citation.start)&&boundary(citation.end)&&citation.end>citation.start)return {status:'located',start:citation.start,end:citation.end,blockId:citation.blockId||''};
+  const text=typeof citation.text==='string'?citation.text:'';
+  if(text.trim()){const start=note.indexOf(text);if(start>=0&&note.indexOf(text,start+1)<0&&boundary(start)&&boundary(start+text.length))return {status:'relocated',start,end:start+text.length,blockId:citation.blockId||''};}
+  return {status:'changed'};
+ }
  // Natural reading direction: swipe left -> next, right -> previous.
  function swipe(dx,dy){return Math.abs(dx)>=55&&Math.abs(dx)>1.6*Math.abs(dy)?dx<0?1:-1:0;}
- const api={imageRE,idOK,imageToken,hasBody,plain,draftContent,visibleDraft,draftExcerpt,validateImages,withImages,attach,chunks,guardMarkdown,metadata,openIntent,pageForOffset,occupiedPages,swipe};if(typeof module==='object'&&module.exports)module.exports=api;else root.RecordDocument=api;
+ const api={imageRE,idOK,imageToken,hasBody,plain,draftContent,visibleDraft,draftExcerpt,validateImages,withImages,attach,chunks,guardMarkdown,metadata,openIntent,pageForOffset,occupiedPages,citationPosition,swipe};if(typeof module==='object'&&module.exports)module.exports=api;else root.RecordDocument=api;
 })(typeof window!=='undefined'?window:globalThis);

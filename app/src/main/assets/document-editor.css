@@ -110,3 +110,4 @@ dialog.document-dialog{position:fixed;inset:0;top:0;right:0;bottom:0;left:0;widt
 .document-reader .doc-image img{max-height:min(48vh,var(--doc-image-max-height,48vh))}.document-reader .table-scroll{max-height:var(--doc-table-max-height);overflow:auto}
 
 .document-shell{--doc-image-max-height:48vh;--doc-table-max-height:60vh}
+.doc-source.doc-citation-highlight{background:var(--soft);box-shadow:-3px 0 0 var(--green);border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}

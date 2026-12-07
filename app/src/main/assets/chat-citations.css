@@ -1,0 +1,5 @@
+/* Inline references stay part of the sentence; no extra evidence cards. */
+.message-content .chat-citation-number{display:inline-block;vertical-align:baseline;min-width:24px;min-height:24px;margin:0 2px;padding:0 3px;border:0;border-radius:6px;background:transparent;color:var(--green);font:inherit;font-size:.85em;font-weight:600;line-height:1.5;white-space:nowrap;cursor:pointer;touch-action:manipulation;transition:background-color 120ms ease,color 120ms ease}
+.message-content .chat-citation-number:active{background:var(--soft)}
+.message-content .chat-citation-number:focus-visible{outline:2px solid var(--green);outline-offset:2px;background:var(--soft)}
+@media(prefers-reduced-motion:reduce){.message-content .chat-citation-number{transition:none}}
