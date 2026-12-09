@@ -1,6 +1,6 @@
 (function(root){
  'use strict';const node=typeof module==='object'&&module.exports;
- const pages={today:'首页',learning:'学习',work:'工作',thoughts:'随笔',creation:'自媒体创作',tracks:'轨迹',chat:'AI 助手',meditation:'禅定',study:'学习计时',settings:'模型配置',statistics:'主题统计',usage:'使用反馈',editor:'记录编辑',reader:'记录阅读',dialog:'其他面板'};
+ const pages={today:'首页',routines:'作息时间链',learning:'学习',work:'工作',thoughts:'随笔',creation:'自媒体创作',tracks:'轨迹',chat:'AI 助手',meditation:'禅定',study:'学习计时',settings:'模型配置',statistics:'主题统计',usage:'使用反馈',editor:'记录编辑',reader:'记录阅读',dialog:'其他面板'};
  const features={study_start:'开始学习计时',study_finish:'完成学习计时',chat_send:'发送 AI 消息',manual_learning:'手写学习入口',manual_work_note:'手写工作日志入口',manual_essay:'手写随笔入口',meditation_start:'开始禅定',meditation_finish:'完成禅定',work_clock:'工作打卡',tags:'编辑标签',format:'AI 排版',metadata:'AI 补全标题与标签',image:'插入图片',illustration:'生成配图',feishu:'飞书导入',manual_learning_saved:'手写学习已保存',ai_learning_saved:'AI 学习已保存',record_saved:'记录保存',chat_reply:'助手回复',layout:'排版请求',image_request:'配图提交'};
  const storageKey='zhishi-usage-v1',empty=()=>({version:1,enabled:true,since:'',days:{}});
  function dayKey(ms){const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
