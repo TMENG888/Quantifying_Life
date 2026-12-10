@@ -56,3 +56,43 @@ test('backup restoration validates first, merges by ID without overwriting and p
  const full={routineChains:state(Array.from({length:32},(_,i)=>chain('c'+i)))},snapshot=JSON.stringify(full);assert.throws(()=>R.restore(full,state([chain('extra')])));assert.equal(JSON.stringify(full),snapshot);
 });
 test('templates are valid immutable examples and editable clones are independent',()=>{assert.equal(R.templates.length,3);for(const template of R.templates){const copy=R.validate(template);copy.events[0].title='自定义';assert.notEqual(template.events[0].title,'自定义');assert.ok(Object.isFrozen(template.events));}});
+const setup=()=>{const data={};R.execute(data,{command:'save',chain:chain()},local(7).getTime());return data;};
+const punch=(command,eventId,date='2026-12-10')=>({command,id:'routine',eventId,date});
+test('first check freezes the complete day and repeated checks retain the real first timestamp',()=>{
+ const data=setup(),now=local(9,5).getTime(),a=R.execute(data,punch('check','wake'),now).day;
+ assert.equal(a.events.length,3);assert.deepEqual(a.events.map(e=>e.checkedAt),[now,null,null]);assert.equal(a.date,'2026-12-10');
+ assert.equal(R.execute(data,punch('check','wake'),now+60000).day.events[0].checkedAt,now);
+ a.events[0].title='external';assert.equal(data.routineChains.days[0].events[0].title,'起床');
+ const edited={...R.execute(data,{}).items[0],name:'新方案',events:[{id:'new',time:'08:00',title:'新安排'}]};R.execute(data,{command:'save',chain:edited},now+1);
+ const day=R.execute(data,punch('check','work'),local(10).getTime()).day;assert.equal(day.chainName,'日常');assert.equal(day.events[1].title,'工作');assert.equal(day.events[1].checkedAt,local(10).getTime());assert.throws(()=>R.execute(data,punch('check','new'),local(10).getTime()));
+ R.execute(data,{command:'delete',id:'routine'},local(10).getTime());assert.equal(R.execute(data,punch('uncheck','wake'),local(10).getTime()).day.events[0].checkedAt,null);assert.equal(data.routineChains.days.length,1);
+});
+test('uncheck is reversible and an unchecked nonexistent day is not persisted',()=>{
+ const data=setup(),day=R.execute(data,punch('uncheck','wake'),local(10).getTime()).day;assert.equal(day.events[0].checkedAt,null);assert.equal(data.routineChains.days.length,0);
+ R.execute(data,punch('check','wake'),local(10).getTime());R.execute(data,punch('uncheck','wake'),local(11).getTime());assert.equal(data.routineChains.days[0].events[0].checkedAt,null);
+ assert.equal(R.execute(data,punch('check','wake'),local(12).getTime()).day.events[0].checkedAt,local(12).getTime());
+});
+test('future nodes and arbitrary past dates cannot be checked or unchecked',()=>{
+ const data=setup(),before=JSON.stringify(data);
+ for(const command of ['check','uncheck'])for(const [eventId,date,now]of [['wake','2026-12-10',local(8)],['sleep','2026-12-11',local(23)],['wake','2026-12-09',local(8)],['sleep','2026-12-08',local(8)],['wake','2026-02-30',local(12)],['missing','2026-12-10',local(12)]]){assert.throws(()=>R.execute(data,punch(command,eventId,date),now.getTime()));assert.equal(JSON.stringify(data),before);}
+ assert.equal(R.execute(data,punch('check','wake'),local(9).getTime()).day.events[0].checkedAt,local(9).getTime());
+});
+test('last node can be checked across midnight until the next first node boundary',()=>{
+ const data=setup(),now=local(8).getTime();let day=R.execute(data,punch('check','sleep','2026-12-09'),now).day;assert.equal(day.date,'2026-12-09');assert.equal(day.events.at(-1).checkedAt,now);
+ assert.equal(R.execute(data,punch('uncheck','sleep','2026-12-09'),local(8,59).getTime()).day.events.at(-1).checkedAt,null);
+ assert.throws(()=>R.execute(data,punch('check','sleep','2026-12-09'),local(9).getTime()));
+ const single={};R.execute(single,{command:'save',chain:{...chain(),events:[{id:'rest',time:'08:00',title:'日常'}]}},local(6).getTime());assert.equal(R.execute(single,punch('check','rest','2026-12-09'),local(7).getTime()).day.events[0].checkedAt,local(7).getTime());assert.throws(()=>R.execute(single,punch('check','rest','2026-12-09'),local(8).getTime()));
+});
+test('history filters months while ordinary responses never carry full history',()=>{
+ const data=setup();R.execute(data,punch('check','wake','2026-11-30'),new Date(2026,10,30,10).getTime());R.execute(data,punch('check','wake'),local(10).getTime());
+ assert.equal(R.execute(data,{command:'history',month:'2026-11'}).days.length,1);assert.equal(R.execute(data,{command:'history',month:'2027-01'}).days.length,0);
+ for(const month of ['',null,'2026-1','2026-13','0000-01','2026-12-extra'])assert.throws(()=>R.execute(data,{command:'history',month}));
+ assert.equal(R.execute(data,{}).days,undefined);assert.equal(R.execute(data,{command:'default',id:''}).days,undefined);assert.equal(R.execute(data,{command:'export'}).days.length,2);assert.equal(data.routineChains.days.length,2);
+});
+test('backup days merge without overwrite, retain deleted chains, and reject malformed batches atomically',()=>{
+ const data=setup();R.execute(data,punch('check','wake'),local(10).getTime());const backup=R.execute(data,{command:'export'}),other=structuredClone(backup.days[0]);other.date='2026-12-09';other.chainId='deleted';backup.days[0].events[0].checkedAt=local(11).getTime();backup.days.push(other);
+ R.restore(data,backup);assert.equal(data.routineChains.days.length,2);assert.equal(data.routineChains.days[0].events[0].checkedAt,local(10).getTime());
+ const before=JSON.stringify(data),badDay=structuredClone(other);delete badDay.events[0].checkedAt;
+ for(const invalid of [[other,other],[badDay],[{...other,date:'2026-02-30'}],[{...other,events:other.events.map((e,i)=>({...e,checkedAt:i===0?-1:null}))}]]){assert.throws(()=>R.restore(data,{...state(),days:invalid}));assert.equal(JSON.stringify(data),before);}
+ const restored={};R.restore(restored,R.execute(data,{command:'export'}));assert.deepEqual(restored.routineChains.days,data.routineChains.days);
+});

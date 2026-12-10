@@ -23,6 +23,21 @@
   const defaultId=value.defaultId;if(ids.size!==items.length)throw Error('方案编号重复');if(defaultId&&!ids.has(defaultId))throw Error('默认方案不存在');
   return {schemaVersion:1,defaultId,items};
  }
+ const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+ function dateParts(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('日期格式无效');
+  const [y,m,d]=value.split('-').map(Number),check=new Date(0);check.setFullYear(y,m-1,d);check.setHours(12,0,0,0);
+  if(y<1||dateKey(check)!==value)throw Error('日期格式无效');return [y,m-1,d];
+ }
+ function occurrence(date,time,offset=0){const [y,m,d]=dateParts(date),[h,min]=time.split(':').map(Number),result=new Date(0);result.setFullYear(y,m,d+offset);result.setHours(h,min,0,0);return result.getTime();}
+ function days(value){
+  if(value===undefined)return [];if(!Array.isArray(value)||value.length>50000)throw Error('作息打卡历史格式无效');
+  const keys=new Set();return value.map(day=>{
+   if(!day||typeof day!=='object')throw Error('作息打卡历史格式无效');dateParts(day.date);
+   const chain=validate({id:day.chainId,name:day.chainName,events:day.events}),key=chain.id+'|'+day.date;if(keys.has(key))throw Error('作息日期重复');keys.add(key);
+   const raw=new Map(day.events.map(event=>[event.id,event]));return {chainId:chain.id,chainName:chain.name,date:day.date,events:chain.events.map(event=>{const checkedAt=raw.get(event.id).checkedAt;if(checkedAt!==null&&(!Number.isSafeInteger(checkedAt)||checkedAt<0))throw Error('作息打卡时间无效');return {...event,checkedAt};})};
+  }).sort((a,b)=>a.date.localeCompare(b.date)||a.chainId.localeCompare(b.chainId));
+ }
  function status(chain,now=new Date()){
   if(!chain||Array.isArray(chain.events)&&!chain.events.length)return null;
   const events=validate(chain).events,date=new Date(now);if(!Number.isFinite(date.getTime()))throw Error('当前时间无效');
@@ -35,15 +50,35 @@
   const dayKey=d=>[d.getFullYear(),d.getMonth(),d.getDate()].join('/'),today=dayKey(date),elapsed=date.getTime()-current.at,duration=next.at-current.at;
   return {current:{...current.event},next:{...next.event},startAt:current.at,endAt:next.at,remainingMinutes:Math.ceil((next.at-date.getTime())/60000),progress:Math.max(0,Math.min(1,elapsed/duration)),nextDay:dayKey(new Date(next.at))!==today,currentPreviousDay:dayKey(new Date(current.at))!==today};
  }
- function execute(data,payload={}){
+ function execute(data,payload={},now=Date.now()){
   if(!data||typeof data!=='object')throw Error('本地数据无效');const state=read(data.routineChains),command=payload.command===undefined?'list':text(payload.command,20,'操作');
   if(command==='list')return state;
+  const history=days(data.routineChains?.days);
+  if(command==='export')return {...state,days:history};
+  if(command==='history'){
+   if(typeof payload.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(payload.month)||payload.month.startsWith('0000'))throw Error('月份格式无效');
+   return {days:history.filter(day=>day.date.slice(0,7)===payload.month).sort((a,b)=>a.date.localeCompare(b.date)||a.chainId.localeCompare(b.chainId))};
+  }
+  const clock=Number(now);if(!Number.isSafeInteger(clock)||clock<0||!Number.isFinite(new Date(clock).getTime()))throw Error('当前时间无效');
+  if(command==='check'||command==='uncheck'){
+   const id=identifier(payload.id),eventId=identifier(payload.eventId);dateParts(payload.date);const today=dateKey(new Date(clock)),index=history.findIndex(day=>day.chainId===id&&day.date===payload.date),chain=state.items.find(item=>item.id===id);
+   if(index<0&&!chain)throw Error('方案不存在');
+   const day=index>=0?history[index]:{chainId:id,chainName:chain.name,date:payload.date,events:chain.events.map(event=>({...event,checkedAt:null}))},event=day.events.find(item=>item.id===eventId);
+   if(!event)throw Error('时间节点不存在');
+   const yesterday=new Date(clock);yesterday.setDate(yesterday.getDate()-1);
+   const pastCurrent=payload.date===dateKey(yesterday)&&event.id===day.events.at(-1).id&&clock<occurrence(payload.date,day.events[0].time,1);
+   if(payload.date!==today&&!pastCurrent)throw Error('只能操作今天或昨晚仍在进行的节点');
+   if(clock<occurrence(payload.date,event.time))throw Error('尚未到计划时间');
+   if(command==='check'){if(event.checkedAt===null)event.checkedAt=clock;}else event.checkedAt=null;
+   if(index>=0)history[index]=day;else if(command==='check'){if(history.length>=50000)throw Error('作息打卡历史已达上限');history.push(day);}else return {day};
+   data.routineChains={...state,days:days(history)};return {day:days([day])[0]};
+  }
   if(command==='save'){
    const chain=validate(payload.chain),index=state.items.findIndex(c=>c.id===chain.id);
    if(index>=0){if(payload.chain.updatedAt!==state.items[index].updatedAt)throw Error('方案已更新，请重新打开后保存');}
    else if(chain.updatedAt>0)throw Error('方案已删除，请重新打开');
    else if(state.items.length>=32)throw Error('最多保存 32 个作息方案');
-   chain.updatedAt=Math.max(Date.now(),index>=0?state.items[index].updatedAt+1:1);
+   chain.updatedAt=Math.max(clock,index>=0?state.items[index].updatedAt+1:1);
    if(index>=0)state.items[index]=chain;else{state.items.push(chain);if(state.items.length===1)state.defaultId=chain.id;}
   }else if(command==='delete'){
    const id=identifier(payload.id),index=state.items.findIndex(c=>c.id===id);if(index<0)throw Error('方案不存在');
@@ -52,13 +87,14 @@
   }else if(command==='default'){
    if(typeof payload.id!=='string')throw Error('默认方案不存在');const id=payload.id;if(id&&!state.items.some(c=>c.id===id))throw Error('默认方案不存在');state.defaultId=id;
   }else throw Error('未知的作息操作');
-  data.routineChains=read(state);return read(state);
+  data.routineChains={...read(state),days:history};return read(state);
  }
  function restore(data,backup){
   if(!data||typeof data!=='object')throw Error('本地数据无效');const current=read(data.routineChains);
   const raw=backup&&Object.prototype.hasOwnProperty.call(backup,'routineChains')?backup.routineChains:backup,incoming=read(raw),ids=new Set(current.items.map(c=>c.id)),wasEmpty=!current.items.length;
   const items=[...current.items,...incoming.items.filter(c=>!ids.has(c.id))];if(items.length>32)throw Error('合并后作息方案超过 32 个');
-  const result=read({schemaVersion:1,defaultId:wasEmpty?incoming.defaultId:current.defaultId,items});data.routineChains=result;return read(result);
+  const localDays=days(data.routineChains?.days),importDays=days(raw?.days),keys=new Set(localDays.map(day=>day.chainId+'|'+day.date)),merged=days([...localDays,...importDays.filter(day=>!keys.has(day.chainId+'|'+day.date))]);
+  const result=read({schemaVersion:1,defaultId:wasEmpty?incoming.defaultId:current.defaultId,items});data.routineChains={...result,days:merged};return read(result);
  }
  const make=(id,name,rows)=>({id,name,events:rows.map(([time,title],i)=>({id:id+'-'+i,time,title})),updatedAt:0});
  const templates=[

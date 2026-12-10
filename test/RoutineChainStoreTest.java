@@ -65,10 +65,50 @@ public final class RoutineChainStoreTest extends Instrumentation {
     void durable()throws Exception{
         File cache=getTargetContext().getCacheDir();if(!cache.isDirectory()&&!cache.mkdirs())throw new Exception("Cannot create synthetic database cache");
         File file=File.createTempFile("routine-chain-test-",".db",cache);try{String original;
-            try(SQLiteDatabase db=SQLiteDatabase.openOrCreateDatabase(file,null)){save(db,chain("persistent"));original=list(db).toString();}
-            try(SQLiteDatabase reopened=SQLiteDatabase.openOrCreateDatabase(file,null)){check(list(reopened).toString().equals(original),"SQLite file reopen preserves full timeline and default");}
+            try(SQLiteDatabase db=SQLiteDatabase.openOrCreateDatabase(file,null)){save(db,chain("persistent"));save(db,daily());RoutineChainStore.execute(db,mark("check","wake","2026-12-10"),wall("2026-12-10T09:00:00"));original=list(db).toString();}
+            try(SQLiteDatabase reopened=SQLiteDatabase.openOrCreateDatabase(file,null)){check(list(reopened).toString().equals(original),"SQLite file reopen preserves full timeline, default and actual check-in history");}
         }finally{SQLiteDatabase.deleteDatabase(file);}
     }
+    long wall(String local){return java.time.LocalDateTime.parse(local).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();}
+    JSONObject mark(String command,String event,String date)throws Exception{return new JSONObject().put("command",command).put("id","daily").put("eventId",event).put("date",date);}
+    JSONObject history(SQLiteDatabase db,String month)throws Exception{return RoutineChainStore.execute(db,new JSONObject().put("command","history").put("month",month));}
+    JSONObject daily()throws Exception{return new JSONObject().put("id","daily").put("name","原始工作日").put("events",new JSONArray().put(event("wake","09:00","起床")).put(event("work","09:30","工作")).put(event("sleep","22:00","睡觉")));}
+    void checkins()throws Exception{try(SQLiteDatabase db=SQLiteDatabase.create(null);SQLiteDatabase restored=SQLiteDatabase.create(null)){
+        save(db,daily());long morning=wall("2026-12-10T09:00:00"),late=wall("2026-12-10T11:12:34");
+        JSONObject none=RoutineChainStore.execute(db,mark("uncheck","wake","2026-12-10"),morning).getJSONObject("day");check(none.getJSONArray("events").getJSONObject(0).isNull("checkedAt")&&history(db,"2026-12").getJSONArray("days").length()==0,"Cancelling a never-checked day returns a transient snapshot without storing history");
+        rejects(db,()->RoutineChainStore.execute(db,mark("check","work","2026-12-10"),morning),"Future node cannot be checked early");
+        rejects(db,()->RoutineChainStore.execute(db,mark("check","wake","2026-12-11"),morning),"Future date cannot be checked");
+        rejects(db,()->RoutineChainStore.execute(db,mark("check","wake","2026-12-08"),morning),"Older historical dates cannot be modified");
+        JSONObject first=RoutineChainStore.execute(db,mark("check","wake","2026-12-10").put("checkedAt",1).put("now",1),late).getJSONObject("day");
+        check(first.getJSONArray("events").length()==3&&first.getJSONArray("events").getJSONObject(0).getLong("checkedAt")==late&&first.getJSONArray("events").getJSONObject(1).isNull("checkedAt"),"First mark freezes every node and uses authoritative execution time, ignoring payload timestamps");
+        JSONObject repeat=RoutineChainStore.execute(db,mark("check","wake","2026-12-10"),late+60000).getJSONObject("day");check(repeat.toString().equals(first.toString()),"Repeated check is idempotent and keeps the actual first checked time");
+        check(!RoutineChainStore.execute(db,new JSONObject()).has("days"),"Ordinary list never loads all historical days");
+        check(RoutineChainStore.execute(db,new JSONObject().put("command","export")).toString().equals(RoutineChainStore.export(db).toString()),"Explicit export command returns the same bounded backup schema including days");
+        JSONObject modified=find(db,"daily");modified.put("name","后来修改的名称").put("events",new JSONArray().put(event("new","08:00","新增节点")).put(event("sleep","20:00","新睡觉名称")));save(db,modified);
+        JSONObject oldNode=RoutineChainStore.execute(db,mark("check","work","2026-12-10"),late).getJSONObject("day");check(oldNode.getString("chainName").equals("原始工作日")&&oldNode.getJSONArray("events").getJSONObject(1).getString("time").equals("09:30"),"Editing a plan leaves today's frozen name, time and removed nodes intact");
+        rejects(db,()->RoutineChainStore.execute(db,mark("check","new","2026-12-10"),late),"New plan event cannot be inserted into an already frozen day");
+        JSONObject undone=RoutineChainStore.execute(db,mark("uncheck","wake","2026-12-10"),late).getJSONObject("day");check(undone.getJSONArray("events").getJSONObject(0).isNull("checkedAt")&&undone.getJSONArray("events").getJSONObject(1).getLong("checkedAt")==late,"Uncheck clears only the selected event and preserves other actual times");
+        RoutineChainStore.execute(db,mark("check","sleep","2026-12-10"),wall("2026-12-11T08:59:59"));check(history(db,"2026-12").getJSONArray("days").getJSONObject(0).getJSONArray("events").getJSONObject(2).getLong("checkedAt")==wall("2026-12-11T08:59:59"),"Yesterday's final node remains checkable until frozen first node begins");
+        rejects(db,()->RoutineChainStore.execute(db,mark("uncheck","sleep","2026-12-10"),wall("2026-12-11T09:00:00")),"Prior-night edit window closes exactly at the next first node");
+        rejects(db,()->RoutineChainStore.execute(db,mark("check","work","2026-12-10"),wall("2026-12-11T01:00:00")),"Only yesterday's final node may continue across midnight");
+        JSONObject tomorrow=RoutineChainStore.execute(db,mark("check","new","2026-12-11"),wall("2026-12-11T08:00:00")).getJSONObject("day");check(tomorrow.getString("chainName").equals("后来修改的名称")&&tomorrow.getJSONArray("events").length()==2,"A fresh calendar day adopts the edited plan");
+        remove(db,"daily",null);check(history(db,"2026-12").getJSONArray("days").length()==2&&list(db).getJSONArray("items").length()==0,"Deleting a plan preserves its independent daily history");
+        RoutineChainStore.execute(db,mark("uncheck","new","2026-12-11"),wall("2026-12-11T10:00:00"));check(history(db,"2026-12").getJSONArray("days").getJSONObject(1).getJSONArray("events").getJSONObject(0).isNull("checkedAt"),"Existing snapshot remains addressable after plan deletion within its permitted day");
+        JSONObject backup=RoutineChainStore.export(db);RoutineChainStore.restore(restored,backup);check(RoutineChainStore.export(restored).toString().equals(backup.toString()),"Backup restores orphan daily snapshots including cancelled and cross-midnight actual times");
+        RoutineChainStore.execute(restored,mark("check","new","2026-12-11"),wall("2026-12-11T12:00:00"));String local=RoutineChainStore.export(restored).toString();RoutineChainStore.restore(restored,backup);check(RoutineChainStore.export(restored).toString().equals(local),"Repeated backup merge never overwrites a locally edited day snapshot");
+        JSONObject legacy=copy(backup);legacy.remove("days");RoutineChainStore.restore(restored,legacy);check(RoutineChainStore.export(restored).toString().equals(local),"Legacy backup without days leaves current check-in history intact");
+        JSONObject bad=copy(backup);bad.getJSONArray("days").getJSONObject(0).getJSONArray("events").getJSONObject(0).put("checkedAt","123");rejects(restored,()->RoutineChainStore.restore(restored,bad),"Backup with string check time is rejected atomically");
+        for(Object invalid:new Object[]{-1,0.5,9007199254740992d}){JSONObject broken=copy(backup);broken.getJSONArray("days").getJSONObject(0).getJSONArray("events").getJSONObject(0).put("checkedAt",invalid);rejects(restored,()->RoutineChainStore.restore(restored,broken),"Invalid check timestamp "+invalid);}
+        JSONObject missing=copy(backup);missing.getJSONArray("days").getJSONObject(0).getJSONArray("events").getJSONObject(0).remove("checkedAt");rejects(restored,()->RoutineChainStore.restore(restored,missing),"Backup requires explicit null or numeric check time");
+        JSONObject duplicate=copy(backup);duplicate.getJSONArray("days").put(duplicate.getJSONArray("days").getJSONObject(0));rejects(restored,()->RoutineChainStore.restore(restored,duplicate),"Duplicate chain/day backup keys are rejected");
+        JSONObject invalidDate=copy(backup);invalidDate.getJSONArray("days").getJSONObject(0).put("date","2026-02-30");rejects(restored,()->RoutineChainStore.restore(restored,invalidDate),"Impossible snapshot date is rejected");
+        for(String month:new String[]{"2026-13","2026-2","2026-02-01","0000-12"})rejects(db,()->history(db,month),"Invalid history month "+month);
+        check(history(db,"2026-11").getJSONArray("days").length()==0,"History query is strictly limited to its requested month");
+    }
+    try(SQLiteDatabase db=SQLiteDatabase.create(null)){
+        save(db,daily());JSONObject carry=RoutineChainStore.execute(db,mark("check","sleep","2026-11-30"),wall("2026-12-01T08:00:00")).getJSONObject("day");check(carry.getString("date").equals("2026-11-30")&&history(db,"2026-11").getJSONArray("days").length()==1&&history(db,"2026-12").getJSONArray("days").length()==0,"First-ever cross-month carry is stored under the planned prior date");
+        JSONObject only=daily().put("events",new JSONArray().put(event("sleep","22:00","全天节点"))).put("updatedAt",find(db,"daily").getLong("updatedAt"));save(db,only);RoutineChainStore.execute(db,mark("check","sleep","2026-12-01"),wall("2026-12-02T21:59:59"));rejects(db,()->RoutineChainStore.execute(db,mark("uncheck","sleep","2026-12-01"),wall("2026-12-02T22:00:00")),"Single-node daily interval lasts until exactly the next day's same time");
+    }}
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
-    @Override public void onStart(){Bundle out=new Bundle();boolean ok=false;try{core();backup();durable();ok=true;out.putString("stream","PASS RoutineChainStoreTest: "+passed+" checks\n");}catch(Throwable error){out.putString("stream","FAIL RoutineChainStoreTest after "+passed+": "+android.util.Log.getStackTraceString(error));}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,out);}
+    @Override public void onStart(){Bundle out=new Bundle();boolean ok=false;try{core();backup();durable();checkins();ok=true;out.putString("stream","PASS RoutineChainStoreTest: "+passed+" checks\n");}catch(Throwable error){out.putString("stream","FAIL RoutineChainStoreTest after "+passed+": "+android.util.Log.getStackTraceString(error));}finish(ok?Activity.RESULT_OK:Activity.RESULT_CANCELED,out);}
 }
