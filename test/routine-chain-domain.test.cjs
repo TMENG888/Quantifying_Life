@@ -58,14 +58,14 @@ test('backup restoration validates first, merges by ID without overwriting and p
 test('templates are valid immutable examples and editable clones are independent',()=>{assert.equal(R.templates.length,3);for(const template of R.templates){const copy=R.validate(template);copy.events[0].title='自定义';assert.notEqual(template.events[0].title,'自定义');assert.ok(Object.isFrozen(template.events));}});
 const setup=()=>{const data={};R.execute(data,{command:'save',chain:chain()},local(7).getTime());return data;};
 const punch=(command,eventId,date='2026-12-10')=>({command,id:'routine',eventId,date});
-test('first check freezes the complete day and repeated checks retain the real first timestamp',()=>{
- const data=setup(),now=local(9,5).getTime(),a=R.execute(data,punch('check','wake'),now).day;
- assert.equal(a.events.length,3);assert.deepEqual(a.events.map(e=>e.checkedAt),[now,null,null]);assert.equal(a.date,'2026-12-10');
- assert.equal(R.execute(data,punch('check','wake'),now+60000).day.events[0].checkedAt,now);
- a.events[0].title='external';assert.equal(data.routineChains.days[0].events[0].title,'起床');
- const edited={...R.execute(data,{}).items[0],name:'新方案',events:[{id:'new',time:'08:00',title:'新安排'}]};R.execute(data,{command:'save',chain:edited},now+1);
- const day=R.execute(data,punch('check','work'),local(10).getTime()).day;assert.equal(day.chainName,'日常');assert.equal(day.events[1].title,'工作');assert.equal(day.events[1].checkedAt,local(10).getTime());assert.throws(()=>R.execute(data,punch('check','new'),local(10).getTime()));
- R.execute(data,{command:'delete',id:'routine'},local(10).getTime());assert.equal(R.execute(data,punch('uncheck','wake'),local(10).getTime()).day.events[0].checkedAt,null);assert.equal(data.routineChains.days.length,1);
+test('save immediately updates the checked day, archives removed checks and accepts new nodes',()=>{
+ const data=setup(),now=local(9,5).getTime(),first=R.execute(data,punch('check','wake'),now).day;
+ assert.equal(first.events.length,3);assert.equal(R.execute(data,punch('check','wake'),now+60000).day.events[0].checkedAt,now);
+ const edited={...R.execute(data,{}).items[0],name:'新方案',events:[{id:'new',time:'08:00',title:'新安排'}]},saved=R.execute(data,{command:'save',chain:edited},now+1);
+ assert.equal(saved.day.chainName,'新方案');assert.deepEqual(saved.day.events,[{id:'new',time:'08:00',title:'新安排',checkedAt:null}]);assert.deepEqual(saved.day.archivedEvents,[first.events[0]]);
+ assert.throws(()=>R.execute(data,punch('check','work'),local(10).getTime()));assert.throws(()=>R.execute(data,punch('check','wake'),local(10).getTime()));
+ assert.equal(R.execute(data,punch('check','new'),local(10).getTime()).day.events[0].checkedAt,local(10).getTime());
+ R.execute(data,{command:'delete',id:'routine'},local(10).getTime());assert.equal(R.execute(data,punch('uncheck','new'),local(10).getTime()).day.events[0].checkedAt,null);assert.equal(data.routineChains.days[0].archivedEvents[0].checkedAt,now);
 });
 test('uncheck is reversible and an unchecked nonexistent day is not persisted',()=>{
  const data=setup(),day=R.execute(data,punch('uncheck','wake'),local(10).getTime()).day;assert.equal(day.events[0].checkedAt,null);assert.equal(data.routineChains.days.length,0);
@@ -95,4 +95,23 @@ test('backup days merge without overwrite, retain deleted chains, and reject mal
  const before=JSON.stringify(data),badDay=structuredClone(other);delete badDay.events[0].checkedAt;
  for(const invalid of [[other,other],[badDay],[{...other,date:'2026-02-30'}],[{...other,events:other.events.map((e,i)=>({...e,checkedAt:i===0?-1:null}))}]]){assert.throws(()=>R.restore(data,{...state(),days:invalid}));assert.equal(JSON.stringify(data),before);}
  const restored={};R.restore(restored,R.execute(data,{command:'export'}));assert.deepEqual(restored.routineChains.days,data.routineChains.days);
+});
+
+test('same-day edits preserve checks by id, apply additions now and never change earlier history',()=>{
+ const data=setup(),morning=local(10).getTime();R.execute(data,punch('check','wake','2026-12-09'),new Date(2026,11,9,10).getTime());R.execute(data,punch('check','wake'),morning);
+ const before=structuredClone(data.routineChains.days[0]),edit={...R.execute(data,{}).items[0]};edit.events=edit.events.map(e=>e.id==='wake'?{...e,time:'18:00',title:'改到晚上'}:e);edit.events.push({id:'new',time:'12:00',title:'新增学习'});
+ const saved=R.execute(data,{command:'save',chain:edit},morning+1);assert.deepEqual(data.routineChains.days[0],before);assert.equal(saved.day.events.find(e=>e.id==='wake').checkedAt,morning);assert.equal(saved.day.events.find(e=>e.id==='new').checkedAt,null);
+ assert.throws(()=>R.execute(data,punch('check','new'),morning+2));assert.equal(R.execute(data,punch('uncheck','wake'),morning+3).day.events.find(e=>e.id==='wake').checkedAt,null);
+ assert.throws(()=>R.execute(data,punch('check','wake'),morning+4));assert.equal(R.execute(data,punch('check','new'),local(12).getTime()).day.events.find(e=>e.id==='new').checkedAt,local(12).getTime());
+ const empty=setup();const result=R.execute(empty,{command:'save',chain:R.execute(empty,{}).items[0]},morning);assert.equal(result.day,null);assert.equal(empty.routineChains.days.length,0);
+});
+test('removed check archive survives backup, validates atomically and can restore the same id',()=>{
+ const data=setup(),now=local(10).getTime();R.execute(data,punch('check','wake'),now);const saved=R.execute(data,{}).items[0];R.execute(data,{command:'save',chain:{...saved,events:saved.events.filter(e=>e.id!=='wake')}},now+1);
+ const backup=R.execute(data,{command:'export'}),copy={};R.restore(copy,backup);assert.deepEqual(R.execute(copy,{command:'export'}),backup);
+ const prior=JSON.stringify(data);for(const archive of [null,[{...backup.days[0].archivedEvents[0],checkedAt:null}],[{...backup.days[0].archivedEvents[0],id:'work'}]]){const bad=structuredClone(backup);bad.days[0].archivedEvents=archive;assert.throws(()=>R.restore(data,bad));assert.equal(JSON.stringify(data),prior);}
+ const current=R.execute(data,{}).items[0];current.events.push({id:'wake',time:'10:00',title:'恢复'});const result=R.execute(data,{command:'save',chain:current},now+2);assert.equal(result.day.events.find(e=>e.id==='wake').checkedAt,now);assert.equal(result.day.archivedEvents,undefined);
+});
+test('previous-night carry ends at the newly saved first event without rewriting yesterday',()=>{
+ const data=setup(),now=local(7).getTime();R.execute(data,punch('check','sleep','2026-12-09'),now);const yesterday=structuredClone(data.routineChains.days[0]),current=R.execute(data,{}).items[0];current.events[0].time='08:00';R.execute(data,{command:'save',chain:current},now+1);
+ assert.deepEqual(data.routineChains.days[0],yesterday);R.execute(data,punch('uncheck','sleep','2026-12-09'),local(7,59).getTime());assert.throws(()=>R.execute(data,punch('check','sleep','2026-12-09'),local(8).getTime()));
 });

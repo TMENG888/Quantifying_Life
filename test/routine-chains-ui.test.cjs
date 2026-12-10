@@ -85,14 +85,14 @@ test('calendar displays day snapshots and seconds, retains deleted plan history 
  await h.click('#routine-delete-plan');assert.equal(h.state.routines.items.length,0);assert.match(h.html,/已删除方案/);await h.click('[data-routine-day="2026-12-09"]');assert.match(h.find('#routine-history').innerHTML,/工作日/);assert.equal(h.find('[data-routine-check]'),null);assert.equal(h.db.routineChains.days.length,1);
 });
 
-test('today snapshot drives status and check ids after plan edit and explains deferred changes on save',async()=>{
+test('saving updates the cached day immediately instead of retaining an old daily plan',async()=>{
  const original=chain(),changed=chain();changed.events[1].id='new-work';changed.events[1].title='新计划';changed.events[1].time='10:30';const h=harness({schemaVersion:1,defaultId:changed.id,items:[changed],days:[day(original,'2026-12-10')]});await settle();h.navigate('today');assert.match(h.ui.home(),/工作/);assert.doesNotMatch(h.ui.home(),/新计划/);assert.equal(h.find('[data-routine-check]').dataset.event,'weekday-1');await h.click('[data-routine-check]');assert.equal(h.calls.find(v=>v.command==='check').eventId,'weekday-1');
- h.navigate('routines');await h.click('#routine-edit');h.change('#routine-name','重新命名');await h.submit();assert.match(h.toasts.at(-1),/今日打卡计划保留/);
+ h.navigate('routines');await h.click('#routine-edit');h.change('#routine-name','重新命名');await h.submit();assert.match(h.toasts.at(-1),/立即生效/);assert.match(h.ui.page(),/新计划/);assert.doesNotMatch(h.ui.page(),/明日起/);assert.equal(h.db.routineChains.days[0].chainName,'重新命名');assert.match(h.ui.home(),/重新命名/);assert.equal(h.db.routineChains.days[0].archivedEvents[0].id,'weekday-1');
 });
 
-test('yesterday snapshot keeps its original midnight boundary and checked time when live first event moved earlier',async()=>{
+test('moving today first event earlier ends yesterday carry at the new boundary',async()=>{
  const original=chain(),changed=chain();changed.events[0].time='07:00';changed.events[1].time='08:30';const h=harness({schemaVersion:1,defaultId:changed.id,items:[changed],days:[day(original,'2026-11-30',{'weekday-6':Date.parse('2026-11-30T22:03:41')})]},'2026-12-01T08:00:00');await settle();h.navigate('today');
- assert.match(h.ui.home(),/睡觉/);assert.match(h.ui.home(),/09:00 起床/);assert.match(h.ui.home(),/还剩 1小时/);assert.match(h.ui.home(),/22:03:41/);assert.equal(h.find('[data-routine-check]').dataset.date,'2026-11-30');assert.deepEqual([...new Set(h.calls.filter(v=>v.command==='history').map(v=>v.month))],['2026-12','2026-11']);
+ assert.match(h.ui.home(),/起床/);assert.match(h.ui.home(),/08:30 工作/);assert.match(h.ui.home(),/还剩 30分钟/);assert.doesNotMatch(h.ui.home(),/昨日延续|22:03:41/);assert.equal(h.find('[data-routine-check]').dataset.date,'2026-12-01');assert.deepEqual([...new Set(h.calls.filter(v=>v.command==='history').map(v=>v.month))],['2026-12','2026-11']);
 });
 
 test('forced refresh ignores a stale month reply and backup import refresh while inactive invalidates cached history',async()=>{
@@ -118,8 +118,8 @@ test('minute refresh preserves the focused month selector and its picker state',
  const c=chain(),h=harness({schemaVersion:1,defaultId:c.id,items:[c]});await settle();await h.click('#routine-calendar-toggle');const input=h.find('#routine-history-month');input.focus();h.advance(1);h.ui.tick();assert.equal(h.find('#routine-history-month'),input);assert.equal(input.value,'2026-12');input.onblur();
 });
 
-test('expired yesterday snapshot is no longer displayed as a current carry when first plan time moved later',async()=>{
- const original=chain(),changed=chain();changed.events[0].time='10:00';changed.events[1].time='10:30';const h=harness({schemaVersion:1,defaultId:changed.id,items:[changed],days:[day(original,'2026-12-09')]},'2026-12-10T09:30:00');await settle();assert.match(h.ui.page(),/等待开始/);assert.doesNotMatch(h.ui.page(),/class="routine-carry"/);assert.match(h.ui.home(),/计划中/);assert.equal(h.find('[data-routine-check]'),null);
+test('yesterday last event keeps its identity until today latest first time, then switches exactly',async()=>{
+ const original=chain(),changed=chain();changed.events[0].time='10:00';changed.events[1].time='10:30';changed.events.at(-1).title='新末项';const h=harness({schemaVersion:1,defaultId:changed.id,items:[changed],days:[day(original,'2026-12-09',{'weekday-6':Date.parse('2026-12-09T22:03:41')})]},'2026-12-10T09:30:00');await settle();assert.match(h.ui.page(),/昨日延续/);assert.match(h.ui.home(),/睡觉/);assert.match(h.ui.home(),/还剩 30分钟/);assert.match(h.ui.home(),/10:00 起床/);assert.match(h.ui.home(),/22:03:41/);h.navigate('today');assert.equal(h.find('[data-routine-check]').dataset.date,'2026-12-09');h.advance(30);h.ui.tick();assert.doesNotMatch(h.ui.home(),/昨日延续|22:03:41/);assert.match(h.ui.home(),/起床/);assert.equal(h.find('[data-routine-check]').dataset.date,'2026-12-10');
 });
 
 test('compact plan hierarchy shows one current check and calendar restores the live view when closed',async()=>{
@@ -132,6 +132,28 @@ test('compact plan hierarchy shows one current check and calendar restores the l
 
 test('empty home has one actionable entry that remains bound after a minute refresh',async()=>{
  const h=harness();await settle();h.navigate('today');assert.equal((h.ui.home().match(/data-routine-open/g)||[]).length,1);assert.equal(h.find('[data-routine-open]').tagName,'BUTTON');h.advance(1);h.ui.tick();await h.click('[data-routine-open]');assert.equal(h.state.page,'routines');assert.ok(h.find('#routine-create-empty'));
+});
+
+test('adding an already-started node updates today and home immediately without creating a check day',async()=>{
+ const c=chain(),h=harness({schemaVersion:1,defaultId:c.id,items:[c]},'2026-12-10T10:00:37');await settle();await h.click('#routine-edit');await h.click('#routine-add-event');const inputs=h.find('#routine-page').querySelectorAll('[data-routine-time]'),id=inputs.at(-1).dataset.routineTime;h.change(`[data-routine-time="${id}"]`,'09:45');h.change(`[data-routine-title="${id}"]`,'学习阅读');h.change('#routine-name','新学习日');await h.submit();
+ assert.match(h.ui.home(),/新学习日|学习阅读/);assert.match(h.ui.page(),/当前<\/span><strong>学习阅读/);assert.equal(h.db.routineChains.days.length,0);assert.equal(h.state.routines.day,undefined);h.navigate('today');assert.equal(h.find('[data-routine-check]').dataset.event,id);
+});
+
+test('a checked node moved into the future retains its time and cancellation, unlike an unchecked future node',async()=>{
+ const c=chain(),h=harness({schemaVersion:1,defaultId:c.id,items:[c]},'2026-12-10T10:00:37');await settle();await h.click('[data-event="weekday-1"]');await h.click('#routine-edit');h.change('[data-routine-time="weekday-1"]','10:30');h.change('[data-routine-title="weekday-1"]','稍后工作');await h.submit();
+ assert.equal(h.db.routineChains.days[0].events.find(e=>e.id==='weekday-1').checkedAt,Date.parse('2026-12-10T10:00:37'));assert.equal(h.find('[data-event="weekday-1"]').dataset.routineAction,'uncheck');assert.equal(h.find('[data-event="weekday-2"]'),null);assert.match(h.ui.home(),/10:30 稍后工作/);
+ await h.click('#routine-calendar-toggle');assert.match(h.find('#routine-history').innerHTML,/10:00:37/);assert.match(h.find('#routine-history').innerHTML,/data-event="weekday-1"[^>]+data-routine-action="uncheck"/);await h.click('#routine-calendar-toggle');await h.click('[data-event="weekday-1"]');assert.equal(h.find('[data-event="weekday-1"]'),null);
+});
+
+test('removing a checked node archives its original content and exact time as read-only calendar history',async()=>{
+ const c=chain();c.events[1].title='旧学习任务';const h=harness({schemaVersion:1,defaultId:c.id,items:[c]},'2026-12-10T10:00:37');await settle();await h.click('[data-event="weekday-1"]');await h.click('#routine-edit');await h.click('[data-routine-remove="weekday-1"]');await h.submit();
+ assert.doesNotMatch(h.ui.home(),/旧学习任务/);assert.doesNotMatch(h.ui.page(),/旧学习任务/);const archived=h.db.routineChains.days[0].archivedEvents[0];assert.equal(archived.title,'旧学习任务');assert.equal(archived.time,'09:30');assert.equal(archived.checkedAt,Date.parse('2026-12-10T10:00:37'));
+ await h.click('#routine-calendar-toggle');const history=h.find('#routine-history').innerHTML;assert.match(history,/旧学习任务/);assert.match(history,/已移除/);assert.match(history,/09:30/);assert.match(history,/10:00:37/);assert.equal(h.find('[data-event="weekday-1"]'),null);assert.match(h.find('[data-routine-day="2026-12-10"]').attributes['aria-label'],/1 项已打卡/);
+});
+
+test('save day patches survive an older in-flight month reply and still load the complete month',async()=>{
+ const c=chain(),h=harness({schemaVersion:1,defaultId:c.id,items:[c],days:[day(c,'2026-12-09'),day(c,'2026-12-10',{'weekday-1':Date.parse('2026-12-10T09:35:12')})]});await settle();let release;h.setHistoryGate(new Promise(resolve=>release=resolve));const stale=h.ui.refresh();await settle();await h.click('#routine-edit');h.change('[data-routine-title="weekday-1"]','即时更新');h.setHistoryGate(null);await h.submit();assert.match(h.ui.home(),/即时更新/);release();await stale;assert.match(h.ui.home(),/即时更新/);assert.match(h.ui.home(),/09:35:12/);
+ await h.click('#routine-calendar-toggle');assert.match(h.find('[data-routine-day="2026-12-09"]').attributes['aria-label'],/0 项已打卡/);await h.click('[data-routine-day="2026-12-10"]');assert.match(h.find('#routine-history').innerHTML,/即时更新/);assert.doesNotMatch(h.find('#routine-history').innerHTML,/正在读取打卡记录/);
 });
 
 test('refreshing an initially empty homepage adds navigation when a default plan appears',async()=>{

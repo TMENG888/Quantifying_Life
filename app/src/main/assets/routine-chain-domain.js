@@ -35,7 +35,15 @@
   const keys=new Set();return value.map(day=>{
    if(!day||typeof day!=='object')throw Error('作息打卡历史格式无效');dateParts(day.date);
    const chain=validate({id:day.chainId,name:day.chainName,events:day.events}),key=chain.id+'|'+day.date;if(keys.has(key))throw Error('作息日期重复');keys.add(key);
-   const raw=new Map(day.events.map(event=>[event.id,event]));return {chainId:chain.id,chainName:chain.name,date:day.date,events:chain.events.map(event=>{const checkedAt=raw.get(event.id).checkedAt;if(checkedAt!==null&&(!Number.isSafeInteger(checkedAt)||checkedAt<0))throw Error('作息打卡时间无效');return {...event,checkedAt};})};
+   const raw=new Map(day.events.map(event=>[event.id,event])),result={chainId:chain.id,chainName:chain.name,date:day.date,events:chain.events.map(event=>{const checkedAt=raw.get(event.id).checkedAt;if(checkedAt!==null&&(!Number.isSafeInteger(checkedAt)||checkedAt<0))throw Error('作息打卡时间无效');return {...event,checkedAt};})};
+   const archived=day.archivedEvents===undefined?[]:day.archivedEvents;
+   if(!Array.isArray(archived)||archived.length>4096)throw Error('已移除节点的打卡记录格式无效');
+   const ids=new Set(chain.events.map(event=>event.id));
+   if(archived.length)result.archivedEvents=archived.map(event=>{
+    const clean=validate({id:chain.id,name:chain.name,events:[event]}).events[0];
+    if(ids.has(clean.id)||!Number.isSafeInteger(event.checkedAt)||event.checkedAt<0)throw Error('已移除节点的打卡记录无效');ids.add(clean.id);return {...clean,checkedAt:event.checkedAt};
+   }).sort((a,b)=>a.time.localeCompare(b.time)||a.id.localeCompare(b.id));
+   return result;
   }).sort((a,b)=>a.date.localeCompare(b.date)||a.chainId.localeCompare(b.chainId));
  }
  function status(chain,now=new Date()){
@@ -66,9 +74,10 @@
    const day=index>=0?history[index]:{chainId:id,chainName:chain.name,date:payload.date,events:chain.events.map(event=>({...event,checkedAt:null}))},event=day.events.find(item=>item.id===eventId);
    if(!event)throw Error('时间节点不存在');
    const yesterday=new Date(clock);yesterday.setDate(yesterday.getDate()-1);
-   const pastCurrent=payload.date===dateKey(yesterday)&&event.id===day.events.at(-1).id&&clock<occurrence(payload.date,day.events[0].time,1);
+   const boundary=chain?.events[0].time||day.events[0].time;
+   const pastCurrent=payload.date===dateKey(yesterday)&&event.id===day.events.at(-1).id&&clock<occurrence(payload.date,boundary,1);
    if(payload.date!==today&&!pastCurrent)throw Error('只能操作今天或昨晚仍在进行的节点');
-   if(clock<occurrence(payload.date,event.time))throw Error('尚未到计划时间');
+   if(event.checkedAt===null&&clock<occurrence(payload.date,event.time))throw Error('尚未到计划时间');
    if(command==='check'){if(event.checkedAt===null)event.checkedAt=clock;}else event.checkedAt=null;
    if(index>=0)history[index]=day;else if(command==='check'){if(history.length>=50000)throw Error('作息打卡历史已达上限');history.push(day);}else return {day};
    data.routineChains={...state,days:days(history)};return {day:days([day])[0]};
@@ -80,6 +89,12 @@
    else if(state.items.length>=32)throw Error('最多保存 32 个作息方案');
    chain.updatedAt=Math.max(clock,index>=0?state.items[index].updatedAt+1:1);
    if(index>=0)state.items[index]=chain;else{state.items.push(chain);if(state.items.length===1)state.defaultId=chain.id;}
+   const dayIndex=history.findIndex(day=>day.chainId===chain.id&&day.date===dateKey(new Date(clock)));
+   if(dayIndex>=0){
+    const old=history[dayIndex],checks=new Map([...(old.archivedEvents||[]),...old.events].map(event=>[event.id,event]));
+    const ids=new Set(chain.events.map(event=>event.id)),archivedEvents=[...checks.values()].filter(event=>!ids.has(event.id)&&event.checkedAt!==null);
+    history[dayIndex]={chainId:chain.id,chainName:chain.name,date:old.date,events:chain.events.map(event=>({...event,checkedAt:checks.get(event.id)?.checkedAt??null})),...(archivedEvents.length?{archivedEvents}: {})};
+   }
   }else if(command==='delete'){
    const id=identifier(payload.id),index=state.items.findIndex(c=>c.id===id);if(index<0)throw Error('方案不存在');
    if(payload.expectedVersion!==undefined&&payload.expectedVersion!==state.items[index].updatedAt)throw Error('方案已更新，请重新打开后删除');
@@ -87,7 +102,9 @@
   }else if(command==='default'){
    if(typeof payload.id!=='string')throw Error('默认方案不存在');const id=payload.id;if(id&&!state.items.some(c=>c.id===id))throw Error('默认方案不存在');state.defaultId=id;
   }else throw Error('未知的作息操作');
-  data.routineChains={...read(state),days:history};return read(state);
+  data.routineChains={...read(state),days:days(history)};const result=read(state);
+  if(command==='save')result.day=days(history.filter(day=>day.chainId===payload.chain.id&&day.date===dateKey(new Date(clock))))[0]||null;
+  return result;
  }
  function restore(data,backup){
   if(!data||typeof data!=='object')throw Error('本地数据无效');const current=read(data.routineChains);

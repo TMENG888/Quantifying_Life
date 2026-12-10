@@ -10,7 +10,7 @@ import java.time.*;
 
 /** Local daily timelines. Every mutation is atomic; editing uses the saved chain version. */
 public final class RoutineChainStore {
-    private static final int MAX_CHAINS=32,MAX_EVENTS=96,MAX_DAYS=50000;
+    private static final int MAX_CHAINS=32,MAX_EVENTS=96,MAX_ARCHIVED_EVENTS=4096,MAX_DAYS=50000;
     private static final long MAX_VERSION=9007199254740991L;
     private RoutineChainStore(){}
     public static void create(SQLiteDatabase db){
@@ -73,7 +73,31 @@ public final class RoutineChainStore {
         if(raw==null)throw new Exception("作息打卡历史格式无效");String key=id(raw,"chainId",false),day=date(raw,"date").toString();JSONObject canonical=canonical(new JSONObject().put("id",key).put("name",raw.opt("chainName")).put("events",raw.opt("events")));
         Map<String,Object> checks=new HashMap<>();JSONArray source=raw.getJSONArray("events");for(int i=0;i<source.length();i++){JSONObject event=source.getJSONObject(i);if(!event.has("checkedAt"))throw new Exception("打卡记录缺少实际时间");Object value=event.isNull("checkedAt")?JSONObject.NULL:version(event,"checkedAt");checks.put(event.getString("id"),value);}
         JSONArray events=canonical.getJSONArray("events");for(int i=0;i<events.length();i++){JSONObject event=events.getJSONObject(i);event.put("checkedAt",checks.get(event.getString("id")));}
-        return new JSONObject().put("chainId",key).put("chainName",canonical.getString("name")).put("date",day).put("events",events);
+        Set<String> ids=new HashSet<>();for(int i=0;i<events.length();i++)ids.add(events.getJSONObject(i).getString("id"));
+        JSONArray archived=raw.has("archivedEvents")?raw.optJSONArray("archivedEvents"):new JSONArray();
+        if(archived==null||archived.length()>MAX_ARCHIVED_EVENTS)throw new Exception("作息归档事项格式或数量无效");
+        List<JSONObject> sorted=new ArrayList<>();
+        for(int i=0;i<archived.length();i++){
+            JSONObject old=archived.optJSONObject(i);if(old==null)throw new Exception("作息归档事项格式无效");
+            String eventId=id(old,"id",false),time=text(old,"time",5),title=text(old,"title",120);
+            if(!time.equals(old.opt("time"))||!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")||title.isEmpty())throw new Exception("作息归档事项内容无效");
+            if(!ids.add(eventId))throw new Exception("作息事项编号不能跨计划或归档重复");
+            if(!old.has("checkedAt")||old.isNull("checkedAt"))throw new Exception("归档事项必须已有实际打卡时间");
+            sorted.add(new JSONObject().put("id",eventId).put("time",time).put("title",title).put("checkedAt",version(old,"checkedAt")));
+        }
+        Collections.sort(sorted,(a,b)->{int cmp=a.optString("time").compareTo(b.optString("time"));return cmp!=0?cmp:a.optString("id").compareTo(b.optString("id"));});
+        JSONArray archive=new JSONArray();for(JSONObject event:sorted)archive.put(event);
+        JSONObject result=new JSONObject().put("chainId",key).put("chainName",canonical.getString("name")).put("date",day).put("events",events);if(archive.length()>0)result.put("archivedEvents",archive);return result;
+    }
+    private static JSONObject syncToday(SQLiteDatabase db,JSONObject chain,long now)throws Exception{
+        String today=Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString();
+        JSONObject old=day(db,chain.getString("id"),today);if(old==null)return null;
+        old=canonicalDay(old);Map<String,JSONObject> prior=new LinkedHashMap<>();
+        for(String field:new String[]{"events","archivedEvents"}){JSONArray source=old.optJSONArray(field);if(source==null)continue;for(int i=0;i<source.length();i++){JSONObject event=source.getJSONObject(i);prior.put(event.getString("id"),event);}}
+        JSONObject merged=freeze(chain,today);JSONArray events=merged.getJSONArray("events"),archived=new JSONArray();
+        for(int i=0;i<events.length();i++){JSONObject event=events.getJSONObject(i),previous=prior.remove(event.getString("id"));if(previous!=null)event.put("checkedAt",previous.get("checkedAt"));}
+        for(JSONObject event:prior.values())if(!event.isNull("checkedAt"))archived.put(event);
+        merged.put("archivedEvents",archived);merged=canonicalDay(merged);writeDay(db,merged,true);return merged;
     }
     private static JSONArray days(SQLiteDatabase db,String start,String end)throws Exception{
         JSONArray result=new JSONArray();String filter=start==null?"":" WHERE date>=? AND date<=?";String[] args=start==null?null:new String[]{start,end};
@@ -91,9 +115,11 @@ public final class RoutineChainStore {
         if(!exists){JSONObject chain=rows(db).get(key);if(chain==null)throw new Exception("作息方案已不存在");snapshot=freeze(chain,requested.toString());}
         JSONArray events=snapshot.getJSONArray("events");int selected=-1;for(int i=0;i<events.length();i++)if(events.getJSONObject(i).getString("id").equals(eventId)){selected=i;break;}if(selected<0)throw new Exception("当天作息快照中没有该事项");
         JSONObject event=events.getJSONObject(selected);long scheduled=requested.atTime(LocalTime.parse(event.getString("time"))).atZone(zone).toInstant().toEpochMilli();
-        if(now<scheduled)throw new Exception("尚未到该事项的计划时间");
+        if(event.isNull("checkedAt")&&now<scheduled)throw new Exception("尚未到该事项的计划时间");
         if(!requested.equals(today)){
-            long until=today.atTime(LocalTime.parse(events.getJSONObject(0).getString("time"))).atZone(zone).toInstant().toEpochMilli();
+            JSONObject current=rows(db).get(key),todaySnapshot=current==null?null:day(db,key,today.toString());
+            JSONArray boundary=todaySnapshot!=null?todaySnapshot.getJSONArray("events"):current!=null?current.getJSONArray("events"):events;
+            long until=today.atTime(LocalTime.parse(boundary.getJSONObject(0).getString("time"))).atZone(zone).toInstant().toEpochMilli();
             if(selected!=events.length()-1||now>=until)throw new Exception("昨日事项已经结束，不能再修改打卡");
         }
         if(checked&&event.isNull("checkedAt")){if(!exists&&dayCount(db)>=MAX_DAYS)throw new Exception("作息历史已达到保存上限");event.put("checkedAt",now);writeDay(db,snapshot,exists);}
@@ -114,13 +140,14 @@ public final class RoutineChainStore {
                 JSONObject result=new JSONObject().put("days",days(db,parsed.atDay(1).toString(),parsed.atEndOfMonth().toString()));db.setTransactionSuccessful();return result;
             }
             if(command.equals("check")||command.equals("uncheck")){JSONObject result=check(db,request,now,command.equals("check"));db.setTransactionSuccessful();return result;}
-            LinkedHashMap<String,JSONObject> items=rows(db);
+            LinkedHashMap<String,JSONObject> items=rows(db);JSONObject savedDay=null;
             if(command.equals("save")){
                 JSONObject input=request.optJSONObject("chain");if(input==null)throw new Exception("缺少作息方案");JSONObject item=canonical(input);String key=item.getString("id");JSONObject prior=items.get(key);long previous=prior==null?0:prior.getLong("updatedAt");
                 if(prior!=null&&(!input.has("updatedAt")||version(input,"updatedAt")!=previous))throw new Exception("作息方案已更新，请重新打开后再保存");
                 if(prior==null&&input.has("updatedAt")&&version(input,"updatedAt")!=0)throw new Exception("作息方案已删除，请重新创建");
                 if(prior==null&&items.size()>=MAX_CHAINS)throw new Exception("最多保存 32 个作息方案");if(previous>=MAX_VERSION)throw new Exception("作息版本超出范围");
                 item.put("updatedAt",Math.max(now,previous+1));write(db,item,prior!=null);if(items.isEmpty())defaultId(db,key);
+                savedDay=syncToday(db,item,now);
             }else if(command.equals("default")){
                 String key=id(request,"id",true);if(!key.isEmpty()&&!items.containsKey(key))throw new Exception("作息方案已不存在");defaultId(db,key);
             }else if(command.equals("delete")){
@@ -128,7 +155,7 @@ public final class RoutineChainStore {
                 if(request.has("expectedVersion")&&version(request,"expectedVersion")!=prior.getLong("updatedAt"))throw new Exception("作息方案已更新，请重新打开后再删除");
                 db.delete("routine_chains","id=?",new String[]{key});if(defaultId(db).equals(key))defaultId(db,"");
             }else throw new Exception("未知作息方案操作");
-            JSONObject result=snapshot(db);db.setTransactionSuccessful();return result;
+            JSONObject result=snapshot(db);if(command.equals("save"))result.put("day",savedDay==null?JSONObject.NULL:savedDay);db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
     public static JSONObject export(SQLiteDatabase db)throws Exception{create(db);db.beginTransaction();try{JSONObject result=snapshot(db).put("days",days(db,null,null));db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
