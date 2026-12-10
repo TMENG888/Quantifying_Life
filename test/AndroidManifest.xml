@@ -171,5 +171,6 @@
 <instrumentation android:name="com.insight.quantlife.tests.ReaderCitationTest" android:targetPackage="com.insight.quantlife" />
 <instrumentation android:name="com.insight.quantlife.tests.RoutineChainStoreTest" android:targetPackage="com.insight.quantlife" />
 <instrumentation android:name="com.insight.quantlife.tests.RoutineChainFlowTest" android:targetPackage="com.insight.quantlife" />
+<instrumentation android:name="com.insight.quantlife.tests.RoutineChainReorderTest" android:targetPackage="com.insight.quantlife" />
 </manifest>
 

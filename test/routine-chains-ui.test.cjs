@@ -133,3 +133,7 @@ test('compact plan hierarchy shows one current check and calendar restores the l
 test('empty home has one actionable entry that remains bound after a minute refresh',async()=>{
  const h=harness();await settle();h.navigate('today');assert.equal((h.ui.home().match(/data-routine-open/g)||[]).length,1);assert.equal(h.find('[data-routine-open]').tagName,'BUTTON');h.advance(1);h.ui.tick();await h.click('[data-routine-open]');assert.equal(h.state.page,'routines');assert.ok(h.find('#routine-create-empty'));
 });
+
+test('refreshing an initially empty homepage adds navigation when a default plan appears',async()=>{
+ const h=harness();h.navigate('today');const c=chain();h.db.routineChains={schemaVersion:1,defaultId:c.id,items:[c]};await h.ui.refresh();assert.ok(h.find('[data-routine-open]'));assert.equal(h.find('#routine-home-slot').dataset.hasDefault,'true');await h.click('[data-routine-open]');assert.ok(h.find('#routine-edit'));
+});
