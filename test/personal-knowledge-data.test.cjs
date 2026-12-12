@@ -1,0 +1,72 @@
+const test = require('node:test'),
+  assert = require('node:assert/strict');
+const K = require('../app/src/main/assets/personal-knowledge-data.js');
+const card = (id) => ({ id, name: id, body: '我的理解' });
+const step = {
+  id: 'write',
+  title: '问候语',
+  standard: '手写',
+  input: 'JD',
+  product: '问候语',
+  evaluation: '回复数',
+};
+const v1 = { number: 1, parent: null, goal: '获得面试', steps: [step] };
+const sop = {
+  id: 'apply',
+  title: '投递',
+  active: 2,
+  versions: [v1, { ...v1, parent: 1, number: 2, steps: [{ ...step, standard: 'AI 起草' }] }],
+  sessions: [{ id: 'run', snapshot: v1, started: 12, ended: 18 }],
+  history: [{ sessionId: 'run', note: '已发送', version: 1, replies: 0, sent: 1 }],
+};
+const source = () => ({
+  ...K.empty(),
+  cards: [card('b'), card('a')],
+  edges: [{ from: 0, to: 1, label: '依赖' }],
+  themes: [
+    {
+      id: 'read',
+      title: '一本书',
+      branches: ['问题', '例子'],
+      parents: [-1, 0],
+      links: [[], [0, 1]],
+      sources: [{ kind: 'book', book: '示例', location: '第 7 页' }],
+    },
+  ],
+  sops: [sop],
+});
+test('restore remaps references by identity and is idempotent', () => {
+  const previous = { ...K.empty(), cards: [{ ...card('a'), body: '保留我的修订' }] },
+    a = source(),
+    out = K.merge(previous, a);
+  assert.deepEqual(
+    out.cards.map((c) => c.id),
+    ['a', 'b'],
+  );
+  assert.equal(out.cards[0].body, '保留我的修订');
+  assert.deepEqual(out.themes[0].links, [[], [1, 0]]);
+  assert.deepEqual(out.edges, [{ from: 1, to: 0, label: '依赖' }]);
+  assert.deepEqual(K.merge(out, a), out);
+  assert.equal(previous.themes.length, 0);
+  assert.equal(out.sops[0].sessions[0].snapshot.steps[0].standard, '手写');
+});
+test('corrupt relations, cyclic maps and missing execution snapshots cannot be imported', () => {
+  for (const mutate of [
+    (m) => (m.themes[0].parents = [1, 0]),
+    (m) => (m.themes[0].links = [[12], []]),
+    (m) => (m.edges[0].to = 9),
+    (m) => (m.sops[0].sessions = []),
+    (m) => (m.sops[0].history[0].replies = 2),
+  ]) {
+    const m = structuredClone(source());
+    mutate(m);
+    assert.throws(() => K.merge(K.empty(), m));
+  }
+});
+test('topics with no source, independent cards and running SOPs are valid', () => {
+  const m = source();
+  m.themes[0].sources = [];
+  m.cards.push(card('standalone'));
+  delete m.sops[0].sessions[0].ended;
+  assert.equal(K.validate(m), m);
+});

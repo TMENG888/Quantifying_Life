@@ -9,7 +9,9 @@
   let selectedPoint=null;
   const precise=t=>new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
   function rawMode(){return data.filter?.id==='raw';}
-  function changeDate(value){date=value;camera=null;mapTouched=false;token++;selectedPoint=null;data={points:[],dates:data.dates,status:data.status,filter:data.filter};drawPage();refresh();}
+  function selectDay(value){if(value===date)return;activityLimit=40;date=value;camera=null;mapTouched=false;token++;selectedPoint=null;data={points:[],dates:data.dates,status:data.status,filter:data.filter};}
+  async function homeSummary(day,node){try{const info=await hooks.api('trackDaySummary',{date:day});if(node.isConnected&&$('track-root')==null&&$('today-date')?.value===day)node.textContent=info.first?(info.first===info.last?clock(info.first):clock(info.first)+' — '+clock(info.last)):'暂无定位'}catch{if(node.isConnected)node.textContent='查看地图'}}
+  function changeDate(value){hooks.dateChanged?.(value);activityLimit=40;date=value;camera=null;mapTouched=false;token++;selectedPoint=null;data={points:[],dates:data.dates,status:data.status,filter:data.filter};drawPage();refresh();}
   const tileQueue=new M.Queue(2);
   const images=new Map(),clock=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'—';
   // Recreating the page or receiving new samples must not discard a user's map view.
@@ -24,17 +26,39 @@
   async function importRoads(){if(await hooks.confirm('导入离线路网？','请选择本地区域的 OpenStreetMap XML（.osm，最大128MB）。只在本机处理，无需Key；.map、MBTiles、PBF不能作为路网。推断路线用虚线显示，不计里程。','选择文件'))await hooks.api('trackImportRoads');}
   async function loadRoads(selected,current){const request=++roadRequest,filter=data.filter?.id;if(rawMode()||!roadStatus.configured||roadStatus.enabled===false)return;try{const result=await hooks.api('trackRoadMatch',{date:selected});if(request!==roadRequest||current!==token||selected!==date||filter!==data.filter?.id||rawMode()||!$('track-root'))return;data.roadMatching=result;const status=$('track-road-message');if(status)status.textContent=result.message||'';drawMap();}catch(e){if(request===roadRequest&&current===token&&!rawMode()&&selected===date&&$('track-road-message'))$('track-road-message').textContent='道路推断暂不可用，原轨迹仍可查看';}}
   function mapImported(){images.clear();if($('track-root'))refresh();if($('track-settings'))mountSettings();}
-  function drawPage(){const root=$('track-root');if(!root)return;const scrollTop=window.scrollY,visible=data,s=data.status||{},raw=rawMode(),summary=T.summary(visible.points||[]),stats={...summary,meters:raw?summary.meters:visible.estimatedMeters??summary.meters,pointCount:visible.processedPoints??(visible.points||[]).length},gaps=T.breaks(visible.points||[]),bridges=T.bridges(visible.points||[]),bridgeIndices=new Set(bridges.map(b=>b.gapIndex)),quality=data.quality||{},isRunning=s.running,warning=s.enabled&&!s.running,online=s.mapMode==='online',offline=s.offlineMap||{};
-    root.innerHTML=`<header class="page-bar"><h1>轨迹</h1></header>
+  let activityLimit=40;
+  function activityList(points,open){
+    if(data.filter?.id!=='motion65'||!points.length)return '';
+    if(!open)return '<details class="panel" id="track-activity"><summary>停留与移动</summary></details>';
+    const names={stationary_estimate:'停留',moving:'移动',uncertain:'位置待确认'},spans=[];
+    let previous=null;
+    points.forEach((p,index)=>{
+      const kind=names[p.motionState]||'定位',gap=previous&&(previous.session!==p.session||p.time-previous.time>60000);
+      if(gap)spans.push({kind:'定位空档',start:previous.time,end:p.time});
+      const last=spans[spans.length-1];
+      if(last&&!gap&&last.kind===kind)last.end=p.time;else spans.push({kind,start:p.time,end:p.time,index});
+      previous=p;
+    });
+    return '<details class="panel" id="track-activity" '+(open?'open':'')+'><summary>停留与移动</summary><div class="trip-activity-list">'+spans.slice(0,activityLimit).map(s=>{
+      const contents='<span>'+s.kind+'</span><small>'+clock(s.start)+(s.end!==s.start?' — '+clock(s.end):'')+'</small>';
+      return s.index==null?'<div>'+contents+'</div>':'<button data-track-activity="'+s.index+'">'+contents+'</button>';
+    }).join('')+(spans.length>activityLimit?'<button id="track-more-activity">查看更多</button>':'')+'</div></details>';
+  }
+  function drawPage(){const root=$('track-root');if(!root)return;const controlsOpen=$('track-controls')?.open,detailsOpen=$('track-details')?.open,activityOpen=$('track-activity')?.open,scrollTop=window.scrollY,visible=data,s=data.status||{},raw=rawMode(),summary=T.summary(visible.points||[]),stats={...summary,meters:raw?summary.meters:visible.estimatedMeters??summary.meters,pointCount:visible.processedPoints??(visible.points||[]).length},gaps=T.breaks(visible.points||[]),bridges=T.bridges(visible.points||[]),bridgeIndices=new Set(bridges.map(b=>b.gapIndex)),quality=data.quality||{},isRunning=s.running,warning=s.enabled&&!s.running,online=s.mapMode==='online',offline=s.offlineMap||{};
+    root.innerHTML=`<header class="page-bar"><button class="text-button" id="track-back" aria-label="返回首页">‹</button><h1>当天行程</h1></header>
+      <label class="field"><span>查看日期</span><input id="track-date" type="date" value="${date}"></label><div class="chip-row">${(data.dates||[]).slice(0,7).map(d=>`<button class="chip ${d===date?'active':''}" data-track-day="${d}">${esc(d.slice(5))}</button>`).join('')}</div>
+      <div class="track-map-frame"><canvas id="track-map" aria-label="当天位置轨迹图"></canvas><div class="track-map-tools"><button id="track-fit">全程</button></div><div id="track-map-message" class="track-map-message">${stats.pointCount?'本地路线 · 起点绿色 / 终点橙色':'这一天还没有有效定位点'}</div></div>
+      <div class="track-map-credit"><span id="map-attribution">© <button class="text-button" id="osm-copyright">OpenStreetMap contributors</button>${!online&&offline.attribution?' · '+esc(offline.attribution):''}</span></div><p id="track-selected-point" class="hint">双指缩放，单指拖动；点击路线查看时间与定位状态。</p>
+      ${activityList(visible.points||[],activityOpen)}
+      <details id="track-controls" class="panel" ${controlsOpen?'open':''}><summary>定位与地图设置</summary>
       <div class="track-status ${isRunning?'recording':''}"><strong>${isRunning?'● 全天记录中':warning?'◌ 记录已中断':'○ 记录已暂停'}</strong><p>${esc(warning?(s.message||'请点继续记录。'):s.message||'打开 App 后自动开始记录；锁屏可继续定位。')}</p><small>最近定位：${s.lastPoint?new Date(s.lastPoint).toLocaleString('zh-CN'):'尚未收到'}</small></div>
       <div class="actions track-actions"><button class="${isRunning?'secondary':'primary'}" id="track-toggle">${isRunning?'暂停全天记录':'开启 / 继续记录'}</button><button class="secondary" id="track-refresh">刷新轨迹</button></div>
-      <label class="field"><span>查看日期</span><input id="track-date" type="date" value="${date}"></label><div class="chip-row">${(data.dates||[]).slice(0,7).map(d=>`<button class="chip ${d===date?'active':''}" data-track-day="${d}">${esc(d.slice(5))}</button>`).join('')}</div>
       <label class="field"><span>轨迹处理</span><select id="track-filter"><option value="motion65" ${!raw&&data.filter?.id!=='weighted65'?'selected':''}>停留与移动识别</option><option value="weighted65" ${data.filter?.id==='weighted65'?'selected':''}>旧版 D · 误差加权平滑</option><option value="raw" ${raw?'selected':''}>原始轨迹</option></select></label>
       <div class="track-map-choice"><label class="field"><span>OpenStreetMap 底图</span><select id="track-map-mode" ${modeChanging?'disabled':''}><option value="offline" ${online?'':'selected'}>离线 · 导入地图 / 已有缓存</option><option value="online" ${online?'selected':''}>在线 · 请求当前区域</option></select></label>${!online?'<button class="secondary" id="track-import-map">导入离线地图</button>':''}</div>
       ${!online?`<p class="hint">${offline.configured?esc(offline.name||'本地地图')+' · 缩放 '+offline.minZoom+'—'+offline.maxZoom:'尚未导入地图；已有缓存可离线使用。放大时会借用低清底图，完全无图块的区域仍显示网格。'}</p>`:''}
       <div class="track-road-controls"><label class="checkbox"><input id="track-road-enabled" type="checkbox" ${!raw&&roadStatus.enabled!==false&&roadStatus.configured?'checked':''} ${raw||!roadStatus.configured?'disabled':''}><span>离线道路推断</span></label><button class="text-button" id="track-import-roads" ${raw?'disabled':''}>${roadStatus.configured?'更换路网':'导入路网'}</button></div><p id="track-road-message" class="hint" role="status">${raw?'原始轨迹不做平滑或道路匹配；保留全部已保存定位点。':esc(data.roadMatching?.message||(roadStatus.importing?'路网导入中…':!roadStatus.configured?'需要本地区域的OSM路网文件；底图不等于路网。':roadStatus.enabled===false?'道路推断已关闭':data.filter?.id==='weighted65'?'请切换“停留与移动识别”以使用道路推断':'正在本机匹配道路…'))}</p>
-      <div class="track-map-frame"><canvas id="track-map" aria-label="当天位置轨迹图"></canvas><div class="track-map-tools"><button id="track-fit">全程</button></div><div id="track-map-message" class="track-map-message">${stats.pointCount?'本地路线 · 起点绿色 / 终点橙色':'这一天还没有有效定位点'}</div></div>
-      <div class="track-map-credit"><span id="map-attribution">© <button class="text-button" id="osm-copyright">OpenStreetMap contributors</button>${!online&&offline.attribution?' · '+esc(offline.attribution):''}</span></div><p id="track-selected-point" class="hint">双指缩放，单指拖动；点击路线查看时间与定位状态。</p>
+      </details>
+      <details id="track-details" class="panel" ${detailsOpen?'open':''}><summary>轨迹数据</summary>
       <p id="track-bridge-legend" class="hint">${raw?'实线：原始定位按时间连线。紫色虚线：缺口推断，不计长度；不代表已确认的实际路线。':'实线：处理后轨迹。紫色虚线：推断，不计里程；有可信路网匹配时沿道路绘制，否则按时间补连，不代表已确认的实际路线。'}</p>
       <div class="grid"><div class="stat"><span class="stat-label">${raw?'原始连线长度':'轨迹参考距离'}</span><strong>${(stats.meters/1000).toFixed(2)} <small>km</small></strong><small>${raw?'漂移可能夸大长度，不代表实际行程':'仍按原处理点计算，不按拟合长度计量'}</small></div><div class="stat"><span class="stat-label">轨迹时间</span><strong style="font-size:20px">${clock(stats.firstTime)} — ${clock(stats.lastTime)}</strong><small>${stats.pointCount} 个${raw?'原始':'处理'}点 · ${visible.processedGaps??stats.gaps} 处虚线补连</small></div></div>
       ${raw?'':'<p class="hint">原始位置与GPX保持不变；道路推断只改变地图绘制，可关闭对照。</p>'}
@@ -42,7 +66,14 @@
       <p class="hint">${raw?`显示 ${stats.pointCount} / 已保存 ${data.totalPoints??stats.pointCount} 个原始点；点击查看时间、误差与来源。`:`${data.filter?.id==='motion65'?`停留估计 ${quality.stationaryEstimatePoints||0} 点 · 移动 ${quality.movingPoints||0} 点 · 待确认 ${quality.uncertainPoints||0} 点。运动数据缺失时参考位置趋势；不能确认的片段不画成实线。`:``}${data.totalPoints??stats.pointCount} 个已保存原始点 → 处理后 ${stats.pointCount} 个点；${quality.excludedPoints||0} 个未纳入轨迹。`}${raw?'':visible.displaySimplified?'地图已简化绘制；距离与GPX仍按完整处理点计算。':data.truncated?'统计为部分数据。':'原始记录仍完整保留。'}</p>
       ${!raw&&data.comparison?`<p class="hint">对照 · ${esc(data.comparison.label)}：${data.comparison.points}点 · ${(data.comparison.meters/1000).toFixed(2)}km · ${data.comparison.gaps}处缺口。切换上方方案查看同一天的路线。</p>`:''}
       ${gaps.length?`<details id="track-gap-list" class="panel"><summary>查看 ${gaps.length} 处虚线补连的时间</summary><p class="hint">已去除密集断点圆圈。按时间顺序连接前一段终点和后一段起点，不按空间最近匹配，也不再限制缺口时长、距离、速度或会话；暂停或长时间未定位期间的路线仍未知。</p><div class="chip-row">${gaps.slice(0,60).map((g,i)=>`<button class="chip" data-track-gap="${i}">${clock(g.a.time)} → ${clock(g.b.time)} · ${g.seconds}秒 · ${esc(g.reason)} · ${bridgeIndices.has(i)?'虚线参考':'无可用端点'}</button>`).join('')}</div>${gaps.length>60?'<p class="hint">仅列出前60处断点，完整记录可导出定位诊断。</p>':''}</details>`:''}
-      ${stats.mocked?'<p class="warning">包含模拟定位，仅用于测试。</p>':''}${data.truncated?`<p class="warning">${raw?'超过当天查看上限，数据仍保存在本机。':'超过读取安全上限，仅显示部分，建议导出诊断核对。'}</p>`:''}<button class="secondary full" id="track-data-tools">轨迹数据 · 导出与管理</button>`;
+      ${stats.mocked?'<p class="warning">包含模拟定位，仅用于测试。</p>':''}${data.truncated?`<p class="warning">${raw?'超过当天查看上限，数据仍保存在本机。':'超过读取安全上限，仅显示部分，建议导出诊断核对。'}</p>`:''}<button class="secondary full" id="track-data-tools">轨迹数据 · 导出与管理</button></details>`;
+    const activity=$('track-activity');if(activity)activity.ontoggle=()=>{if(activity.open&&!activity.querySelector('.trip-activity-list'))drawPage()};
+    if($('track-more-activity'))$('track-more-activity').onclick=()=>{activityLimit+=40;drawPage()};
+    root.querySelectorAll('[data-track-activity]').forEach(el=>el.onclick=()=>{
+      const p=visible.points[Number(el.dataset.trackActivity)],c=$('track-map');if(!p||!c)return;
+      selectedPoint=p;mapTouched=true;camera=T.fit([p],c.clientWidth,c.clientHeight);$('track-selected-point').textContent=pointDetails(p);c.scrollIntoView({block:'center'});drawMap();
+    });
+    $('track-back').onclick=()=>hooks.home?.();
     $('track-toggle').onclick=()=>hooks.safe(async()=>{if(isRunning){await hooks.api('trackStop');setTimeout(refresh,500);}else if(await hooks.confirm('开启全天定位？','锁屏后持续采集，直到你暂停。位置只存手机，不发给AI；持续GPS会耗电。请允许精确定位和通知。','同意并开启')){await hooks.api('trackStart');hooks.toast('请完成系统权限提示');setTimeout(refresh,1200);}});
     $('track-data-tools').onclick=()=>{hooks.editorFrame('轨迹数据',settings());mountSettings();};
     $('track-filter').onchange=e=>hooks.safe(async()=>{token++;roadRequest++;selectedPoint=null;camera=null;mapTouched=false;await hooks.api('trackConfig',{filterMode:e.target.value});await refresh();});
@@ -178,5 +209,5 @@
     const keep=new Set();for(const group of [...groups.values()].slice(0,40)){const p=group.items[0],key=p.id;keep.add(key);let node=photoNodes.get(key);if(!node){node=document.createElement('button');node.className='track-photo-marker';node.innerHTML=`<img src="/track-photos/${p.id}/thumb.jpg" alt=""><span></span>`;overlay.appendChild(node);photoNodes.set(key,node);}node.style.left=group.x+'px';node.style.top=group.y+'px';node.setAttribute('aria-label',group.items.length>1?`查看此处 ${group.items.length} 张照片`:`查看 ${clock(p.time)} 的拍摄照片`);node.querySelector('span').textContent=group.items.length>1?String(group.items.length):'';node.onclick=()=>{if(group.items.length===1)openPhoto(p);else{hooks.editorFrame('此处的照片',`<div class="track-photo-group">${group.items.map(item=>`<button data-photo-group="${item.id}"><img src="/track-photos/${item.id}/thumb.jpg" alt="${clock(item.time)} 的照片"><span>${clock(item.time)}</span></button>`).join('')}</div>`);document.querySelectorAll('[data-photo-group]').forEach(b=>b.onclick=()=>openPhoto(group.items.find(item=>item.id===b.dataset.photoGroup)));}};}
     for(const [key,node] of photoNodes)if(!keep.has(key)){node.remove();photoNodes.delete(key);}
   }
-  window.TrackUI={init,page,mount,settings,mountSettings,mapImported,feedbackProgress,photosChanged};
+  window.TrackUI={init,page,mount,settings,selectDay,homeSummary,mountSettings,mapImported,feedbackProgress,photosChanged};
 })();

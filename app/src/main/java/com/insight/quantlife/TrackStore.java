@@ -79,6 +79,16 @@ public class TrackStore extends SQLiteOpenHelper {
         return new JSONObject().put("format","zhishi-track-diagnostics").put("version",1).put("appVersion",context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName).put("date",date).put("coordinateSystem","WGS84").put("mapProjection","EPSG:3857").put("rawPoints",raw).put("processingDecisions",decisions).put("totalRawPoints",total).put("rawTruncated",total>raw.length()).put("collection",new JSONObject().put("rawPolicy","raw-v2").put("requestedGpsIntervalMs",2000).put("rawMaxAccuracy",1000).put("processingLimit",120000).put("resubscriptions",TrackingService.prefs(context).getInt("resubscriptions",0)).put("inertialNavigation",false).put("roadMatching",false)).put("filtered",filtered);
     }
     public synchronized JSONArray dates(){JSONArray out=new JSONArray();try(Cursor c=getReadableDatabase().rawQuery("SELECT DISTINCT strftime('%Y-%m-%d',time/1000,'unixepoch','localtime') AS day FROM points ORDER BY day DESC",null)){while(c.moveToNext())out.put(c.getString(0));}return out;}
+    public synchronized JSONObject daySummary(String date)throws Exception{
+        String[] args={String.valueOf(dayStart(date)),String.valueOf(dayEnd(date))};
+        JSONObject summary=new JSONObject();
+        for(String order:new String[]{"ASC","DESC"}){
+            try(Cursor c=getReadableDatabase().rawQuery("SELECT time FROM points WHERE time>=? AND time<? ORDER BY time "+order+" LIMIT 1",args)){
+                if(c.moveToFirst())summary.put(order.equals("ASC")?"first":"last",c.getLong(0));
+            }
+        }
+        return summary;
+    }
     public synchronized int deleteDay(String date)throws Exception{SQLiteDatabase db=getWritableDatabase();if(!TrackFeedback.HISTORY_LOCK.writeLock().tryLock())throw new Exception("正在导出全部定位，请等待完成后再删除");try{return db.delete("points","time>=? AND time<?",new String[]{String.valueOf(dayStart(date)),String.valueOf(dayEnd(date))});}finally{TrackFeedback.HISTORY_LOCK.writeLock().unlock();}}
     public synchronized String gpx(String date)throws Exception{return gpx(date,false);}
     public synchronized String gpx(String date,boolean original)throws Exception{

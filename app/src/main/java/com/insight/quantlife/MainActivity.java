@@ -418,6 +418,9 @@ public class MainActivity extends Activity {
             case "copyText": {String text=p.getString("text");main.post(()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("知时消息",text)));return true;}
             case "studyTimer": return store.studyTimer(p);
             case "meihuaTime": return MeihuaTime.snapshot(p.optLong("timestamp",System.currentTimeMillis()));
+            case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
+            case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
+            case "trackDaySummary": return tracks.daySummary(p.getString("date"));
             case "routineChains": return RoutineChainStore.execute(store.getWritableDatabase(),p);
             case "abilityGrowth": return AbilityGrowthStore.execute(store.getWritableDatabase(),p);
             case "goalTasks": {
@@ -618,6 +621,7 @@ public class MainActivity extends Activity {
                 backup.put("studyExams",StudyAssessmentStore.export(store.getWritableDatabase()));
                 backup.put("goalTasks",GoalTaskStore.export(store.getWritableDatabase(),MeditationStore.clock(this)));
                 backup.put("abilityGrowth",AbilityGrowthStore.export(store.getWritableDatabase()));
+                backup.put("personalKnowledge",PersonalKnowledgeStore.read(store.getReadableDatabase()).get("data"));
                 backup.put("routineChains",RoutineChainStore.export(store.getWritableDatabase()));
                 exportBytes=backup.toString(2).getBytes(StandardCharsets.UTF_8);
                 main.post(()->{Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,"知时备份-"+new SimpleDateFormat("yyyyMMdd-HHmm",Locale.US).format(new Date())+".json");startActivityForResult(intent,EXPORT);});return true;
@@ -627,7 +631,7 @@ public class MainActivity extends Activity {
                 if(p.has("routineChains")&&p.optJSONObject("routineChains")==null)throw new Exception("作息备份格式无效");
                 RecordMedia.restoreImages(this,p.optJSONArray("recordMedia"));
                 SQLiteDatabase db=store.getWritableDatabase();int inserted=0,skipped=0,meditationInserted,goalTasksInserted;
-                synchronized(GoalTaskStore.class){synchronized(MeditationStore.class){db.beginTransaction();try{for(int i=0;i<list.length();i++){JSONObject r=list.getJSONObject(i);if(store.has(r.getString("id"))||store.duplicate(r)){skipped++;continue;}store.save(r,false);inserted++;}meditationInserted=MeditationStore.restore(db,p.optJSONArray("meditationSessions"));goalTasksInserted=GoalTaskStore.restore(db,p.optJSONArray("goalTasks"));AbilityGrowthStore.restore(db,p.optJSONObject("abilityGrowth"));StudyAssessmentStore.restore(db,p.optJSONArray("studyExams"));RoutineChainStore.restore(db,p.optJSONObject("routineChains"));db.setTransactionSuccessful();}finally{db.endTransaction();}}}
+                synchronized(GoalTaskStore.class){synchronized(MeditationStore.class){db.beginTransaction();try{for(int i=0;i<list.length();i++){JSONObject r=list.getJSONObject(i);if(store.has(r.getString("id"))||store.duplicate(r)){skipped++;continue;}store.save(r,false);inserted++;}meditationInserted=MeditationStore.restore(db,p.optJSONArray("meditationSessions"));goalTasksInserted=GoalTaskStore.restore(db,p.optJSONArray("goalTasks"));AbilityGrowthStore.restore(db,p.optJSONObject("abilityGrowth"));StudyAssessmentStore.restore(db,p.optJSONArray("studyExams"));RoutineChainStore.restore(db,p.optJSONObject("routineChains"));if(p.has("knowledgeRestore"))PersonalKnowledgeStore.write(db,p.getJSONObject("knowledgeRestore"));db.setTransactionSuccessful();}finally{db.endTransaction();}}}
                 JSONObject result=new JSONObject();result.put("inserted",inserted);result.put("skipped",skipped);result.put("meditationInserted",meditationInserted);result.put("goalTasksInserted",goalTasksInserted);result.put("goalTasks",GoalTaskStore.execute(db,new JSONObject(),MeditationStore.clock(this)).getJSONArray("items"));result.put("abilityGrowth",AbilityGrowthStore.execute(db,new JSONObject()));result.put("routineChains",RoutineChainStore.execute(db,new JSONObject()));result.put("records",store.recordIndex());return result;
             }
             case "openUrl": {

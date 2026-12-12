@@ -60,3 +60,9 @@
 .today-workspace button:focus-visible,.home-date-picker:has(input:focus-visible){outline:2px solid var(--color-focus);outline-offset:-3px}
 @media(max-width:359px){.today-heading{gap:8px;flex-wrap:wrap;align-content:center}.today-heading time{font-size:var(--text-xs)}.home-ai-entry,.home-record{padding-inline:16px}.home-shortcuts button{gap:4px}.home-records-heading h2{font-size:var(--text-md);gap:5px}.home-tools .goal-entry,.home-tools .meditation-entry{gap:8px;padding-inline:16px}.home-tools .goal-entry-value,.home-tools .meditation-entry-value{font-size:var(--text-xs)}}
 @media(prefers-reduced-motion:reduce){.today-workspace button:not(:disabled){transition:none}}
+
+.home-trip{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;margin:4px 0 10px;color:var(--ink);background:var(--color-home-tint);border-radius:12px;text-align:left}
+#home-trip-time{margin-left:auto;color:var(--color-muted);font-size:13px;font-variant-numeric:tabular-nums}
+
+.trip-activity-list:empty{display:none}.trip-activity-list{max-height:40vh;overflow:auto}.trip-activity-list>*{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 6px;border-bottom:1px solid var(--line);background:transparent;color:var(--ink)}
+#track-root details>summary{padding:8px;cursor:pointer}#track-back{min-width:44px;font-size:24px}

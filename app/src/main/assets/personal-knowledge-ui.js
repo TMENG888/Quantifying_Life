@@ -1,0 +1,1608 @@
+(function (root) {
+  'use strict';
+  let env,
+    model,
+    host,
+    shadow,
+    a,
+    dialog,
+    sourceIntent,
+    stack = [{ page: 'knowledge' }];
+  const q = (selector) => shadow.querySelector(selector);
+  const uid = () => root.LifeDomain.uid();
+  const esc = (s) =>
+    String(s).replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const b = (label, action, cl = '') =>
+    '<button type="button" class="' + cl + '" data-action="' + esc(action) + '">' + label + '</button>';
+  const row = (s, action) => b(s, action, 'entry');
+  const sopCopy = (value) => JSON.parse(JSON.stringify(value));
+  function sopStep(title, input = '', standard = '', product = '', evaluation = '') {
+    return { id: uid(), title, input, standard, product, evaluation };
+  }
+  function makeSop(title, goal, steps, job = false) {
+    return {
+      id: uid(),
+      title,
+      job,
+      active: 1,
+      versions: [{ number: 1, parent: null, goal, steps }],
+      history: [],
+    };
+  }
+  function jobTemplate() {
+    return makeSop(
+      '简历投递',
+      '用合适的简历和问候语获得面试机会。',
+      [
+        sopStep('制作简历', '目标岗位 JD、履历', '挑选与岗位要求直接相关的经历', '岗位版简历'),
+        sopStep(
+          '制作问候语',
+          '岗位 JD、岗位版简历',
+          '结合 JD 手写问候语，用一段经历说明匹配之处。',
+          '可直接发送的问候语',
+          '记录准备耗时和 HR 回复情况',
+        ),
+        sopStep('投递简历', '简历、问候语', '核对岗位后发送', '投递清单'),
+        sopStep('面试', '岗位信息、面试邀请', '整理对方问题和自己的回答', '面试复盘'),
+        sopStep('入职', '书面录用信息', '确认入职日期和材料', '入职清单'),
+      ],
+      true,
+    );
+  }
+  const sopFields = [
+    ['title', '环节名称'],
+    ['input', '输入'],
+    ['standard', '执行标准'],
+    ['product', '工作产物'],
+    ['evaluation', '评价'],
+  ];
+  const sopFormField = (key, label, value = '', required = false) =>
+    '<label class="field"><span>' +
+    label +
+    '</span><textarea name="' +
+    key +
+    '" rows="2" ' +
+    (required ? 'required' : '') +
+    '>' +
+    esc(value) +
+    '</textarea></label>';
+  function sopForm(title, body, onSubmit) {
+    if (dialog.open) dialog.close();
+    overlay(
+      title,
+      '<form class="sop-form">' +
+        body +
+        '<div class="actions"><button class="primary">保存</button></div></form>',
+    );
+    q('dialog form').onsubmit = (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.currentTarget));
+      Object.keys(data).forEach((k) => (data[k] = String(data[k]).trim()));
+      if (!onSubmit(data)) return;
+      save();
+      dialog.close();
+      render();
+    };
+  }
+  function sopPanel(title, body) {
+    if (dialog.open) dialog.close();
+    overlay(title, body);
+  }
+  function sopActive(sop) {
+    return sop.versions.find((ver) => ver.number === sop.active);
+  }
+  function sopPage(sop, v) {
+    const active = sopActive(sop),
+      running = sop.sessions?.find((x) => !x.ended && x.snapshot.number === active.number),
+      session = v.editTemplate ? null : running,
+      ver = session?.snapshot || active,
+      logs = sop.history.map((r, i) => ({ r, i })).filter(({ r }) => r.version === ver.number);
+    return (
+      '<div class="row"><h1>' +
+      esc(sop.title) +
+      '</h1>' +
+      b('V' + ver.number + ' ⌄', 'sopVersions', 'leaf') +
+      '</div>' +
+      (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') +
+      ver.steps
+        .map(
+          (s, i) =>
+            '<div class="step">' +
+            b(esc(s.title), 'sopStep:' + i) +
+            (v.openStep === s.id
+              ? '<div class="sop-spec">' +
+                handoff(sop, session, ver, i) +
+                '<div class="sop-petals">' +
+                sopFields
+                  .slice(1)
+                  .filter(([key]) => s[key])
+                  .map(([key, label]) => '<div><small>' + label + '</small><p>' + esc(s[key]) + '</p></div>')
+                  .join('') +
+                '</div>' +
+                stepCards(s) +
+                (session ? '' : b('编辑环节', 'sopEdit:' + i, 'leaf') + b('关联知识卡', 'sopCards:' + i)) +
+                '</div>'
+              : '') +
+            '</div>',
+        )
+        .join('') +
+      (session ? '' : b('＋ 添加环节', 'sopAdd')) +
+      '<div class="sop-feedback">' +
+      (session
+        ? b('记录反馈', 'sopLog', 'primary') + b('结束本次执行', 'sopFinish')
+        : b(running ? '返回本次执行' : '开始一次执行', 'sopStart', 'primary')) +
+      '</div>' +
+      (logs.length
+        ? '<details class="sop-history"><summary>本版执行记录（' +
+          logs.length +
+          '）</summary>' +
+          logs
+            .reverse()
+            .map(({ r, i }) => row(esc(r.note || r.output || '执行反馈'), 'sopHistory:' + i))
+            .join('') +
+          '</details>'
+        : '')
+    );
+  }
+  function sopDiff(a, bv) {
+    const lines = [];
+    function add(label, left, right) {
+      if (left === right) return;
+      lines.push(
+        '<div class="sop-diff"><strong>' +
+          esc(label) +
+          '</strong><p><small>V' +
+          a.number +
+          '</small> ' +
+          esc(left || '未填写') +
+          '</p><p><small>V' +
+          bv.number +
+          '</small> ' +
+          esc(right || '未填写') +
+          '</p></div>',
+      );
+    }
+    add('流程目标', a.goal, bv.goal);
+    const old = new Map(a.steps.map((s) => [s.id, s])),
+      next = new Map(bv.steps.map((s) => [s.id, s]));
+    const common = a.steps.filter((s) => next.has(s.id)),
+      other = bv.steps.filter((s) => old.has(s.id));
+    if (common.some((s, i) => s.id !== other[i]?.id))
+      add('环节顺序', common.map((s) => s.title).join(' → '), other.map((s) => s.title).join(' → '));
+    const cardNames = (step) =>
+      (step.cardIds || []).map((id) => model.cards.find((c) => c.id === id)?.name || id).join('、');
+    for (const s of bv.steps) {
+      const prev = old.get(s.id);
+      if (!prev) {
+        add('新增环节', '', s.title);
+        continue;
+      }
+      add(s.title + ' · 关联知识卡', cardNames(prev), cardNames(s));
+      for (const [key, label] of sopFields) add(s.title + ' · ' + label, prev[key], s[key]);
+    }
+    for (const s of a.steps) if (!next.has(s.id)) add('移除环节', s.title, '');
+    return lines.join('') || '<p>两个版本的目标和环节内容相同。</p>';
+  }
+  function sopStats(sop, ver, scope) {
+    const rows = sop.history.filter((r) => r.version === ver.number && (!scope || r.stepId === scope)),
+      timed = rows.filter((r) => r.minutes != null),
+      batches = rows.filter((r) => r.sent != null && r.replies != null);
+    const total = batches.reduce((n, r) => n + r.sent, 0),
+      replies = batches.reduce((n, r) => n + r.replies, 0);
+    let txt = 'V' + ver.number + ' · ' + rows.length + ' 条反馈';
+    if (timed.length)
+      txt += ' · 已填耗时 ' + timed.reduce((n, r) => n + r.minutes, 0) + ' 分钟（' + timed.length + ' 条）';
+    if (total)
+      txt += ' · 已填回复 ' + replies + ' / ' + total + '（' + ((100 * replies) / total).toFixed(1) + '%）';
+    return '<p>' + esc(txt) + '</p>';
+  }
+  function compareSop(sop, left, right) {
+    const opts = (sel) =>
+      sop.versions
+        .map(
+          (v) =>
+            '<option value="' +
+            v.number +
+            '" ' +
+            (v.number === sel ? 'selected' : '') +
+            '>V' +
+            v.number +
+            '</option>',
+        )
+        .join('');
+    sopPanel(
+      '版本对比',
+      '<div class="sop-pair"><label>基准版本<select id="sop-left">' +
+        opts(left) +
+        '</select></label><label>对照版本<select id="sop-right">' +
+        opts(right) +
+        '</select></label></div><div id="sop-comparison"></div>',
+    );
+    function draw() {
+      const l = sop.versions.find((v) => v.number === +q('#sop-left').value),
+        r = sop.versions.find((v) => v.number === +q('#sop-right').value);
+      const previous = q('#sop-scope')?.value || '',
+        choices = new Map([...l.steps, ...r.steps].map((s) => [s.id, s.title])),
+        scope = choices.has(previous) ? previous : '';
+      q('#sop-comparison').innerHTML =
+        l === r
+          ? '<p>请选择两个不同版本。</p>'
+          : sopDiff(l, r) +
+            '<h2>执行结果</h2><select id="sop-scope" aria-label="按反馈环节比较"><option value="">所有反馈</option>' +
+            [...choices]
+              .map(
+                ([id, title]) =>
+                  '<option value="' +
+                  esc(id) +
+                  '" ' +
+                  (id === scope ? 'selected' : '') +
+                  '>' +
+                  esc(title) +
+                  '</option>',
+              )
+              .join('') +
+            '</select>' +
+            sopStats(sop, l, scope) +
+            sopStats(sop, r, scope);
+      if (q('#sop-scope')) q('#sop-scope').onchange = draw;
+    }
+    q('#sop-left').onchange = q('#sop-right').onchange = draw;
+    draw();
+  }
+  function sopActions(cmd, k, v) {
+    if (cmd === 'sopTemplate') {
+      dialog.close();
+      const id = model.sops.push(jobTemplate()) - 1;
+      save();
+      go('flow', { id });
+      return;
+    }
+    if (cmd === 'sopCreate') {
+      sopForm(
+        '新建流程',
+        b('使用简历投递模板', 'sopTemplate', 'leaf') +
+          sopFormField('title', '流程名称', '', true) +
+          sopFormField('goal', '想达到什么结果？') +
+          '<label><input type="checkbox" name="job" style="width:auto"> 统计投递与回复</label>',
+        (d) => {
+          if (!d.title) return false;
+          const id = model.sops.push(makeSop(d.title, d.goal, [], !!d.job)) - 1;
+          go('flow', { id });
+          return true;
+        },
+      );
+      return;
+    }
+    const sop = model.sops[v.id ?? 0],
+      ver = sopActive(sop);
+    const session = sop.sessions?.find((x) => !x.ended && x.snapshot.number === ver.number);
+    if (cmd === 'sopStart') {
+      v.editTemplate = false;
+      if (!session) {
+        sop.sessions ??= [];
+        sop.sessions.push({ id: uid(), started: Date.now(), snapshot: sopCopy(ver) });
+      }
+      save();
+      render();
+      return;
+    }
+    if (cmd === 'sopFinish') {
+      if (session) session.ended = Date.now();
+      save();
+      render();
+      return;
+    }
+    if (cmd === 'sopStep') {
+      const id = (!v.editTemplate && session ? session.snapshot : ver).steps[k].id;
+      v.openStep = v.openStep === id ? null : id;
+      render();
+      return;
+    }
+    if (cmd === 'sopCards') {
+      const item = ver.steps[k],
+        live = model.cards.filter((c) => !c.deleted);
+      sopForm(
+        '关联知识卡',
+        live.length
+          ? live
+              .map(
+                (c) =>
+                  '<label class="step-card-option"><input type="checkbox" name="' +
+                  esc(c.id) +
+                  '" ' +
+                  ((item.cardIds || []).includes(c.id) ? 'checked' : '') +
+                  '>' +
+                  esc(c.name) +
+                  '</label>',
+              )
+              .join('')
+          : '<p>先在「卡片」中写下一个知识点。</p>',
+        (d) => {
+          item.cardIds = live.filter((c) => d[c.id]).map((c) => c.id);
+          return true;
+        },
+      );
+      return;
+    }
+    if (cmd === 'sopMoveUp' || cmd === 'sopMoveDown' || cmd === 'sopRemove') {
+      const next = k + (cmd === 'sopMoveUp' ? -1 : 1);
+      if (cmd === 'sopRemove') ver.steps.splice(k, 1);
+      else if (next >= 0 && next < ver.steps.length)
+        [ver.steps[k], ver.steps[next]] = [ver.steps[next], ver.steps[k]];
+      dialog.close();
+      save();
+      render();
+      return;
+    }
+    if (cmd === 'sopVersions') {
+      sopPanel(
+        '流程版本',
+        sop.versions
+          .slice()
+          .reverse()
+          .map((x) =>
+            row(
+              'V' +
+                x.number +
+                (x.number === sop.active ? ' · 当前' : '') +
+                (x.parent ? '（源自 V' + x.parent + '）' : ''),
+              'sopSwitch:' + x.number,
+            ),
+          )
+          .join('') +
+          b('复制 V' + ver.number + ' 为新版本', 'sopCopy', 'leaf') +
+          (sop.versions.length > 1 ? b('对比版本', 'sopCompare') : '') +
+          (session && !v.editTemplate ? b('编辑当前版本', 'sopEditMode') : b('编辑流程目标', 'sopGoal')),
+      );
+      return;
+    }
+    if (cmd === 'sopEditMode') {
+      v.editTemplate = true;
+      v.openStep = null;
+      dialog.close();
+      render();
+      return;
+    }
+    if (cmd === 'sopCopy') {
+      const fresh = sopCopy(ver);
+      fresh.number = Math.max(...sop.versions.map((x) => x.number)) + 1;
+      fresh.parent = ver.number;
+      sop.versions.push(fresh);
+      sop.active = fresh.number;
+      save();
+      dialog.close();
+      render();
+      return;
+    }
+    if (cmd === 'sopSwitch') {
+      v.editTemplate = false;
+      sop.active = k;
+      v.openStep = null;
+      save();
+      dialog.close();
+      render();
+      return;
+    }
+    if (cmd === 'sopCompare') {
+      compareSop(sop, ver.parent ?? sop.versions.find((x) => x !== ver).number, ver.number);
+      return;
+    }
+    if (cmd === 'sopGoal') {
+      sopForm('编辑 V' + ver.number + ' 的目标', sopFormField('goal', '流程目标', ver.goal), (d) => {
+        ver.goal = d.goal;
+        return true;
+      });
+      return;
+    }
+    if (cmd === 'sopEdit' || cmd === 'sopAdd') {
+      const item = cmd === 'sopAdd' ? sopStep('') : ver.steps[k];
+      sopForm(
+        (cmd === 'sopAdd' ? '添加' : '编辑') + '环节 · V' + ver.number,
+        sopFields.map(([key, label]) => sopFormField(key, label, item[key], key === 'title')).join('') +
+          (cmd === 'sopEdit'
+            ? '<details><summary>调整环节</summary>' +
+              (k ? b('上移', 'sopMoveUp:' + k) : '') +
+              (k + 1 < ver.steps.length ? b('下移', 'sopMoveDown:' + k) : '') +
+              b('移除环节', 'sopRemove:' + k) +
+              '</details>'
+            : ''),
+        (d) => {
+          if (!d.title) return false;
+          Object.assign(item, d);
+          if (cmd === 'sopAdd') ver.steps.push(item);
+          v.openStep = item.id;
+          return true;
+        },
+      );
+      return;
+    }
+    if (cmd === 'sopHistory') {
+      const r = sop.history[k],
+        snapshot = sop.sessions.find((x) => x.id === r.sessionId).snapshot,
+        selected = snapshot.steps.find((x) => x.id === r.stepId);
+      sopPanel(
+        '执行记录 · V' + r.version,
+        (r.when ? '<small>' + esc(new Date(r.when).toLocaleString('zh-CN')) + '</small>' : '') +
+          '<h2>' +
+          esc(selected?.title || '整个流程') +
+          '</h2>' +
+          (r.output ? '<p>产物　' + esc(r.output) + '</p>' : '') +
+          '<p>' +
+          esc(r.note) +
+          '</p>' +
+          (r.minutes != null ? '<p>耗时 ' + r.minutes + ' 分钟</p>' : '') +
+          (r.sent != null
+            ? '<p>投递 ' +
+              r.sent +
+              ' 份 · ' +
+              (r.replies != null ? '收到 ' + r.replies + ' 次回复' : '回复待补') +
+              '</p>'
+            : '') +
+          '<details><summary>查看执行时的流程</summary><p>' +
+          esc(snapshot.goal) +
+          '</p>' +
+          snapshot.steps
+            .map(
+              (s) =>
+                '<div class="sop-spec"><strong>' +
+                esc(s.title) +
+                '</strong>' +
+                sopFields
+                  .slice(1)
+                  .filter(([key]) => s[key])
+                  .map(([key, label]) => '<p>' + label + '　' + esc(s[key]) + '</p>')
+                  .join('') +
+                '</div>',
+            )
+            .join('') +
+          '</details>' +
+          (sop.job && r.sent != null ? b('更新回复数', 'sopReplies:' + k, 'leaf') : ''),
+      );
+      return;
+    }
+    const number = (key, label, val = '', max = '') =>
+      '<label class="field"><span>' +
+      label +
+      '</span><input type="number" min="0" step="1" ' +
+      (max !== '' ? 'max="' + max + '"' : '') +
+      ' name="' +
+      key +
+      '" value="' +
+      val +
+      '"></label>';
+    if (cmd === 'sopReplies') {
+      const r = sop.history[k];
+      sopForm('更新本次投递结果', number('replies', '已回复的投递数', r.replies ?? '', r.sent), (d) => {
+        r.replies = d.replies === '' ? null : Number(d.replies);
+        return true;
+      });
+      return;
+    }
+    if (cmd === 'sopLog') {
+      if (!session) return;
+      const snap = session.snapshot;
+      sopForm(
+        '记录执行 · V' + ver.number,
+        '<label class="field"><span>反馈对应</span><select name="stepId"><option value="">整个流程</option>' +
+          snap.steps
+            .map(
+              (s) =>
+                '<option value="' +
+                s.id +
+                '" ' +
+                (s.id === v.openStep ? 'selected' : '') +
+                '>' +
+                esc(s.title) +
+                '</option>',
+            )
+            .join('') +
+          '</select></label>' +
+          sopFormField('output', '本次工作产物') +
+          sopFormField('note', '执行反馈') +
+          number('minutes', '本次耗时（分钟，选填）') +
+          (sop.job
+            ? number('sent', '本批投递数（选填）') + number('replies', '其中已回复数（待观察可留空）')
+            : ''),
+        (d) => {
+          if (!d.note && !d.output) {
+            env.toast('填写工作产物或执行反馈即可保存');
+            return false;
+          }
+          const optional = (x) => (x == null || x === '' ? null : Number(x)),
+            sent = optional(d.sent),
+            replies = optional(d.replies);
+          if (replies != null && (sent == null || replies > sent)) {
+            const input = q('[name=replies]');
+            input.setCustomValidity('请填写本批投递数，回复数不能超过投递数。');
+            input.reportValidity();
+            q('dialog form').oninput = () => input.setCustomValidity('');
+            return false;
+          }
+          sop.history.push({
+            sessionId: session.id,
+            when: Date.now(),
+            version: ver.number,
+            stepId: d.stepId || null,
+            output: d.output,
+            note: d.note,
+            minutes: optional(d.minutes),
+            sent,
+            replies,
+          });
+          return true;
+        },
+      );
+      return;
+    }
+  }
+
+  function stepCards(step) {
+    return (step.cardIds || [])
+      .map((id) => {
+        const i = model.cards.findIndex((c) => !c.deleted && c.id === id);
+        return i < 0 ? '' : b(esc(model.cards[i].name), 'card:' + i, 'leaf');
+      })
+      .join('');
+  }
+  function handoff(sop, session, ver, i) {
+    if (!session || !i) return '';
+    const last = sop.history
+      .slice()
+      .reverse()
+      .find((r) => r.sessionId === session.id && r.stepId === ver.steps[i - 1].id && r.output);
+    return last ? '<div><small>上一步的实际产物</small><p>' + esc(last.output) + '</p></div>' : '';
+  }
+
+  const titles = {
+    knowledge: '知识',
+    mind: '主题导图',
+    card: '知识卡片',
+    graph: '关联图谱',
+    flow: '执行流程',
+    cards: '知识卡片',
+  };
+  const go = (page, params = {}) => {
+    if (page === 'mind') {
+      model.recent = params.theme ?? 0;
+      save();
+    }
+    stack.at(-1).scroll = scrollY;
+    stack.push({ page, ...params });
+    render();
+    scrollTo(0, 0);
+  };
+  const back = () => {
+    if (dialog?.open) {
+      dialog.close();
+      return true;
+    }
+    if (stack.length > 1) {
+      stack.pop();
+      render();
+      scrollTo(0, stack.at(-1).scroll || 0);
+      return true;
+    }
+    return false;
+  };
+  function overlay(title, content) {
+    dialog.innerHTML =
+      '<div class="row"><strong>' + title + '</strong>' + b('关闭', 'close') + '</div>' + content;
+    dialog.showModal();
+  }
+  function icon(symbol, label, action) {
+    return (
+      '<button class="icon" aria-label="' +
+      esc(label) +
+      '" title="' +
+      esc(label) +
+      '" data-action="' +
+      esc(action) +
+      '">' +
+      symbol +
+      '</button>'
+    );
+  }
+  function mountMind(theme, v) {
+    const board = q('.mind-board'),
+      world = q('.mind-world'),
+      canvas = q('.mind-board canvas'),
+      tools = q('.mind-tools');
+    const parent = theme.parents || [],
+      children = new Map();
+    theme.branches.forEach((_, id) => {
+      const p = parent[id] ?? -1;
+      if (!children.has(p)) children.set(p, []);
+      children.get(p).push(id);
+    });
+    v.leaf ??= -1;
+    v.folded ??= [];
+    const selected = v.leaf,
+      folded = new Set(v.folded),
+      nodes = new Map(),
+      links = [];
+    function node(id, depth) {
+      const el = document.createElement('button');
+      el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
+      el.dataset.action = 'mapNode:' + id;
+      el.setAttribute('aria-pressed', String(id === selected));
+      const title = id === -1 ? theme.title : theme.branches[id];
+      const label = document.createElement('span');
+      label.textContent = title;
+      el.append(label);
+      el.title = title;
+      if (folded.has(id) && children.get(id)?.length) {
+        label.append(' …');
+        el.setAttribute('aria-expanded', 'false');
+      }
+      world.append(el);
+      const result = { id, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, span: 0, kids: [] };
+      nodes.set(id, result);
+      return result;
+    }
+    function subtree(id, depth) {
+      const n = node(id, depth);
+      n.kids = folded.has(id) ? [] : (children.get(id) || []).map((k) => subtree(k, depth + 1));
+      n.span = Math.max(
+        n.h + (depth === 1 ? 68 : 20),
+        n.kids.reduce((sum, k) => sum + k.span, 0),
+      );
+      return n;
+    }
+    function place(n, kids, direction) {
+      let y = n.y - kids.reduce((sum, k) => sum + k.span, 0) / 2;
+      for (const k of kids) {
+        k.x = n.x + direction * (n.w / 2 + k.w / 2 + 31);
+        k.y = y + k.span / 2;
+        y += k.span;
+        links.push([n, k, direction]);
+        place(k, k.kids, direction);
+      }
+    }
+    const root = node(-1, 0),
+      sides = [[], []];
+    if (!folded.has(-1)) (children.get(-1) || []).forEach((id, i) => sides[i % 2].push(subtree(id, 1)));
+    place(root, sides[0], 1);
+    place(root, sides[1], -1);
+    let left = Infinity,
+      right = -Infinity,
+      top = Infinity,
+      bottom = -Infinity;
+    for (const n of nodes.values()) {
+      n.el.style.left = n.x + 'px';
+      n.el.style.top = n.y + 'px';
+      left = Math.min(left, n.x - n.w / 2);
+      right = Math.max(right, n.x + n.w / 2);
+      top = Math.min(top, n.y - n.h / 2);
+      bottom = Math.max(bottom, n.y + n.h / 2);
+    }
+    function fit() {
+      const z = Math.max(
+        0.12,
+        Math.min(1, (board.clientWidth - 26) / (right - left), (board.clientHeight - 100) / (bottom - top)),
+      );
+      v.camera = {
+        z,
+        x: board.clientWidth / 2 - ((left + right) * z) / 2,
+        y: board.clientHeight / 2 - ((bottom + top) * z) / 2,
+      };
+    }
+    function focusNode() {
+      const n = nodes.get(selected);
+      if (!n) return;
+      const c = v.camera;
+      c.z = Math.max(c.z, 0.88);
+      c.x = board.clientWidth / 2 - c.z * n.x;
+      c.y = board.clientHeight / 2 - c.z * n.y;
+    }
+    function paint() {
+      const { x, y, z } = v.camera,
+        w = board.clientWidth,
+        h = board.clientHeight,
+        dpr = Math.min(2, devicePixelRatio || 1);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.translate(x, y);
+      ctx.scale(z, z);
+      for (const [a, b, dir] of links) {
+        const start = a.x + (dir * a.w) / 2,
+          end = b.x - (dir * b.w) / 2,
+          mid = (start + end) / 2;
+        ctx.beginPath();
+        ctx.moveTo(start, a.y);
+        ctx.bezierCurveTo(mid, a.y, mid, b.y, end, b.y);
+        ctx.lineWidth = a.id === -1 ? 2.5 : 1.5;
+        ctx.strokeStyle = dir > 0 ? '#80a58e' : '#90a7a4';
+        ctx.stroke();
+      }
+      world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
+    }
+    tools.innerHTML =
+      b('子主题', 'mapChild') +
+      (selected === -1 ? '' : b('同级主题', 'mapSibling')) +
+      b('改名', 'mapRename') +
+      (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
+      (selected >= 0 && (!children.get(selected)?.length || theme.links[selected]?.length)
+        ? b(
+            '知识卡' + (theme.links[selected]?.length ? ' · ' + theme.links[selected].length : ''),
+            'mapCards',
+          )
+        : '');
+    if (!v.camera) fit();
+    if (v.focus || (selected !== -1 && v.fromReference)) {
+      focusNode();
+      v.focus = false;
+      v.fromReference = false;
+    }
+    board.querySelector('.map-fit').onclick = () => {
+      fit();
+      paint();
+    };
+    paint();
+    const ro = new ResizeObserver(() => {
+      if (!board.isConnected) {
+        ro.disconnect();
+        return;
+      }
+      paint();
+    });
+    ro.observe(board);
+    board.dispose = () => ro.disconnect();
+    const fingers = new Map();
+    let base = null,
+      moved = false,
+      two = false,
+      pressNode = null;
+    const local = (e) => {
+      const r = board.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    function measure() {
+      const [a, b] = fingers.values();
+      return b
+        ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) }
+        : { ...a, dist: 0 };
+    }
+    function reset() {
+      base = { ...measure(), camera: { ...v.camera } };
+    }
+    function zoom(z) {
+      return Math.min(2.5, Math.max(0.12, z));
+    }
+    board.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.map-fit') || fingers.size >= 2) return;
+      if (!fingers.size) {
+        moved = false;
+        two = false;
+        pressNode = e.target.closest('.mind-node')?.dataset.action;
+      }
+      fingers.set(e.pointerId, local(e));
+      if (fingers.size === 2) two = true;
+      board.setPointerCapture(e.pointerId);
+      reset();
+    });
+    board.addEventListener('pointermove', (e) => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, local(e));
+      const cur = measure(),
+        c = base.camera;
+      if (!two && !moved && Math.hypot(cur.x - base.x, cur.y - base.y) < 5) return;
+      moved = true;
+      const z = base.dist > 0 ? zoom((c.z * cur.dist) / base.dist) : c.z;
+      v.camera = { z, x: cur.x - ((base.x - c.x) * z) / c.z, y: cur.y - ((base.y - c.y) * z) / c.z };
+      paint();
+    });
+    function end(e) {
+      if (!fingers.delete(e.pointerId)) return;
+      if (fingers.size) {
+        reset();
+        return;
+      }
+      if (e.type === 'pointerup' && !two && !moved && pressNode) {
+        v.leaf = Number(pressNode.split(':')[1]);
+        render();
+      }
+    }
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      board.addEventListener(event, end);
+    board.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const p = local(e),
+          c = v.camera,
+          z = zoom(c.z * Math.exp(-e.deltaY * 0.0015));
+        v.camera = { z, x: p.x - ((p.x - c.x) * z) / c.z, y: p.y - ((p.y - c.y) * z) / c.z };
+        paint();
+      },
+      { passive: false },
+    );
+  }
+  function render() {
+    q('.mind-board')?.dispose?.();
+    const v = stack.at(-1),
+      page = v.page,
+      i = v.id ?? 0,
+      c = model.cards[i];
+    const shelf = v.shelf || 'topics';
+    const headAction =
+      page === 'knowledge'
+        ? icon(
+            '＋',
+            shelf === 'topics' ? '新建主题' : shelf === 'flows' ? '新建流程' : '新建卡片',
+            shelf === 'topics' ? 'createTheme' : shelf === 'flows' ? 'sopCreate' : 'new',
+          )
+        : page === 'mind'
+          ? icon('⋯', '主题操作', 'themeMenu')
+          : page === 'card'
+            ? icon('⋯', '卡片操作', 'cardMenu')
+            : '<i></i>';
+    if (page !== 'knowledge')
+      q('header').innerHTML =
+        (stack.length > 1 ? b('‹', 'back') : '<i></i>') +
+        '<strong>' +
+        titles[page] +
+        '</strong>' +
+        headAction;
+    const theme = model.themes[v.theme ?? 0];
+    a.className = 'knowledge';
+    let html = '';
+    if (page === 'knowledge') {
+      const shelves = [
+        ['topics', '主题'],
+        ['cards', '卡片'],
+        ['flows', '流程'],
+      ];
+      q('header').innerHTML =
+        '<div class="shelves" role="group" aria-label="知识视图">' +
+        shelves
+          .map(
+            ([id, label]) =>
+              '<button aria-pressed="' +
+              (id === shelf) +
+              '" data-action="shelf:' +
+              id +
+              '">' +
+              label +
+              '</button>',
+          )
+          .join('') +
+        '</div>' +
+        headAction;
+      if (shelf === 'topics') {
+        const ordered = model.themes
+          .map((t, k) => ({ t, k }))
+          .sort((a, b) => Number(b.k === model.recent) - Number(a.k === model.recent));
+        html += ordered
+          .filter(({ t }) => !t.deleted)
+          .map(({ t, k }) => row(esc(t.title), 'theme:' + k))
+          .join('');
+      } else if (shelf === 'cards') {
+        html += model.cards.map((card, k) => (card.deleted ? '' : row(esc(card.name), 'card:' + k))).join('');
+      } else {
+        html += model.sops.map((s, i) => row(esc(s.title), 'flow:' + i)).join('');
+      }
+    }
+    if (page === 'knowledge' && !html.includes('class="entry"'))
+      html =
+        '<p class="k-empty">' +
+        {
+          topics: '从右上角的 ＋ 写下第一个主题',
+          cards: '点 ＋ 记下自己的理解',
+          flows: '点 ＋ 建立一份实践流程',
+        }[shelf] +
+        '</p>';
+    if (
+      page === 'knowledge' &&
+      (shelf === 'topics' ? model.themes : shelf === 'cards' ? model.cards : model.sops).filter(
+        (x) => !x.deleted,
+      ).length > 5
+    )
+      html =
+        '<input type="search" id="knowledge-search" placeholder="搜索当前列表" aria-label="搜索当前列表">' +
+        html;
+    if (page === 'mind') {
+      a.className = 'knowledge mind-page';
+      html =
+        '<div class="mind-board" aria-label="主题导图画布"><canvas aria-hidden="true"></canvas><div class="mind-world"></div><button class="map-fit" aria-label="显示完整导图">全图</button></div><div class="mind-tools" role="group" aria-label="节点操作"></div><div class="mind-additional">';
+      if (theme.sources.length)
+        html +=
+          '<details' +
+          (v.showSources ? ' open' : '') +
+          '><summary>出处</summary>' +
+          theme.sources
+            .map((ref, j) =>
+              ref.kind === 'record'
+                ? row(esc(ref.title), 'openSource:' + j)
+                : ref.kind === 'video' && ref.url
+                  ? row(esc([ref.title, ref.location].filter(Boolean).join(' · ')), 'openVideo:' + j)
+                  : '<p>' + esc([ref.book || ref.title, ref.location].filter(Boolean).join(' · ')) + '</p>',
+            )
+            .join('');
+      if (theme.sources.length) html += '</details>';
+      html += '</div>';
+    }
+    if (page === 'cards')
+      html =
+        '<h1>知识卡片</h1>' +
+        b('＋ 新建卡片', 'new', 'leaf') +
+        model.cards.map((x, k) => row(esc(x.name), 'card:' + k)).join('');
+    if (page === 'card') {
+      const uses = model.themes.flatMap((t, j) =>
+        t.deleted
+          ? []
+          : t.links.flatMap((list, k) =>
+              list.includes(i)
+                ? [row(esc(t.title) + ' · ' + esc(t.branches[k]), 'branch:' + j + ':' + k)]
+                : [],
+            ),
+      );
+      for (const [index, sop] of model.sops.entries())
+        for (const ver of sop.versions)
+          for (const step of ver.steps)
+            if (step.cardIds?.includes(c.id))
+              uses.push(
+                row(
+                  esc(sop.title) + ' · V' + ver.number + ' · ' + esc(step.title),
+                  'sopRef:' + index + ':' + ver.number + ':' + step.id,
+                ),
+              );
+      html =
+        '<h1>' +
+        esc(c.name) +
+        '</h1><p>' +
+        esc(c.body) +
+        '</p>' +
+        (uses.length ? '<details><summary>使用位置</summary>' + uses.join('') + '</details>' : '') +
+        row('关联图谱', 'graph:' + i);
+    }
+    if (page === 'graph') {
+      const arms = (incoming) =>
+        model.edges
+          .map((edge, k) => {
+            if (incoming ? edge.to !== i : edge.from !== i) return '';
+            const id = incoming ? edge.from : edge.to;
+            return (
+              '<div class="graph-arm">' +
+              (incoming ? b(esc(model.cards[id].name), 'card:' + id) : '') +
+              b(esc(edge.label) + ' ↓', 'edgeOptions:' + k, 'relation') +
+              (incoming ? '' : b(esc(model.cards[id].name), 'card:' + id)) +
+              '</div>'
+            );
+          })
+          .join('');
+      html =
+        '<div class="graph-canvas"><div class="graph-tier">' +
+        arms(true) +
+        '</div><h1>' +
+        esc(c.name) +
+        '</h1><div class="graph-tier">' +
+        arms(false) +
+        '</div></div>' +
+        (model.cards.filter((card) => !card.deleted).length > 1
+          ? b('＋ 建立关系', 'edge:' + i, 'leaf')
+          : '<p class="muted">再写一张卡片，就可以建立关系。</p>');
+    }
+    if (page === 'flow') html = sopPage(model.sops[v.id ?? 0], v);
+    a.innerHTML = html;
+    const search = q('#knowledge-search');
+    if (search) {
+      search.value = v.query || '';
+      search.oninput = () => {
+        v.query = search.value;
+        for (const el of a.querySelectorAll('.entry'))
+          el.hidden = !el.textContent.toLowerCase().includes(v.query.trim().toLowerCase());
+      };
+      search.oninput();
+    }
+    if (page === 'mind') mountMind(theme, v);
+  }
+  function handleClick(e) {
+    const el = e.target.closest('button[data-action]');
+    if (!el) return;
+    const [cmd, n, branch] = el.dataset.action.split(':'),
+      k = Number(n),
+      v = stack.at(-1),
+      theme = model.themes[v.theme ?? 0];
+    if (cmd === 'close') {
+      dialog.close();
+      return;
+    }
+    if (cmd === 'back') {
+      back();
+      return;
+    }
+    if (cmd === 'shelf') {
+      v.shelf = n;
+      v.query = '';
+      render();
+      scrollTo(0, 0);
+      q('[data-action="shelf:' + n + '"]').focus({ preventScroll: true });
+      return;
+    }
+    if (cmd === 'mapNode') {
+      v.leaf = k;
+      render();
+      return;
+    }
+    if (cmd === 'mapFold') {
+      v.folded = v.folded.includes(v.leaf) ? v.folded.filter((id) => id !== v.leaf) : [...v.folded, v.leaf];
+      render();
+      return;
+    }
+    if (cmd === 'mapCards') {
+      const ids = theme.links[v.leaf] || [];
+      overlay(
+        '知识卡片',
+        ids.map((id) => row(esc(model.cards[id].name), 'openMapCard:' + id)).join('') +
+          b('关联卡片', 'link:' + v.leaf, 'leaf') +
+          (ids.length ? b('解除关联', 'unlinkList') : ''),
+      );
+      return;
+    }
+    if (cmd === 'unlinkList') {
+      sopPanel(
+        '解除关联',
+        theme.links[v.leaf].map((id) => row(esc(model.cards[id].name), 'unlink:' + id)).join(''),
+      );
+      return;
+    }
+    if (cmd === 'unlink') {
+      theme.links[v.leaf] = theme.links[v.leaf].filter((id) => id !== k);
+      save();
+      dialog.close();
+      render();
+      return;
+    }
+    if (cmd === 'edgeOptions') {
+      const edge = model.edges[k];
+      sopForm(
+        '编辑关系',
+        sopFormField('label', '关系名称', edge.label, true) + b('移除关系', 'dropEdge:' + k),
+        (d) => {
+          if (!d.label) return false;
+          edge.label = d.label;
+          return true;
+        },
+      );
+      return;
+    }
+    if (cmd === 'dropEdge') {
+      model.edges.splice(k, 1);
+      save();
+      dialog.close();
+      render();
+      return;
+    }
+    if (['dropTheme', 'dropCard', 'dropBranch'].includes(cmd)) {
+      dialog.close();
+      env.safe(async () => {
+        const what = { dropTheme: '这个主题', dropCard: '这张知识卡片', dropBranch: '选中分支和它的子主题' }[
+          cmd
+        ];
+        if (
+          !(await env.confirm(
+            '删除' + what + '？',
+            cmd === 'dropCard' ? '其导图关联和关系边也会移除。' : '已关联的知识卡片仍可独立查看。',
+            '删除',
+          ))
+        )
+          return;
+        if (cmd === 'dropBranch') {
+          const skip = new Set([v.leaf]),
+            map = new Map(),
+            names = [],
+            links = [],
+            parents = [];
+          theme.branches.forEach((name, i) => {
+            const parent = theme.parents?.[i] ?? -1;
+            if (skip.has(parent)) skip.add(i);
+            if (skip.has(i)) return;
+            map.set(i, names.length);
+            names.push(name);
+            links.push(theme.links[i]);
+            parents.push(map.get(parent) ?? -1);
+          });
+          Object.assign(theme, { branches: names, links, parents });
+          v.leaf = -1;
+          v.folded = [];
+          v.camera = null;
+        } else {
+          if (cmd === 'dropTheme') theme.deleted = true;
+          else {
+            model.cards[v.id].deleted = true;
+            model.edges = model.edges.filter((e) => e.from !== v.id && e.to !== v.id);
+            for (const t of model.themes) t.links = t.links.map((group) => group.filter((id) => id !== v.id));
+          }
+          stack = [{ page: 'knowledge', shelf: cmd === 'dropCard' ? 'cards' : 'topics' }];
+        }
+        save();
+        render();
+      });
+      return;
+    }
+    if (cmd === 'openMapCard') {
+      dialog.close();
+      go('card', { id: k });
+      return;
+    }
+    if (cmd === 'mapChild' || cmd === 'mapSibling' || cmd === 'mapRename') {
+      const id = v.leaf,
+        renaming = cmd === 'mapRename';
+      const old = renaming ? (id === -1 ? theme.title : theme.branches[id]) : '';
+      overlay(
+        renaming ? '修改名称' : cmd === 'mapChild' ? '添加子主题' : '添加同级主题',
+        '<form><label class="field"><span>主题名称</span><input name="title" required autocomplete="off" value="' +
+          esc(old) +
+          '"></label><button class="primary">保存</button></form>',
+      );
+      const input = q('form input');
+      input.focus();
+      input.select();
+      q('form').onsubmit = (e) => {
+        e.preventDefault();
+        const title = input.value.trim();
+        if (!title) return;
+        if (renaming) {
+          if (id === -1) theme.title = title;
+          else theme.branches[id] = title;
+        } else {
+          theme.parents ??= [];
+          const parentId = cmd === 'mapChild' ? id : (theme.parents[id] ?? -1);
+          v.leaf = theme.branches.length;
+          theme.parents[v.leaf] = parentId;
+          theme.branches.push(title);
+          theme.links.push([]);
+          v.folded = v.folded.filter((k) => k !== parentId);
+        }
+        v.focus = true;
+        save();
+        dialog.close();
+        render();
+      };
+      return;
+    }
+    if (cmd === 'themeMenu') {
+      overlay(
+        '主题操作',
+        row('添加出处', 'sources') +
+          (v.leaf >= 0 ? row('删除选中分支', 'dropBranch') : '') +
+          row('删除主题', 'dropTheme'),
+      );
+      return;
+    }
+    if (cmd === 'cardMenu') {
+      overlay('卡片操作', row('编辑卡片', 'edit:' + v.id) + row('删除卡片', 'dropCard'));
+      return;
+    }
+    if (cmd === 'theme') {
+      go('mind', { theme: k });
+      return;
+    }
+    if (cmd === 'createTheme') {
+      overlay(
+        '新建主题',
+        '<form><label class="field"><span>主题名称</span><input name="title" required autofocus></label><button class="primary">开始整理</button></form>',
+      );
+      q('form').onsubmit = (e) => {
+        e.preventDefault();
+        const title = e.target.elements.title.value.trim();
+        if (!title) return;
+        const index = model.themes.push({ id: uid(), title, branches: [], links: [], sources: [] }) - 1;
+        dialog.close();
+        go('mind', { theme: index });
+      };
+      return;
+    }
+    if (cmd === 'sources') {
+      if (dialog.open) dialog.close();
+      overlay(
+        '添加出处',
+        row('书籍', 'book') + row('视频与时间点', 'videoRef') + row('已有记录', 'pickRecord'),
+      );
+      return;
+    }
+    if (cmd === 'pickRecord') {
+      pickRecord(theme, v);
+      return;
+    }
+    if (cmd === 'openSource') {
+      openSource(theme.sources[k]);
+      return;
+    }
+    if (cmd === 'videoRef') {
+      sopForm(
+        '视频出处',
+        sopFormField('title', '视频名称', '', true) +
+          sopFormField('where', '时间点（如 12:35）') +
+          sopFormField('url', '链接（选填）'),
+        (d) => {
+          if (!d.title || (d.url && !/^https?:\/\//i.test(d.url))) {
+            env.toast('请填写名称及有效的网页链接');
+            return false;
+          }
+          theme.sources.push({ kind: 'video', title: d.title, location: d.where, url: d.url });
+          v.showSources = true;
+          return true;
+        },
+      );
+      return;
+    }
+    if (cmd === 'openVideo') {
+      env.safe(() => env.api('openUrl', { url: theme.sources[k].url }));
+      return;
+    }
+    if (cmd === 'book') {
+      dialog.close();
+      overlay(
+        '书籍出处',
+        '<form><label class="field"><span>书名</span><input name="book" required></label><label class="field"><span>章节或页码（选填）</span><input name="location" placeholder="例如 第三章，第 47 页"></label><button class="primary">保存出处</button></form>',
+      );
+      q('form').onsubmit = (e) => {
+        e.preventDefault();
+        const f = e.target.elements,
+          book = f.book.value.trim();
+        if (!book) return;
+        v.showSources = true;
+        theme.sources.push({ kind: 'book', book, location: f.location.value.trim() });
+        save();
+        dialog.close();
+        render();
+      };
+      return;
+    }
+    if (cmd === 'branch') {
+      go('mind', { theme: k, leaf: Number(branch), fromReference: true });
+      return;
+    }
+    if (cmd === 'link') {
+      if (dialog.open) dialog.close();
+      overlay(
+        '关联知识点',
+        model.cards
+          .map((x, i) => (x.deleted || theme.links[k].includes(i) ? '' : row(esc(x.name), 'attach:' + i)))
+          .join('') + b('新建知识卡片', 'new', 'leaf'),
+      );
+      return;
+    }
+    if (cmd === 'edge') {
+      overlay(
+        '从「' + esc(model.cards[k].name) + '」建立关系',
+        '<form><label class="field"><span>关系名称</span><input required placeholder="例如：依赖"></label><label class="field"><span>目标卡片</span><select>' +
+          model.cards
+            .map((c, i) =>
+              i === k || c.deleted ? '' : '<option value="' + i + '">' + esc(c.name) + '</option>',
+            )
+            .join('') +
+          '</select></label><button class="primary">保存关系</button></form>',
+      );
+      q('form').onsubmit = (e) => {
+        e.preventDefault();
+        const label = q('form input').value.trim(),
+          to = Number(q('select').value);
+        if (!label) return;
+        if (!model.edges.some((x) => x.from === k && x.to === to && x.label === label))
+          model.edges.push({ from: k, to, label });
+        save();
+        dialog.close();
+        render();
+      };
+      return;
+    }
+    if (cmd === 'attach') {
+      theme.links[v.leaf].push(k);
+      save();
+      dialog.close();
+      render();
+      return;
+    }
+    if (cmd === 'new' || cmd === 'edit') {
+      if (dialog.open) dialog.close();
+      const c = model.cards[k];
+      overlay(
+        cmd === 'new' ? '新建知识卡片' : '编辑知识卡片',
+        '<form><label class="field"><span>卡片标题</span><input id="name" required value="' +
+          esc(c?.name || '') +
+          '"></label><label class="field"><span>我的理解</span><textarea id="body" required>' +
+          esc(c?.body || '') +
+          '</textarea></label><div class="actions"><button class="primary">保存</button></div></form>',
+      );
+      q('form').onsubmit = (e) => {
+        e.preventDefault();
+        const name = q('#name').value.trim(),
+          body = q('#body').value.trim();
+        if (!name || !body) return;
+        if (cmd === 'new') {
+          if (v.page === 'mind') theme.links[v.leaf].push(model.cards.length);
+          model.cards.push({ id: uid(), name, body });
+        } else Object.assign(model.cards[k], { name, body });
+        save();
+        dialog.close();
+        render();
+      };
+      return;
+    }
+    if (cmd === 'sopRef') {
+      const sop = model.sops[k];
+      sop.active = Number(branch);
+      save();
+      go('flow', { id: k, openStep: el.dataset.action.split(':')[3], editTemplate: true });
+      return;
+    }
+    if (cmd.startsWith('sop')) {
+      sopActions(cmd, k, v);
+      return;
+    }
+    if (titles[cmd]) go(cmd, { id: k || 0 });
+  }
+  let revision = 0,
+    dirty = false,
+    pending = null,
+    loading = null,
+    lastFailure = null;
+  async function ensureLoaded() {
+    if (model) return;
+    if (!loading)
+      loading = env
+        .api('personalKnowledgeRead')
+        .then((row) => {
+          revision = row.revision;
+          model = row.data ? PersonalKnowledgeData.validate(row.data) : PersonalKnowledgeData.empty();
+        })
+        .finally(() => {
+          loading = null;
+        });
+    await loading;
+  }
+  function flush() {
+    if (pending) return pending;
+    if (!dirty) return Promise.resolve();
+    pending = (async () => {
+      while (dirty) {
+        const snapshot = JSON.parse(JSON.stringify(model));
+        dirty = false;
+        try {
+          const res = await env.api('personalKnowledgeSave', { revision, data: snapshot });
+          revision = res.revision;
+          lastFailure = null;
+        } catch (error) {
+          dirty = true;
+          lastFailure = error;
+          throw error;
+        }
+      }
+    })().finally(() => {
+      pending = null;
+    });
+    return pending;
+  }
+  function save() {
+    dirty = true;
+    flush().catch((error) => {
+      env.toast('个人知识保存失败：' + error.message);
+      if (host?.isConnected) showSaveError();
+    });
+  }
+  function showSaveError() {
+    const node = q('[role="alert"]');
+    node.hidden = false;
+    node.innerHTML = '修改尚未保存。' + b('重试', 'retryKnowledge');
+    node.querySelector('button').onclick = () =>
+      env.safe(async () => {
+        await flush();
+        node.hidden = true;
+      });
+  }
+  function attachSource(theme, ref) {
+    if (
+      !theme.sources.some((s) => s.kind === 'record' && s.recordId === ref.recordId && s.start === ref.start)
+    )
+      theme.sources.push(ref);
+  }
+  async function openSource(ref) {
+    await env.safe(async () => {
+      const record = await env.api('getRecord', { id: ref.recordId });
+      if (!record) throw Error('该记录已移除');
+      await root.RecordEditor.open(
+        record,
+        null,
+        record.type,
+        true,
+        record.recordCollection || 'notes',
+        ref.end > ref.start ? ref : null,
+      );
+    });
+  }
+  function pickRecord(theme, v) {
+    sopPanel(
+      '选择记录',
+      '<input type="search" aria-label="搜索记录" placeholder="搜索记录"><div id="source-results"></div>',
+    );
+    const input = q('dialog input'),
+      box = q('#source-results');
+    let seq = 0;
+    async function search(offset = 0) {
+      const request = ++seq,
+        query = input.value;
+      try {
+        const result = await env.api('getRecordPage', { query, offset, limit: 30 });
+        if (request !== seq || !box.isConnected || input.value !== query) return;
+        if (!offset) box.replaceChildren();
+        box.querySelector('[data-more]')?.remove();
+        for (const r of result.items) {
+          const button = document.createElement('button');
+          button.className = 'entry';
+          button.textContent = r.title || r.date;
+          button.onclick = () => {
+            attachSource(theme, { kind: 'record', recordId: r.id, title: r.title || r.date });
+            v.showSources = true;
+            save();
+            dialog.close();
+            render();
+          };
+          box.append(button);
+        }
+        if (result.hasMore) {
+          const more = document.createElement('button');
+          more.dataset.more = '';
+          more.textContent = '更多记录';
+          more.onclick = () => {
+            more.disabled = true;
+            search(result.nextOffset);
+          };
+          box.append(more);
+        }
+        if (!box.children.length) box.textContent = '没有找到记录';
+      } catch (error) {
+        if (request === seq) box.textContent = error.message;
+      }
+    }
+    let timer;
+    input.oninput = () => {
+      ++seq;
+      clearTimeout(timer);
+      timer = setTimeout(search, 160);
+    };
+    search();
+  }
+  function consumeIntent() {
+    if (!sourceIntent) return;
+    const ref = sourceIntent;
+    sourceIntent = null;
+    const existing = model.themes.findIndex(
+      (t) => !t.deleted && t.sources.some((s) => s.kind === 'record' && s.recordId === ref.recordId),
+    );
+    if (existing >= 0) {
+      attachSource(model.themes[existing], ref);
+      go('mind', { theme: existing });
+      return;
+    }
+    const options = model.themes
+      .map((t, i) => (t.deleted ? '' : '<option value="' + i + '">' + esc(t.title) + '</option>'))
+      .join('');
+    overlay(
+      '整理到主题',
+      '<form><label class="field"><span>主题</span><select name="theme"><option value="">新建主题</option>' +
+        options +
+        '</select></label><label class="field"><span>主题名称</span><input name="title" required value="' +
+        esc(ref.title) +
+        '"></label><button class="primary">开始整理</button></form>',
+    );
+    const form = q('form'),
+      select = form.elements.theme,
+      input = form.elements.title;
+    select.onchange = () => {
+      input.closest('label').hidden = select.value !== '';
+      input.required = !select.value;
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      let i;
+      if (select.value === '') {
+        if (!input.value.trim()) return;
+        i =
+          model.themes.push({ id: uid(), title: input.value.trim(), branches: [], links: [], sources: [] }) -
+          1;
+      } else i = Number(select.value);
+      attachSource(model.themes[i], ref);
+      dialog.close();
+      go('mind', { theme: i });
+    };
+  }
+  function createView() {
+    host = document.createElement('div');
+    shadow = host.attachShadow({ mode: 'open' });
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = 'personal-knowledge.css';
+    shadow.append(sheet);
+    const frame = document.createElement('main');
+    frame.innerHTML = '<header></header><div role="alert" hidden></div><article></article>';
+    shadow.append(frame);
+    dialog = document.createElement('dialog');
+    shadow.append(dialog);
+    a = q('article');
+    shadow.addEventListener('click', handleClick);
+    sheet.onload = () => {
+      if (q('.mind-board') && !dialog.open) {
+        stack.at(-1).camera = null;
+        render();
+      }
+    };
+  }
+  async function mount() {
+    const slot = document.getElementById('personal-knowledge');
+    if (!slot) return;
+    try {
+      await ensureLoaded();
+      if (!slot.isConnected || env.state.page !== 'knowledge') return;
+      if (!host) createView();
+      slot.replaceChildren(host);
+      host.style.setProperty(
+        '--knowledge-chrome',
+        Math.max(
+          68,
+          root.innerHeight -
+            (document.querySelector('.bottom-nav')?.getBoundingClientRect().top || root.innerHeight) +
+            32,
+        ) + 'px',
+      );
+      render();
+      if (lastFailure) showSaveError();
+      consumeIntent();
+    } catch (error) {
+      slot.textContent = '知识库读取失败：' + error.message;
+      const retry = document.createElement('button');
+      retry.textContent = '重试';
+      retry.onclick = mount;
+      slot.append(retry);
+    }
+  }
+  function fromReader(ref) {
+    sourceIntent = ref;
+    env.go('knowledge');
+    if (host?.isConnected && env.state.page === 'knowledge') consumeIntent();
+  }
+  async function prepareRestore(incoming) {
+    if (!incoming) return null;
+    await ensureLoaded();
+    await flush();
+    return { revision, data: PersonalKnowledgeData.merge(model, incoming) };
+  }
+  function restored(row) {
+    if (!row) return;
+    revision = row.revision;
+    model = row.data;
+    stack = [{ page: 'knowledge' }];
+    if (host?.isConnected) render();
+  }
+  root.PersonalKnowledge = {
+    init: (e) => {
+      env = e;
+    },
+    page: () =>
+      '<section id="personal-knowledge" aria-label="知识"><div class="empty">正在打开知识…</div></section>',
+    mount,
+    back,
+    fromReader,
+    flush,
+    prepareRestore,
+    restored,
+    leave() {
+      qIfReady()?.dispose?.();
+      if (dialog?.open) dialog.close();
+    },
+  };
+  function qIfReady() {
+    return shadow && q('.mind-board');
+  }
+})(window);
