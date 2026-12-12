@@ -59,6 +59,7 @@ public final class UiSystemTest extends DocumentEditorTest {
   if(!baseline){
    width(375);layout("375px learning");click("[data-record-tab=notes]");layout("375px notes");
    check(h.js("document.querySelector('#collection-filters').hidden").equals("true"),"Filters start collapsed on a fresh collection");
+   check(h.js("['#collection-filter-toggle','[data-action=add-notes]'].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return b.getAttribute('aria-label')&&r.width>=48&&r.height>=48&&getComputedStyle(b,'::before').webkitMaskImage.startsWith('url(')})").equals("true"),"Record toolbar renders named icons with full-size touch targets");
    click("#collection-filter-toggle");
    check(h.js("(()=>{const a=[...document.querySelectorAll('.chip-row>[data-type]')].map(n=>n.getBoundingClientRect());return a.length===5&&a.every(r=>r.width>=48&&r.height>=48&&Math.abs(r.top-a[0].top)<1)})()").equals("true"),"Five content filters fit one row with 48px touch targets");capture("notes-narrow");
    click("[data-type=article]");click("#collection-filter-toggle");

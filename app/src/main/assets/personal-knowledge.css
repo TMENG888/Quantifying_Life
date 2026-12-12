@@ -1,3 +1,5 @@
+@import url('action-icons.css');
+
 :host {
   --green: var(--color-accent);
   --ink: var(--color-ink);

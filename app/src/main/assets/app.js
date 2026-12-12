@@ -134,18 +134,20 @@
     const typeLabel = collectionTypes.find(([key]) => key && key === state.contentType)?.[1];
     const applied = [state.platform, typeLabel].filter(Boolean);
     const searching = Boolean(query || applied.length);
+    const filterLabel = applied.length ? '筛选，已选 ' + applied.length + ' 项' : '筛选';
     return `<header class="collection-head">
-      <h1 class="sr-only">${label}</h1><span class="collection-total">${searching?'匹配 ':''}${filtered.length} 条</span>
-      <button class="primary" data-action="${collection==='notes'?'add-notes':'add-learning'}">新建</button>
+      <h1 class="sr-only">${label}</h1>
+      <div class="collection-search"><input type="search" id="learning-search" aria-label="搜索${label}记录" placeholder="搜索${label}" value="${esc(state.filter)}">
+        <button type="button" class="filter-toggle" id="collection-filter-toggle" data-glyph="filter" aria-label="${filterLabel}" title="${filterLabel}" aria-controls="collection-filters" aria-expanded="${collectionFiltersOpen}" data-applied="${Boolean(applied.length)}"></button>
+        <button type="button" class="primary" data-glyph="add" aria-label="新建${label}" title="新建${label}" data-action="${collection==='notes'?'add-notes':'add-learning'}"></button>
+      </div>
     </header>
-    <div class="collection-search"><input type="search" id="learning-search" aria-label="搜索${label}记录" placeholder="搜索${label}" value="${esc(state.filter)}">
-      <button type="button" class="filter-toggle" id="collection-filter-toggle" aria-controls="collection-filters" aria-expanded="${collectionFiltersOpen}" data-applied="${Boolean(applied.length)}">筛选${applied.length?' · '+applied.length:''}</button>
-    </div>
     <div id="collection-filters" ${collectionFiltersOpen?'':'hidden'}>
       <select id="platform-filter" aria-label="筛选平台"><option value="">全部平台</option>${platforms.map(p=>'<option '+(p===state.platform?'selected':'')+'>'+esc(p)+'</option>').join('')}</select>
       <div class="chip-row">${collectionTypes.map(([v,l])=>'<button class="chip '+(state.contentType===v?'active':'')+'" data-type="'+v+'" aria-pressed="'+(state.contentType===v)+'">'+l+'</button>').join('')}</div>
     </div>
-    ${applied.length?'<div class="collection-applied"><span>'+esc(applied.join(' · '))+'</span><button id="collection-reset" type="button">清除筛选</button></div>':''}
+    ${applied.length?'<div class="collection-applied"><span>'+esc(applied.join(' · '))+'</span><button id="collection-reset" type="button" data-glyph="close" aria-label="清除筛选" title="清除筛选"></button></div>':''}
+    <div class="collection-total">${searching?'匹配 ':''}${filtered.length} 条</div>
     ${RecordList.section(collection, JSON.stringify([query,state.platform,state.contentType]), filtered, recordHTML,
       empty(searching?'没有匹配的'+label:'还没有'+label, searching?'试试其他关键词，或调整筛选条件。':collection==='learning'?'可以新建学习记录，或把文章链接发给 AI 助手。':'新建一篇笔记。'))}`;
   }
@@ -155,7 +157,7 @@
   function chatPage(){return ChatUI.page();}
   function settingsPage(){return ModelConfig.page();}
 
-  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。备份包含原始记录、个人知识、作息方案、考核、对话和Wiki，不含轨迹或任何Key；恢复合并记录、作息与考核，已有内容不覆盖。</p><div class="actions"><button class="secondary" id="record-export">导出备份</button><button class="secondary" id="record-import">恢复记录</button></div><p class="hint">版本 1.27.70 · 覆盖升级前建议先备份，不要卸载旧版。</p><button class="text-button" id="open-source-notices">开源许可</button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
+  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。备份包含原始记录、个人知识、作息方案、考核、对话和Wiki，不含轨迹或任何Key；恢复合并记录、作息与考核，已有内容不覆盖。</p><div class="actions"><button class="secondary" id="record-export">导出备份</button><button class="secondary" id="record-import">恢复记录</button></div><p class="hint">版本 1.27.71 · 覆盖升级前建议先备份，不要卸载旧版。</p><button class="text-button" id="open-source-notices">开源许可</button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
   function recordTabs(){return '<div class="record-tabs" role="tablist" aria-label="记录分类">'+[['notes','笔记'],['work','工作'],['thoughts','随笔'],['learning','学习'],['xinyi','心易']].map(([v,l])=>`<button role="tab" aria-selected="${state.recordTab===v}" class="${state.recordTab===v?'active':''}" data-record-tab="${v}">${l}</button>`).join('')+'</div>';}
   function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'</div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
   function todayMeditationPage(){return todayPage();}

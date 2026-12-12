@@ -62,7 +62,9 @@
 .routine-header h1{margin:0;font-size:20px;font-weight:600;text-align:center;line-height:1.4}
 .routine-page button{min-width:44px;min-height:44px;font:inherit;line-height:1.4;border-radius:var(--radius-input,10px);transition:background-color .15s ease,color .15s ease}
 .routine-header button{padding:8px 0;background:transparent;color:var(--green);border:0}
-.routine-header .routine-back{display:inline-flex;justify-content:flex-start;align-items:center;gap:0;font-size:14px;justify-self:start;min-width:64px}
+.routine-header button[data-glyph]{min-width:var(--touch-target);min-height:var(--touch-target)}
+.routine-header .routine-back{justify-self:start}
+.routine-save:disabled::before{display:none}
 .routine-header .routine-add,.routine-header .routine-save{justify-self:end}
 .routine-header svg{width:22px;height:22px;flex:none}
 .routine-switch{display:flex;gap:8px;max-width:100%;min-width:0;overflow-x:auto;padding:0 0 8px;margin-bottom:16px;scrollbar-width:thin}

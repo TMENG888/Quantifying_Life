@@ -125,7 +125,7 @@
                   .join('') +
                 '</div>' +
                 stepCards(s) +
-                (session ? '' : b('编辑环节', 'sopEdit:' + i, 'leaf') + b('关联知识卡', 'sopCards:' + i)) +
+                (session ? '' : icon('edit', '编辑环节', 'sopEdit:' + i) + b('关联知识卡', 'sopCards:' + i)) +
                 '</div>'
               : '') +
             '</div>',
@@ -592,20 +592,18 @@
   };
   function overlay(title, content) {
     dialog.innerHTML =
-      '<div class="row"><strong>' + title + '</strong>' + b('关闭', 'close') + '</div>' + content;
+      '<div class="row"><strong>' + title + '</strong>' + icon('close', '关闭', 'close') + '</div>' + content;
     dialog.showModal();
   }
-  function icon(symbol, label, action) {
+  function icon(glyph, label, action) {
     return (
-      '<button class="icon" aria-label="' +
+      '<button type="button" class="icon" data-glyph="' + glyph + '" aria-label="' +
       esc(label) +
       '" title="' +
       esc(label) +
       '" data-action="' +
       esc(action) +
-      '">' +
-      symbol +
-      '</button>'
+      '"></button>'
     );
   }
   function mountMind(theme, v) {
@@ -734,7 +732,7 @@
     tools.innerHTML =
       b('子主题', 'mapChild') +
       (selected === -1 ? '' : b('同级主题', 'mapSibling')) +
-      b('改名', 'mapRename') +
+      icon('edit', '修改主题名称', 'mapRename') +
       (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
       (selected >= 0 && (!children.get(selected)?.length || theme.links[selected]?.length)
         ? b(
@@ -845,15 +843,15 @@
     const createAction = {topics: 'createTheme', cards: 'new', flows: 'sopCreate'}[shelf];
     const headAction =
       page === 'knowledge'
-        ? (hasEntries ? icon('＋', createLabel, createAction) : '')
+        ? (hasEntries ? icon('add', createLabel, createAction) : '')
         : page === 'mind'
-          ? icon('⋯', '主题操作', 'themeMenu')
+          ? icon('more', '主题操作', 'themeMenu')
           : page === 'card'
-            ? icon('⋯', '卡片操作', 'cardMenu')
+            ? icon('more', '卡片操作', 'cardMenu')
             : '<i></i>';
     if (page !== 'knowledge')
       q('header').innerHTML =
-        (stack.length > 1 ? icon('‹', '返回', 'back') : '<i></i>') +
+        (stack.length > 1 ? icon('back', '返回', 'back') : '<i></i>') +
         '<strong>' +
         titles[page] +
         '</strong>' +
@@ -914,7 +912,7 @@
     if (page === 'mind') {
       a.className = 'knowledge mind-page';
       html =
-        '<div class="mind-board" aria-label="主题导图画布"><canvas aria-hidden="true"></canvas><div class="mind-world"></div><button class="map-fit" aria-label="显示完整导图">全图</button></div><div class="mind-tools" role="group" aria-label="节点操作"></div><div class="mind-additional">';
+        '<div class="mind-board" aria-label="主题导图画布"><canvas aria-hidden="true"></canvas><div class="mind-world"></div><button class="map-fit" data-glyph="fit" aria-label="显示完整导图" title="显示完整导图"></button></div><div class="mind-tools" role="group" aria-label="节点操作"></div><div class="mind-additional">';
       if (theme.sources.length)
         html +=
           '<details' +
