@@ -43,7 +43,9 @@
  function historyReady(){return months.has(dateKey().slice(0,7))&&months.has(yesterday().slice(0,7))&&!partialMonths.has(dateKey().slice(0,7))&&!partialMonths.has(yesterday().slice(0,7))&&!currentFault();}
  function checkButton(id,event,date,checked,label){const done=checked!=null;return `<button type="button" class="routine-check ${done?'is-checked':''}" data-routine-check="${esc(id)}" data-chain="${esc(id)}" data-event="${esc(event)}" data-date="${date}" data-routine-action="${done?'uncheck':'check'}" data-event-id="${esc(event)}" data-event-date="${date}" data-checked="${done?'yes':'no'}" ${busy||!historyReady()?'disabled':''}>${label||(done?'取消打卡':'打卡')}</button>`;}
  function homeAction(){const chain=items().find(c=>c.id===snapshot().defaultId),s=status(chain);return `${s&&s.canCheck!==false?checkButton(chain.id,s.current.id,s.date,s.checkedAt):''}${currentFault()?'<button type="button" data-routine-history-retry>重新读取</button>':''}`;}
- function homeHeading(){return `<strong id="routine-home-name">${esc(homeName())}</strong>${items().some(c=>c.id===snapshot().defaultId)?`<button type="button" data-go="routines" data-routine-open aria-label="查看作息时间链">${icon('next')}</button>`:''}`;}
+ function homeHeading(){
+  if(!snapshot().defaultId)return '<button type="button" id="routine-home-calendar">作息打卡日历 '+icon('next')+'</button>';
+  return `<strong id="routine-home-name">${esc(homeName())}</strong>${items().some(c=>c.id===snapshot().defaultId)?`<button type="button" data-go="routines" data-routine-open aria-label="查看作息时间链">${icon('next')}</button>`:''}`;}
  function home(){const hasDefault=items().some(c=>c.id===snapshot().defaultId);return `<section id="routine-home-slot" class="routine-home-slot routine-home" data-has-default="${hasDefault}" aria-label="作息时间链"><div id="routine-home-heading" class="routine-home-heading">${homeHeading()}</div><div id="routine-home-content">${homeContent()}</div><div id="routine-home-action">${homeAction()}</div></section>`;}
  function summaryContent(chain){const s=status(chain);if(!s)return '';return `<div class="routine-now-heading"><span>${s.waiting?'等待开始':s.currentPreviousDay?'昨日延续':'当前'}</span><strong>${esc(s.current.title)}</strong><span>${s.waiting?'距开始':'还剩'} ${duration(s.remainingMinutes)}</span></div>${progress(s)}<p>下一项 <time>${s.nextDay?'明日 ':''}${esc(s.next.time)}</time> ${esc(s.next.title)}</p>`;}
  function timelineContent(chain){
@@ -91,7 +93,7 @@
   if($('routine-history-month')){$('routine-history-month').onchange=event=>{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value))return;calendarMonth=event.target.value;calendarDate=calendarMonth===dateKey().slice(0,7)?dateKey():calendarMonth+'-01';historyFault='';paintHistory();ensureHistory();};$('routine-history-month').onblur=()=>paintHistory();}
   document.querySelectorAll('[data-routine-day]').forEach(button=>button.onclick=()=>{calendarDate=button.dataset.routineDay;paintHistory();});
  }
- function paintHistory(){if(document.activeElement?.id==='routine-history-month')return;if($('routine-history'))$('routine-history').innerHTML=calendarContent();if($('routine-timeline'))$('routine-timeline').hidden=calendarOpen;if($('routine-now'))$('routine-now').hidden=calendarOpen;bindCalendar();bindChecks();}
+ function paintHistory(){if(document.activeElement?.id==='routine-history-month')return;if($('routine-history'))$('routine-history').innerHTML=calendarContent();if($('routine-timeline'))$('routine-timeline').hidden=calendarOpen;if($('routine-now'))$('routine-now').hidden=calendarOpen;if($('routine-empty-plan'))$('routine-empty-plan').hidden=calendarOpen;bindCalendar();bindChecks();}
  function paint(){
   const slot=$('routine-home-slot'),hasDefault=String(items().some(c=>c.id===snapshot().defaultId));
   if(!draft&&slot&&slot.dataset.hasDefault!==hasDefault){slot.dataset.hasDefault=hasDefault;$('routine-home-heading').innerHTML=homeHeading();}
@@ -102,7 +104,7 @@
   return `<section id="routine-page" class="routine-page"><header class="routine-header"><button type="button" class="routine-back" id="routine-back">${icon('back')}<span>今日</span></button><h1>作息时间链</h1><button type="button" class="routine-add" id="routine-new" aria-label="添加方案">${icon('add')}</button></header>
    ${items().length>1?`<div class="routine-switch" role="group" aria-label="浏览作息方案">${items().map(c=>`<button type="button" data-routine-select="${esc(c.id)}" aria-pressed="${chain?.id===c.id}"><span>${esc(c.name)}</span>${c.id===snapshot().defaultId?'<small>默认</small>':''}</button>`).join('')}</div>`:''}
    ${fault?`<p class="routine-error" role="alert">${esc(fault)}</p>`:''}
-   ${chain?`<div class="routine-plan-heading"><h2>${esc(chain.name)}</h2><div class="routine-plan-actions"><button type="button" id="routine-edit" aria-label="编辑方案">${icon('edit')}</button><button type="button" id="routine-default" aria-pressed="${chain.id===snapshot().defaultId}" aria-label="${chain.id===snapshot().defaultId?'取消默认方案':'设为默认方案'}" ${busy?'disabled':''}>${chain.id===snapshot().defaultId?'默认':'设为默认'}</button><button type="button" id="routine-delete-plan" class="routine-delete" aria-label="删除方案" ${busy?'disabled':''}>${icon('delete')}</button></div></div><section id="routine-now" class="routine-now" aria-label="当前与下一项" ${calendarOpen?'hidden':''}>${summaryContent(chain)}</section><div id="routine-history">${calendarContent()}</div><div id="routine-timeline" ${calendarOpen?'hidden':''}>${timelineContent(chain)}</div>`:`<div class="routine-empty"><h2>把一天串成自己的节奏</h2><p>从起床、用餐到休息，按时间安排日常。</p><button type="button" id="routine-create-empty">创建时间链</button></div><div id="routine-history">${calendarContent()}</div>`}</section>`;
+   ${chain?`<div class="routine-plan-heading"><h2>${esc(chain.name)}</h2><div class="routine-plan-actions"><button type="button" id="routine-edit" aria-label="编辑方案">${icon('edit')}</button><button type="button" id="routine-default" aria-pressed="${chain.id===snapshot().defaultId}" aria-label="${chain.id===snapshot().defaultId?'取消默认方案':'设为默认方案'}" ${busy?'disabled':''}>${chain.id===snapshot().defaultId?'默认':'设为默认'}</button><button type="button" id="routine-delete-plan" class="routine-delete" aria-label="删除方案" ${busy?'disabled':''}>${icon('delete')}</button></div></div><section id="routine-now" class="routine-now" aria-label="当前与下一项" ${calendarOpen?'hidden':''}>${summaryContent(chain)}</section><div id="routine-history">${calendarContent()}</div><div id="routine-timeline" ${calendarOpen?'hidden':''}>${timelineContent(chain)}</div>`:`<div id="routine-empty-plan" class="routine-empty" ${calendarOpen?'hidden':''}><h2>把一天串成自己的节奏</h2><p>从起床、用餐到休息，按时间安排日常。</p><button type="button" id="routine-create-empty">创建时间链</button></div><div id="routine-history">${calendarContent()}</div>`}</section>`;
  }
  function editorPage(){
   return `<section id="routine-page" class="routine-page routine-editor"><header class="routine-header"><button type="button" class="routine-back" id="routine-back">${icon('back')}<span>取消</span></button><h1>${items().some(c=>c.id===draft.id)?'编辑时间链':'创建时间链'}</h1><button type="submit" form="routine-edit-form" class="routine-save" id="routine-save" ${busy?'disabled':''}>${busy?'保存中…':'保存'}</button></header>
@@ -113,14 +115,27 @@
  function redraw(){e.render();bind();schedule();}
  function error(message){fault=message;const node=$('routine-edit-error');if(node){node.textContent=message;node.hidden=!message;}}
  function syncInputs(){if(!draft)return;if($('routine-name'))draft.name=$('routine-name').value;document.querySelectorAll('[data-routine-time]').forEach(input=>{const event=draft.events.find(v=>v.id===input.dataset.routineTime);if(event)event.time=input.value;});document.querySelectorAll('[data-routine-title]').forEach(input=>{const event=draft.events.find(v=>v.id===input.dataset.routineTitle);if(event)event.title=input.value;});}
- function newDraft(){if(busy)return;draft={id:uid(),name:'',events:[{id:uid(),time:'',title:''}],updatedAt:0};fault='';baseline=savedDraft();redraw();}
- function edit(){const chain=selected();if(!chain||busy)return;draft=clone(chain);fault='';baseline=savedDraft();redraw();}
+ let draftFromHome = false;
+ function newDraft(){
+  if(busy)return;
+  draftFromHome=e.state.page==='today';
+  draft={id:uid(),name:'',events:[{id:uid(),time:'',title:''}],updatedAt:0};
+  fault='';baseline=savedDraft();
+  if(draftFromHome)e.go('routines');else redraw();
+ }
+ function edit(){const chain=selected();if(!chain||busy)return;draftFromHome=false;draft=clone(chain);fault='';baseline=savedDraft();redraw();}
  async function canLeave(){
   if(busy){e.toast('正在保存，请稍候');return false;}syncInputs();if(!draft)return true;
   if(dirty()&&!await e.confirm('放弃未保存的修改？','此次修改尚未保存。','放弃修改'))return false;
   draft=null;baseline='';fault='';schedule();return true;
  }
- async function back(){if(!draft)return false;if(await canLeave())redraw();return true;}
+ async function back(){
+  if(!draft)return false;
+  if(await canLeave()){
+   if(draftFromHome)e.go('today',true);else redraw();
+  }
+  return true;
+ }
  async function command(payload){
   if(busy)return false;busy=true;revision++;fault='';lock();
   const save=payload.command==='save',invalidate=month=>monthVersions.set(month,(monthVersions.get(month)||0)+1);if(save)invalidate(dateKey().slice(0,7));
@@ -136,7 +151,7 @@
   if(busy||!draft)return;syncInputs();error('');
   let chain;try{chain=D().validate(draft);}catch(err){error(err.message);return;}
   const payload={command:'save',chain};
-  if(await command(payload)){viewId=chain.id;draft=null;baseline='';fault='';redraw();e.toast('时间链已保存，立即生效');}
+  if(await command(payload)){if(draftFromHome)calendarOpen=false;viewId=chain.id;draft=null;baseline='';fault='';redraw();e.toast('时间链已保存，立即生效');}
  }
  function sortEditor(){
   if(!draft)return;syncInputs();const valid=time=>/^([01]\d|2[0-3]):[0-5]\d$/.test(time);
@@ -151,7 +166,16 @@
  }
  function addEvent(){if(busy||!draft||draft.events.length>=96)return;syncInputs();const id=uid();draft.events.push({id,time:'',title:''});redraw();const input=document.querySelector(`[data-routine-time="${id}"]`);input?.scrollIntoView?.({block:'nearest',behavior:'auto'});input?.focus();}
  function lock(){const page=$('routine-page');if(page)page.querySelectorAll('button,input').forEach(node=>{node.disabled=busy||(node.id==='routine-add-event'&&draft?.events.length>=96)||(!!node.dataset.routineCheck&&!historyReady());});document.querySelectorAll('[data-routine-check]').forEach(node=>node.disabled=busy||!historyReady());if($('routine-save'))$('routine-save').textContent=busy?'保存中…':'保存';}
- function bindOpen(){document.querySelectorAll('[data-routine-open]').forEach(button=>button.onclick=()=>e.go('routines'));}
+ function bindOpen(){
+  document.querySelectorAll('[data-routine-open]').forEach(button=>button.onclick=()=>{
+   if(items().length){if(!snapshot().defaultId)calendarOpen=false;e.go('routines');}else newDraft();
+  });
+  const calendar=$('routine-home-calendar');
+  if(calendar)calendar.onclick=()=>{
+   calendarOpen=true;calendarMonth=calendarMonth||dateKey().slice(0,7);calendarDate=calendarDate||dateKey();
+   e.go('routines');
+  };
+ }
  function bind(){
   bindOpen();
   bindChecks();if(!draft)ensureHistory();

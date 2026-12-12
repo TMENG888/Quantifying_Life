@@ -729,6 +729,8 @@
       }
       world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
     }
+    const linked = theme.links[selected]?.length || 0;
+    const hasCards = model.cards.some(card => !card.deleted);
     tools.innerHTML =
       b('子主题', 'mapChild') +
       (selected === -1 ? '' : b('同级主题', 'mapSibling')) +
@@ -736,8 +738,8 @@
       (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
       (selected >= 0 && (!children.get(selected)?.length || theme.links[selected]?.length)
         ? b(
-            '知识卡' + (theme.links[selected]?.length ? ' · ' + theme.links[selected].length : ''),
-            'mapCards',
+            linked ? '知识卡 · ' + linked : hasCards ? '关联知识卡' : '写知识卡',
+            linked ? 'mapCards' : hasCards ? 'link:' + selected : 'new',
           )
         : '');
     if (!v.camera) fit();
@@ -837,13 +839,13 @@
       i = v.id ?? 0,
       c = model.cards[i];
     const shelf = v.shelf || 'topics';
+    const entries = {topics: model.themes, cards: model.cards, flows: model.sops}[shelf];
+    const hasEntries = page === 'knowledge' && entries.some(item => !item.deleted);
+    const createLabel = {topics: '新建主题', cards: '写知识卡', flows: '创建流程'}[shelf];
+    const createAction = {topics: 'createTheme', cards: 'new', flows: 'sopCreate'}[shelf];
     const headAction =
       page === 'knowledge'
-        ? icon(
-            '＋',
-            shelf === 'topics' ? '新建主题' : shelf === 'flows' ? '新建流程' : '新建卡片',
-            shelf === 'topics' ? 'createTheme' : shelf === 'flows' ? 'sopCreate' : 'new',
-          )
+        ? (hasEntries ? icon('＋', createLabel, createAction) : '')
         : page === 'mind'
           ? icon('⋯', '主题操作', 'themeMenu')
           : page === 'card'
@@ -895,15 +897,11 @@
         html += model.sops.map((s, i) => row('<span>' + esc(s.title) + '<small class="entry-meta">V' + s.active + ' · ' + sopActive(s).steps.length + ' 个环节</small></span>', 'flow:' + i)).join('');
       }
     }
-    if (page === 'knowledge' && !html.includes('class="entry"'))
+    if (page === 'knowledge' && !hasEntries)
       html =
-        '<div class="k-empty"><span class="shelf-symbol" data-shelf="' + shelf + '" aria-hidden="true"></span><p>' +
-        {
-          topics: '从右上角的 ＋ 写下第一个主题',
-          cards: '点 ＋ 记下自己的理解',
-          flows: '点 ＋ 建立一份实践流程',
-        }[shelf] +
-        '</p></div>';
+        '<div class="k-empty"><span class="shelf-symbol" data-shelf="' + shelf + '" aria-hidden="true"></span>' +
+        '<p>' + {topics: '把一个主题拆成几个问题', cards: '用自己的话记下一个知识点', flows: '把一件事整理成可重复执行的步骤'}[shelf] + '</p>' +
+        b(createLabel, createAction, 'primary') + '</div>';
     if (
       page === 'knowledge' &&
       (shelf === 'topics' ? model.themes : shelf === 'cards' ? model.cards : model.sops).filter(

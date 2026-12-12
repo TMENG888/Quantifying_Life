@@ -130,8 +130,8 @@ test('compact plan hierarchy shows one current check and calendar restores the l
  await h.click('#routine-new');assert.doesNotMatch(h.ui.page(),/保存后按时间排序|最后一项持续/);assert.ok(h.find('[data-routine-time]'));assert.ok(h.find('[data-routine-title]'));
 });
 
-test('empty home has one actionable entry that remains bound after a minute refresh',async()=>{
- const h=harness();await settle();h.navigate('today');assert.equal((h.ui.home().match(/data-routine-open/g)||[]).length,1);assert.equal(h.find('[data-routine-open]').tagName,'BUTTON');h.advance(1);h.ui.tick();await h.click('[data-routine-open]');assert.equal(h.state.page,'routines');assert.ok(h.find('#routine-create-empty'));
+test('empty home opens creation directly after refresh and keeps the check-in calendar reachable',async()=>{
+ const h=harness();await settle();h.navigate('today');assert.equal((h.ui.home().match(/data-routine-open/g)||[]).length,1);assert.equal(h.find('[data-routine-open]').tagName,'BUTTON');h.advance(1);h.ui.tick();await h.click('[data-routine-open]');assert.equal(h.state.page,'routines');assert.ok(h.find('#routine-edit-form'));await h.click('#routine-back');assert.equal(h.state.page,'today');await h.click('#routine-home-calendar');assert.ok(h.find('#routine-calendar-toggle'));assert.match(h.html,/aria-expanded="true"/);
 });
 
 test('adding an already-started node updates today and home immediately without creating a check day',async()=>{

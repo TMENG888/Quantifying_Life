@@ -32,8 +32,11 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("createTheme");fill("[name=title]","纸上读书");submit();
         action("mapChild");fill("[name=title]","怎么核验证据？");submit();
         action("mapSibling");fill("[name=title]","怎样迁移应用？");submit();
-        action("mapNode:0");action("mapCards");action("link:0");action("new");
+        action("mapNode:0");action("new");
+        check(h.js("!!kq('#name')&&!!kq('#body')").equals("true"),"A leaf opens the first card editor in one tap");
         fill("#name","核验出处");fill("#body","回到材料核对论据");submit();
+        action("mapNode:1");action("link:1");action("attach:0");
+        check(h.js("!!kq('[data-action=mapCards]')").equals("true"),"A second leaf links an existing card directly");
         action("themeMenu");action("sources");action("book");fill("[name=book]","读书样本");fill("[name=location]","第 48 页");submit();
         settled();JSONObject model=read().getJSONObject("data");
         check(model.getJSONArray("themes").getJSONObject(0).getJSONArray("sources").length()==1,"Independent theme, card and book source persisted");

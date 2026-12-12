@@ -639,6 +639,7 @@ header .icon[data-action^="create"],header .icon[data-action="new"],header .icon
 .row:has(>h1)>h1{min-width:0}
 .row:has(>h1)>button{flex:none}
 .k-empty{padding:clamp(40px,12vh,96px) 12px 24px}
+.k-empty .primary{min-height:48px;padding:10px 20px}
 .shelf-symbol{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--wash);color:var(--green)}
 .shelf-symbol::before{content:'';width:20px;height:20px;border:2px solid currentColor;border-radius:3px;box-shadow:-4px 4px var(--wash),-5px 5px currentColor}
 .shelf-symbol[data-shelf=topics]::before{width:14px;height:18px;border-width:0 0 2px 2px;border-radius:0 0 0 4px;box-shadow:none;background:linear-gradient(currentColor,currentColor) left center/100% 2px no-repeat}

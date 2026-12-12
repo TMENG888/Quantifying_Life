@@ -21,7 +21,7 @@ public final class RoutineChainFlowTest extends DocumentEditorTest {
  void input(String selector,String value)throws Exception{h.js("(()=>{const el=document.querySelector("+JSONObject.quote(selector)+");el.value="+JSONObject.quote(value)+";el.dispatchEvent(new Event('input'));})()");}
  void refresh()throws Exception{h.js("window.__routineDone=false;RoutineChains.refresh().then(()=>__routineDone=true)");until("__routineDone");}
  String create(String name)throws Exception{
-  click("#routine-new");until("!!document.querySelector('#routine-save')");
+  if(!h.js("!!document.querySelector('#routine-edit-form')").equals("true"))click("#routine-new");until("!!document.querySelector('#routine-save')");
   check(h.js("document.querySelector('#routine-page h1').textContent==='创建时间链' && !document.querySelector('[data-routine-template]') && !document.querySelector('#routine-continue')").equals("true"),"Create opens editable nodes directly without a template page");
   input("#routine-name",name);input("[data-routine-time]","00:00");input("[data-routine-title]","图书馆学习");click("#routine-add-event");
   input(".routine-edit-row:last-child [data-routine-time]","23:59");input(".routine-edit-row:last-child [data-routine-title]","睡觉");click("#routine-save");until("!!document.querySelector('#routine-edit') && !document.querySelector('#routine-edit-form')");
@@ -37,7 +37,7 @@ public final class RoutineChainFlowTest extends DocumentEditorTest {
   h=new MainHost(this);h.open();blockModel();JSONObject original=list();originalDefault=original.getString("defaultId");JSONArray prior=original.getJSONArray("items");for(int i=0;i<prior.length();i++)originalIds.add(prior.getJSONObject(i).getString("id"));captured=true;
   SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd",Locale.US);today=fmt.format(new Date());Calendar c=Calendar.getInstance();c.add(Calendar.DATE,-1);yesterday=fmt.format(c.getTime());
   check(h.js("!!(document.querySelector('.home-tools').compareDocumentPosition(document.querySelector('#routine-home-slot')) & Node.DOCUMENT_POSITION_FOLLOWING)").equals("true"),"Routine card follows AI shortcuts, tasks and meditation");
-  click("[data-routine-open]");chainId=create(prefix+"学习日");if(!list().getString("defaultId").equals(chainId)){click("#routine-default");until("document.querySelector('#routine-default').getAttribute('aria-pressed')==='true'");}
+  click("[data-routine-open]");if(prior.length()==0){until("!!document.querySelector('#routine-edit-form')");click("#routine-back");until("!!document.querySelector('.home-ai-entry')");click("[data-routine-open]");until("!!document.querySelector('#routine-edit-form')");check(true,"First plan opens directly from home and cancel returns home");}chainId=create(prefix+"学习日");if(!list().getString("defaultId").equals(chainId)){click("#routine-default");until("document.querySelector('#routine-default').getAttribute('aria-pressed')==='true'");}
   check(h.js("!!document.querySelector('#routine-delete-plan')").equals("true"),"Delete is directly available in plan details");
   click("#routine-back");until("!!document.querySelector('#routine-home-action [data-routine-check]') && !document.querySelector('#routine-home-action [data-routine-check]').disabled");
   check(h.js("!document.querySelector('#routine-home-slot button button') && document.querySelector('#routine-home-action [data-routine-check]').dataset.routineAction==='check'").equals("true"),"Homepage exposes a separate check-in button");
