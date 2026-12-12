@@ -4,7 +4,7 @@ const T=require('../app/src/main/assets/tracks.js'),M=require('../app/src/main/a
 // Run the real TrackUI lifecycle and pointer handlers with a minimal canvas DOM.
 // API results remain asynchronous, just like native replies, including late photos.
 function harness(options={}){
- const nodes=new Map(),intervals=new Map(),frames=new Map(),calls=[],payloads=[];let tick=100000,next=0,photos=[],photoReply=null,roadReply=null,mode='offline',filter=options.filter||'motion65',timeFilter=null;
+ const nodes=new Map(),intervals=new Map(),frames=new Map(),calls=[],payloads=[];let tick=100000,next=0,photos=[],photoReply=null,roadReply=null,mode='offline',filter=options.filter||'motion65';
  const selected='2026-11-02',base=new Date(selected+'T09:00:00').getTime();
  let points=options.points||[{id:1,lat:31.23,lon:121.47,time:base,accuracy:8,session:'qa',provider:'network'},{id:2,lat:31.231,lon:121.471,time:base+10000,accuracy:8,session:'qa',provider:'fused'}];
  const noop=()=>{},ctx=new Proxy({measureText:()=>({width:60})},{get:(o,k)=>o[k]||noop,set:(o,k,v)=>(o[k]=v,true)});
@@ -13,8 +13,8 @@ function harness(options={}){
   Object.defineProperty(n,'innerHTML',{get:()=>n.html||'',set(html){n.html=html;if(id==='track-root'){for(const key of nodes.keys())if(key!=='track-root')nodes.delete(key);}parse(html);}});
   return n;
  }
- function parse(html){for(const match of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)){if(!nodes.has(match[1]))nodes.set(match[1],element(match[1]));const n=nodes.get(match[1]);n.disabled=/\bdisabled\b/.test(match[0]);n.value=(/\bvalue="([^"]*)"/.exec(match[0])||[])[1]||'';}for(const match of html.matchAll(/data-track-time-mode="([^"]+)"/g)){const n=element();n.dataset.trackTimeMode=match[1];nodes.set('time-'+match[1],n);}}
- const doc={hidden:false,activeElement:null,getElementById:id=>nodes.get(id)||null,addEventListener:noop,createElement:()=>element(),querySelector:s=>s==='.track-map-frame'?nodes.get('track-frame'):s==='.track-map-credit'?nodes.get('track-credit'):null,querySelectorAll:s=>s==='[data-track-time-mode]'?[...nodes].filter(([k])=>k.startsWith('time-')).map(([,v])=>v):[]};
+ function parse(html){for(const match of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)){if(!nodes.has(match[1]))nodes.set(match[1],element(match[1]));const n=nodes.get(match[1]);n.disabled=/\bdisabled\b/.test(match[0]);n.value=(/\bvalue="([^"]*)"/.exec(match[0])||[])[1]||'';}}
+ const doc={hidden:false,activeElement:null,getElementById:id=>nodes.get(id)||null,addEventListener:noop,createElement:()=>element(),querySelector:s=>s==='.track-map-frame'?nodes.get('track-frame'):s==='.track-map-credit'?nodes.get('track-credit'):null,querySelectorAll:()=>[]};
  // These two class containers survive only in the test DOM; real children are recreated.
  nodes.set('track-root',element('track-root'));const frame=element('track-frame'),credit=element('track-credit');
  doc.querySelector=s=>s==='.track-map-frame'?frame:s==='.track-map-credit'?credit:null;
@@ -32,7 +32,6 @@ function harness(options={}){
   if(action==='trackConfig'){mode=payload.mapMode||mode;filter=payload.filterMode||filter;return {mapMode:mode};}
   if(action==='trackMapView')return {};
   if(action==='trackTile')throw Error('Synthetic no-map fixture');
-  if(action==='trackTime')return {points:visible(),processedPoints:points.length,target:points[0].time,match:visible()[0],filter:{id:timeFilter||filter}};
   throw Error('Unexpected API '+action);
  }});
  const settle=async()=>{for(let i=0;i<16;i++)await new Promise(setImmediate);};
@@ -40,7 +39,7 @@ function harness(options={}){
  function flush(){for(const [id,fn]of [...frames]){frames.delete(id);fn();}}
  function pointer(type,id,x,y){const c=nodes.get('track-map');c['onpointer'+type]({button:0,pointerId:id,clientX:x,clientY:y,preventDefault:noop});flush();}
  function pinch(){pointer('down',1,90,160);pointer('down',2,190,160);pointer('move',1,40,160);pointer('move',2,240,160);pointer('up',2,240,160);pointer('move',1,65,180);pointer('up',1,65,180);}
- return {ui,nodes,calls,payloads,settle,camera,pinch,pointer,points,async mount(){ui.page();ui.mount();await settle();},async refresh(){for(const fn of [...intervals.values()])fn();await settle();},async selectFilter(value){await nodes.get('track-filter').onchange({target:{value}});await settle();},async selectTime(value){nodes.get('time-'+value).onclick();await settle();},setTimeFilter:value=>timeFilter=value,newPoint(){points.push({...points.at(-1),lat:31.25,lon:121.49,time:base+20000});},async photos(value){photos=value;tick+=61000;ui.photosChanged();await settle();},deferRoad(){let resolve;roadReply=new Promise(r=>resolve=r);return value=>{resolve(value);roadReply=null;};},deferPhoto(){let resolve;photoReply=new Promise(r=>resolve=r);return value=>{resolve({date:selected,enabled:true,readable:true,photos:value});photoReply=null;};}};
+ return {ui,nodes,calls,payloads,settle,camera,pinch,pointer,points,async mount(){ui.page();ui.mount();await settle();},async refresh(){for(const fn of [...intervals.values()])fn();await settle();},async selectFilter(value){await nodes.get('track-filter').onchange({target:{value}});await settle();},newPoint(){points.push({...points.at(-1),lat:31.25,lon:121.49,time:base+20000});},async photos(value){photos=value;tick+=61000;ui.photosChanged();await settle();},deferRoad(){let resolve;roadReply=new Promise(r=>resolve=r);return value=>{resolve(value);roadReply=null;};},deferPhoto(){let resolve;photoReply=new Promise(r=>resolve=r);return value=>{resolve({date:selected,enabled:true,readable:true,photos:value});photoReply=null;};}};
 }
 
 test('manual pinch and pan persist through 15-second refresh, new samples, page remount, road and photo replies',async()=>{
@@ -79,11 +78,23 @@ test('road reply started before switching to raw cannot repaint inferred geometr
  await h.selectFilter('raw');finish(roadFixture);await h.settle();assert.equal(h.calls.filter(c=>c==='trackRoadMatch').length,1);assert.equal(h.nodes.get('track-map').dataset.roadRoutes,'0');assert.doesNotMatch(h.nodes.get('track-road-message').textContent,/Synthetic/);
 });
 
-test('raw range and moment keep all returned observations and enforce filter consistency',async()=>{
- const h=harness({filter:'raw'});await h.mount();await h.selectTime('range');
- assert.equal(h.nodes.get('track-map').dataset.pointCount,'2');assert.equal(h.payloads.find(p=>p.action==='trackTime').payload.filterMode,'raw');assert.equal(h.calls.includes('trackRoadMatch'),false);
- await h.selectTime('moment');assert.equal(h.nodes.get('track-map').dataset.timeMode,'moment');assert.match(h.nodes.get('track-selected-point').textContent,/来源：network/);
- h.setTimeFilter('motion65');await h.selectTime('range');assert.equal(h.nodes.get('track-map').dataset.pointCount,'0');assert.match(h.nodes.get('track-root').innerHTML,/处理方案已变化/);
+test('day view shows all samples and a tap reveals the recorded second without narrowing the route',async()=>{
+ const time=Date.parse('2026-11-02T09:05:37');
+ const p={time,lat:31.23,lon:121.47,accuracy:8,session:'day'};
+ const h=harness({points:[p,{...p,time:time+3600000,lon:121.48}]});
+ await h.mount();
+ const canvas=h.nodes.get('track-map'),[zoom,cx,cy]=h.camera(),pos=T.project(p,zoom);
+ const x=pos.x-cx+canvas.clientWidth/2,y=pos.y-cy+canvas.clientHeight/2;
+ h.pointer('down',1,x,y);h.pointer('up',1,x,y);
+ assert.match(h.nodes.get('track-selected-point').textContent,/09:05:37/);
+ assert.equal(canvas.dataset.selectedTime,String(time));
+ assert.equal(canvas.dataset.pointCount,'2');
+ assert.doesNotMatch(h.nodes.get('track-root').innerHTML,/data-track-time-mode|type="time"/);
+ h.nodes.get('track-date').onchange({target:{value:'2026-11-01'}});
+ await h.settle();
+ assert.equal(h.payloads.filter(call=>call.action==='trackDay').at(-1).payload.date,'2026-11-01');
+ assert.equal(h.nodes.get('track-map').dataset.selectedTime,'');
+ assert.ok(!h.calls.includes('trackTime'));
 });
 
 test('overlapping raw observations can each be selected and show true provider, accuracy and point id',async()=>{

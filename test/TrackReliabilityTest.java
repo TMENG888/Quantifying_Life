@@ -26,7 +26,6 @@ public class TrackReliabilityTest extends Instrumentation {
                 check(day.getInt("processedGaps")<=4,"Ignored source callbacks do not manufacture dozens of gaps");
                 JSONObject diagnostic=db.diagnostics(date);JSONArray decisions=diagnostic.getJSONArray("processingDecisions");int ignored=0;for(int i=0;i<decisions.length();i++)if(decisions.getJSONObject(i).getString("status").equals("ignored_source"))ignored++;
                 check(decisions.length()==183&&ignored==80,"Export explains each raw point separately from immutable raw payload");
-                JSONObject moment=(JSONObject)h.call("trackTime",new JSONObject().put("date",date).put("mode","moment").put("at","09:01"));check(moment.getJSONObject("match").getString("motionState").equals("stationary_estimate"),"Time lookup labels stationary position as an estimate");
                 check(h.js("LifeTracks.bridges("+ps+").every(x=>x.inferred===true&&x.b.time>x.a.time)").equals("true"),"Gaps stay chronological inferred connectors");
                 check(h.js("LifeTracks.summary("+ps+").meters").equals(String.valueOf(day.getLong("estimatedMeters"))),"Java and real WebView agree on mileage");
                 check(db.diagnostics(date).getJSONArray("rawPoints").toString().equals(raw)&&db.gpx(date,true).equals(original),"Queries and replay never rewrite raw telemetry or original GPX");

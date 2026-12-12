@@ -68,7 +68,7 @@ public final class UiSystemTest extends DocumentEditorTest {
    rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);click("[data-page=records]");layout("Landscape records");capture("landscape");rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
    click("[data-page=records]");click("[data-record-tab=work]");until("!!document.querySelector('.work-collection')");layout("Work calendar");capture("work");
    click("[data-record-tab=thoughts]");until("!!document.querySelector('#thought-search')");layout("Essays");
-   click("[data-page=tracks]");until("!!document.querySelector('.track-time')");layout("Tracks");capture("tracks");
+   click("[data-page=tracks]");until("!!document.querySelector('#track-date')");layout("Tracks");capture("tracks");
   }
   click("[data-page=chat]");until("!!document.querySelector('#chat-input')");layout("Chat");capture("chat");
   if(!baseline)check(h.js("!!document.querySelector('#chat-input')&&document.querySelector('.composer').getBoundingClientRect().bottom<=innerHeight").equals("true"),"Composer remains visible above bottom navigation");

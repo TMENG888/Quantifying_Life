@@ -79,7 +79,7 @@ dialog:not(.document-dialog):not(.chat-drawer) { border:0; border-radius:var(--r
 .work-calendar-disclosure > summary { min-height:var(--touch-target); }
 .work-view-tabs, .work-view-tabs button, .work-period-tabs button { border-radius:var(--radius-input); }
 .thought-heading { margin:var(--space-md) 0; }
-.track-status, .track-status.recording, .track-time { border-radius:var(--radius-card); padding:var(--space-md); }
+.track-status, .track-status.recording { border-radius:var(--radius-card); padding:var(--space-md); }
 .track-map-frame { border-radius:var(--radius-card); border:0; box-shadow:0 0 0 1px var(--line); }
 .track-map-tools button { min-height:var(--touch-target); min-width:var(--touch-target); border-radius:var(--radius-input); box-shadow:var(--shadow-floating); }
 .track-map-message { color:var(--color-accent-ink); font-size:var(--text-xs); }
@@ -174,10 +174,6 @@ body.chat-mode { background:var(--surface); }
 .track-status, .track-status.recording { background:var(--surface); color:var(--ink); }
 .track-status.recording strong { color:var(--green); }
 .track-status p { color:var(--muted); font-size:var(--text-sm); line-height:1.65; }
-.track-time { border:0; background:var(--surface); }
-.track-time-tabs { background:var(--bg); padding:4px; }
-.track-time-tabs button[aria-pressed=true] { background:var(--color-accent-soft); color:var(--green); }
-.track-time-tabs button { border-radius:var(--radius-input); }
 .model-card, .image-model-config { border:0; background:var(--surface); padding:var(--space-lg); }
 .model-status, .model-status.ready { background:var(--color-accent-soft); border:0; }
 .model-status:not(.ready) { background:var(--bg); }

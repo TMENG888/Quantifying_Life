@@ -27,7 +27,6 @@
   <instrumentation android:name="com.insight.quantlife.tests.MeditationMapPhotosTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.MeditationDeleteTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.TrackReliabilityTest" android:targetPackage="com.insight.quantlife" />
-  <instrumentation android:name="com.insight.quantlife.tests.TrackTimeTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.ChatScrollTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.LayoutReliabilityTest" android:targetPackage="com.insight.quantlife" />
   <instrumentation android:name="com.insight.quantlife.tests.LayoutRecoveryTest" android:targetPackage="com.insight.quantlife" />

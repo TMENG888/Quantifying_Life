@@ -153,8 +153,6 @@ dialog.chat-drawer { background:var(--surface); color:var(--ink); box-shadow:non
 .track-map-tools button { background:var(--surface); color:var(--green); box-shadow:none; border:1px solid var(--line); }
 .track-map-message { background:var(--surface); color:var(--ink); font-size:var(--text-xs); }
 .track-map-credit, .track-map-credit button { font-size:var(--text-xs); }
-.track-time { --muted:var(--color-muted); background:var(--surface); color:var(--ink); border-color:var(--line); }
-.track-time-tabs button[aria-pressed=true] { background:var(--green); color:var(--color-accent-ink); }
 .track-photo-marker span:not(:empty) { background:var(--green); color:var(--color-accent-ink); }
 /* Models, Wiki and utility surfaces. */
 .model-status, .model-status.ready { background:var(--soft); color:var(--ink); border-color:var(--line); }

@@ -508,7 +508,6 @@ public class MainActivity extends Activity {
             case "deleteWiki": store.getWritableDatabase().delete("wiki_pages","id=?",new String[]{p.getString("id")});return true;
             case "applyRecordAction": return store.applyAction(p);
             case "trackDay": {JSONObject day=tracks.day(p.getString("date"));day.put("status",trackingStatus());day.put("dates",tracks.dates());return day;}
-            case "trackTime": return TrackTime.query(tracks.day(p.getString("date"),TrackingService.prefs(this).getString("filterMode",TrackFusion.ID),false),p);
             case "trackRoadStatus": return RoadNetwork.info(this);
             case "trackRoadConfig": RoadNetwork.configure(this,p);return RoadNetwork.info(this);
             case "trackRoadMatch": return RoadNetwork.match(this,tracks.day(p.getString("date")));
