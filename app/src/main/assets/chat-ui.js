@@ -71,7 +71,7 @@
     ${root.GoalAssistant?.cards()||''}${suggestions()}`;}
  function page(){
   const s=e.state,p=e.profile(),empty=!s.messages.length,visible=visibleMessages();
-  return `<section class="chat-shell"><div class="chat-surface"><div class="chat-toolbar">${button('menu','chat-history','历史会话',s.busy)}<span class="chat-toolbar-spacer" aria-hidden="true"></span>${button('new','chat-new','新建对话',s.busy)}${button('more','chat-tools','助手工具')}</div>
+  return `<section class="chat-shell"><div class="chat-surface"><div class="chat-toolbar">${button('menu','chat-history','历史会话',s.busy)}<span class="chat-toolbar-spacer" id="chat-session-title">${e.esc(s.chatSession?.title || '新对话')}</span>${button('new','chat-new','新建对话',s.busy)}${button('more','chat-tools','助手工具')}</div>
    <div id="chat-scroll" class="chat-scroll ${empty?'is-empty':''}" role="log" aria-label="本次对话">
     ${empty?`<div class="chat-welcome"><span class="welcome-mark" aria-hidden="true">知</span><h2>${greeting()}，有什么我能帮你的吗？</h2><p>记下今天，也找回过去。</p></div>`:''}
     <button type="button" id="chat-older" class="chat-older" ${hasEarlier()?'':'hidden'}>查看更早消息</button><div id="chat-messages">${visible.map(m=>cachedMessage(m).html).join('')}</div>
@@ -157,6 +157,8 @@
  // be restored. A reply or a background refresh only changes the transcript.
  function refresh(anchor=null){
   const box=$('chat-scroll'),input=$('chat-input');if(!box||!input||sessionId!==e.state.chatSession?.id)return false;
+  const heading=$('chat-session-title'), title=e.state.chatSession?.title || '新对话';
+  if(heading && heading.textContent!==title)heading.textContent=title;
   anchor=anchor||historyAnchor;historyAnchor=anchor;remember();if(anchor)tail=false;const before=scroll;pendingBox=box;
   const changed=reconcileMessages($('chat-messages')),extra=$('chat-extras'),html=extraHTML();let contentChanged=changed;
   if(extrasHTML!==html){extra.innerHTML=html;extrasHTML=html;contentChanged=true;}

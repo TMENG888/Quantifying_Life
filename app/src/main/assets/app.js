@@ -120,14 +120,42 @@
   function empty(title,text){return `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`;}
   function weekChart(){const days=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const date=D.localDate(d);days.push({date,day:['日','一','二','三','四','五','六'][d.getDay()],...statsOnDate(date)});}const max=Math.max(60,...days.flatMap(d=>[d.learning,d.work]));return `<div class="panel"><div class="week-chart" role="img" aria-label="近七天学习和净工作时长，单位为分钟">${days.map(d=>`<div class="day-bar"><div class="bars" aria-label="${d.date} 学习${Math.round(d.learning)}分钟，工作${Math.round(d.work)}分钟"><div class="bar" style="height:${Math.max(2,d.learning/max*100)}%"></div><div class="bar work" style="height:${Math.max(2,d.work/max*100)}%"></div></div><span>${d.date===D.localDate()?'今':d.day}</span></div>`).join('')}</div><div class="legend"><span><i></i>学习时长</span><span><i class="work"></i>净工作时长 · 同一比例</span></div></div>`;}
   function todayPage(){return HomeUI.page({date:state.selectedDate,today:D.localDate(),records:sorted(state.records),workBusy:WorkAttendance.isBusy(),goalEntry:GoalTasksUI.entry(HomeUI.icon('tasks')),meditationEntry:MeditationUI.entry(HomeUI.icon('meditation')),routineEntry:RoutineChains.home(),list:RecordList.section});}
-  function learningPage(){const collection=state.recordTab==='learning'?'learning':'notes',label=collection==='notes'?'笔记':'学习',all=state.records.filter(r=>r.type==='learning'&&RecordCollections.key(r)===collection),q=state.filter.toLowerCase(),search=RecordData.search(q),filtered=sorted(all.filter(r=>RecordData.matches(r,q)&&(!state.platform||r.platform===state.platform)&&(!state.contentType||r.contentType===state.contentType))),platforms=[...new Set(all.map(r=>r.platform).filter(Boolean))].sort();return `<header class="page-bar collection-title"><span class="collection-caption">${label}</span><button class="primary" data-action="${collection==='notes'?'add-notes':'add-learning'}">新建</button></header><div class="filters"><input id="learning-search" placeholder="搜索${label}、平台或标签" value="${esc(state.filter)}" aria-label="搜索${label}记录"><select id="platform-filter" aria-label="筛选平台"><option value="">全部平台</option>${platforms.map(p=>`<option ${p===state.platform?'selected':''}>${esc(p)}</option>`).join('')}</select></div><div class="chip-row">${[['','全部'],['article','文章'],['video','视频'],['course','课程'],['book','书籍']].map(([v,l])=>`<button class="chip ${state.contentType===v?'active':''}" data-type="${v}" aria-pressed="${state.contentType===v}">${l}</button>`).join('')}</div><div class="section-title"><h2>全部${label}</h2><span class="count">${filtered.length} 条</span></div>${RecordList.section(collection,JSON.stringify([q,state.platform,state.contentType]),filtered,recordHTML,empty('还没有匹配的'+label,collection==='learning'?'新建一条学习记录，或把文章链接发给 AI 助手。':'新建一篇笔记。'))}`;}
+  const collectionTypes = [['', '全部'], ['article', '文章'], ['video', '视频'], ['course', '课程'], ['book', '书籍']];
+  let collectionFiltersOpen = false;
+  function learningPage() {
+    const collection = state.recordTab === 'learning' ? 'learning' : 'notes';
+    const label = collection === 'notes' ? '笔记' : '学习';
+    const records = state.records.filter(r => r.type === 'learning' && RecordCollections.key(r) === collection);
+    const query = state.filter.trim().toLowerCase();
+    RecordData.search(query);
+    const filtered = sorted(records.filter(r => RecordData.matches(r, query)
+      && (!state.platform || r.platform === state.platform) && (!state.contentType || r.contentType === state.contentType)));
+    const platforms = [...new Set(records.map(r => r.platform).filter(Boolean))].sort();
+    const typeLabel = collectionTypes.find(([key]) => key && key === state.contentType)?.[1];
+    const applied = [state.platform, typeLabel].filter(Boolean);
+    const searching = Boolean(query || applied.length);
+    return `<header class="collection-head">
+      <h1 class="sr-only">${label}</h1><span class="collection-total">${searching?'匹配 ':''}${filtered.length} 条</span>
+      <button class="primary" data-action="${collection==='notes'?'add-notes':'add-learning'}">新建</button>
+    </header>
+    <div class="collection-search"><input type="search" id="learning-search" aria-label="搜索${label}记录" placeholder="搜索${label}" value="${esc(state.filter)}">
+      <button type="button" class="filter-toggle" id="collection-filter-toggle" aria-controls="collection-filters" aria-expanded="${collectionFiltersOpen}" data-applied="${Boolean(applied.length)}">筛选${applied.length?' · '+applied.length:''}</button>
+    </div>
+    <div id="collection-filters" ${collectionFiltersOpen?'':'hidden'}>
+      <select id="platform-filter" aria-label="筛选平台"><option value="">全部平台</option>${platforms.map(p=>'<option '+(p===state.platform?'selected':'')+'>'+esc(p)+'</option>').join('')}</select>
+      <div class="chip-row">${collectionTypes.map(([v,l])=>'<button class="chip '+(state.contentType===v?'active':'')+'" data-type="'+v+'" aria-pressed="'+(state.contentType===v)+'">'+l+'</button>').join('')}</div>
+    </div>
+    ${applied.length?'<div class="collection-applied"><span>'+esc(applied.join(' · '))+'</span><button id="collection-reset" type="button">清除筛选</button></div>':''}
+    ${RecordList.section(collection, JSON.stringify([query,state.platform,state.contentType]), filtered, recordHTML,
+      empty(searching?'没有匹配的'+label:'还没有'+label, searching?'试试其他关键词，或调整筛选条件。':collection==='learning'?'可以新建学习记录，或把文章链接发给 AI 助手。':'新建一篇笔记。'))}`;
+  }
   function workPage(){return WorkCalendar.page();}
   function timelineHTML(r){const events=[{time:r.workStart,label:'上班'}];(r.breaks||[]).forEach(b=>{events.push({time:b.start,label:'开始休息'});if(b.end)events.push({time:b.end,label:'返回工作'});});if(r.workEnd)events.push({time:r.workEnd,label:'下班'});return `<div class="timeline">${events.sort((a,b)=>a.time.localeCompare(b.time)).map(e=>`<div class="timeline-item"><time>${hm(e.time)}</time><span>${e.label}</span><small class="muted">${e.time.slice(0,10)===r.date?'':e.time.slice(0,10)}</small></div>`).join('')}</div>`;}
   function candidateHTML(r,i){if(r.type==='work')return WorkAttendance.candidate(r,i);if(r.type==='work_note')return WorkNotes.candidate(r,i);if(D.isThought(r))return ThoughtsUI.candidate(r,i);const dupe=D.duplicate(r,state.records),near=D.similar(r,state.records);return `<div class="candidate"><h3>${esc(r.title)}</h3><p>${esc(r.date)} · ${r.type==='learning'?esc(r.platform)+' · '+contentLabel(r.contentType):'工作班次'}</p>${r.titleOrigin==='note'?'<p class="hint">标题由笔记概括，非原文标题</p>':''}${r.linkEvidence?.titleMethod==='source_summary'?'<p class="hint">标题根据来源内容概括</p>':''}${r.linkEvidence?`<p class="hint">${esc('标题来源：'+LifeLinks.sourceLabel(r.linkEvidence))} · 请核对<br>${esc(r.linkEvidence.url)}</p>`:''}${r.note?`<p>${esc(r.note)}</p>`:''}${dupe?'<div class="warning">已有同一天的相同记录。请确认是否确实是第二次学习或另一条记录。</div>':near.length?`<div class="warning">可能与「${esc(near[0].record.title)}」重复。</div>`:''}<div class="actions"><button class="primary" data-save-candidate="${i}">${dupe?'确认另存一条':'确认保存'}</button><button class="secondary" data-edit-candidate="${i}">调整</button><button class="secondary" data-remove-candidate="${i}">忽略</button></div></div>`;}
   function chatPage(){return ChatUI.page();}
   function settingsPage(){return ModelConfig.page();}
 
-  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。备份包含原始记录、个人知识、作息方案、考核、对话和Wiki，不含轨迹或任何Key；恢复合并记录、作息与考核，已有内容不覆盖。</p><div class="actions"><button class="secondary" id="record-export">导出备份</button><button class="secondary" id="record-import">恢复记录</button></div><p class="hint">版本 1.27.68 · 覆盖升级前建议先备份，不要卸载旧版。</p><button class="text-button" id="open-source-notices">开源许可</button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
+  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。备份包含原始记录、个人知识、作息方案、考核、对话和Wiki，不含轨迹或任何Key；恢复合并记录、作息与考核，已有内容不覆盖。</p><div class="actions"><button class="secondary" id="record-export">导出备份</button><button class="secondary" id="record-import">恢复记录</button></div><p class="hint">版本 1.27.69 · 覆盖升级前建议先备份，不要卸载旧版。</p><button class="text-button" id="open-source-notices">开源许可</button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
   function recordTabs(){return '<div class="record-tabs" role="tablist" aria-label="记录分类">'+[['notes','笔记'],['work','工作'],['thoughts','随笔'],['learning','学习'],['xinyi','心易']].map(([v,l])=>`<button role="tab" aria-selected="${state.recordTab===v}" class="${state.recordTab===v?'active':''}" data-record-tab="${v}">${l}</button>`).join('')+'</div>';}
   function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'</div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
   function todayMeditationPage(){return todayPage();}
@@ -141,7 +169,17 @@
     if(state.page==='chat')ChatUI.remember();
     if(state.page!=='chat')document.body.classList.remove('chat-keyboard');
     const cache=['today','tasks','records'].includes(state.page),result=ViewRuntime.render($('main'),({today:todayMeditationPage,routines:RoutineChains.page,tasks:GoalTasksUI.page,growth:AbilityGrowthUI.page,meditation:MeditationUI.page,records:recordsPage,learning:learningPage,work:workPage,chat:chatPage,tracks:TrackUI.page,knowledge:PersonalKnowledge.page,settings:settingsPage}[state.page])(),viewKey(),{cache,replace:!cache&&state.page!=='tracks',motion:state.page!=='chat',direction:options.direction,previousScroll,transition:options.transition});
-    document.querySelectorAll('.bottom-nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===(state.page==='tracks'?'today':state.page));if(b.dataset.page===(state.page==='tracks'?'today':state.page))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+    const navigation = document.querySelector('.bottom-nav');
+    const section = ['tracks','routines','tasks','growth','meditation'].includes(state.page) ? 'today' : state.page;
+    const links = [...navigation.querySelectorAll('button')];
+    const position = links.findIndex(button => button.dataset.page === section);
+    navigation.querySelector('.nav-indicator').hidden = position < 0;
+    if (position >= 0) navigation.style.setProperty('--nav-position', position);
+    links.forEach((button, index) => {
+      button.classList.toggle('active', index === position);
+      if (index === position) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
     if(result.changed||result.fresh||result.updated)bind();
     UsageTelemetry.screen(state.page==='records'?state.recordTab:state.page);
     if(state.page==='knowledge')PersonalKnowledge.mount();
@@ -158,7 +196,7 @@
   }
   function bind(){
     XinyiUI.bind();GoalTasksUI.bind();AbilityGrowthUI.bind();GoalAssistant.bind();RecordList.bind();MeditationUI.bind();RoutineChains.bind();
-    $('main').querySelectorAll('[data-record-tab]').forEach(b=>b.onclick=()=>{state.recordTab=b.dataset.recordTab;state.filter='';state.platform='';state.contentType='';state.topicView=false;render();});
+    $('main').querySelectorAll('[data-record-tab]').forEach(b=>b.onclick=()=>{collectionFiltersOpen=false;state.recordTab=b.dataset.recordTab;state.filter='';state.platform='';state.contentType='';state.topicView=false;render();});
     LifeAgent.bind();AutoWiki.bind();WorkNotes.bind();WorkCalendar.bind();ModelConfig.bind();if(state.page==='chat')ChatUI.bind();
     if(state.page==='records'&&state.recordTab==='thoughts'&&!state.topicView)ThoughtsUI.bind();
     $('main').querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>safe(()=>action(b.dataset.action)));
@@ -170,6 +208,11 @@
     $('main').querySelectorAll('[data-save-candidate]').forEach(b=>b.onclick=()=>safe(()=>saveCandidate(Number(b.dataset.saveCandidate))));
     $('main').querySelectorAll('[data-edit-candidate]').forEach(b=>b.onclick=()=>editRecord(state.candidates[Number(b.dataset.editCandidate)],Number(b.dataset.editCandidate)));
     $('main').querySelectorAll('[data-remove-candidate]').forEach(b=>b.onclick=()=>{state.candidates.splice(Number(b.dataset.removeCandidate),1);render();});
+    const filterToggle = $('collection-filter-toggle');
+    if (filterToggle) filterToggle.onclick = () => { collectionFiltersOpen = !collectionFiltersOpen; render(); };
+    if ($('collection-reset')) $('collection-reset').onclick = () => {
+      state.platform = ''; state.contentType = ''; render(); $('collection-filter-toggle').focus();
+    };
     if($('learning-search'))$('learning-search').oninput=e=>{state.filter=e.target.value;render();};
     if($('platform-filter'))$('platform-filter').onchange=e=>{state.platform=e.target.value;render();};
     if($('home-trip-time'))TrackUI.homeSummary(state.selectedDate,$('home-trip-time'));

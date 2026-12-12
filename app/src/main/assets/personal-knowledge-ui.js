@@ -111,7 +111,9 @@
         .map(
           (s, i) =>
             '<div class="step">' +
-            b(esc(s.title), 'sopStep:' + i) +
+            '<button class="step-toggle" type="button" data-action="sopStep:' + i +
+            '" aria-expanded="' + (v.openStep === s.id) + '">' +
+            '<span class="step-index" aria-hidden="true">' + (i + 1) + '</span><span>' + esc(s.title) + '</span></button>' +
             (v.openStep === s.id
               ? '<div class="sop-spec">' +
                 handoff(sop, session, ver, i) +
@@ -299,6 +301,7 @@
       const id = (!v.editTemplate && session ? session.snapshot : ver).steps[k].id;
       v.openStep = v.openStep === id ? null : id;
       render();
+      q('[data-action="sopStep:' + k + '"]').focus({ preventScroll: true });
       return;
     }
     if (cmd === 'sopCards') {
@@ -848,7 +851,7 @@
             : '<i></i>';
     if (page !== 'knowledge')
       q('header').innerHTML =
-        (stack.length > 1 ? b('‹', 'back') : '<i></i>') +
+        (stack.length > 1 ? icon('‹', '返回', 'back') : '<i></i>') +
         '<strong>' +
         titles[page] +
         '</strong>' +
@@ -889,18 +892,18 @@
       } else if (shelf === 'cards') {
         html += model.cards.map((card, k) => (card.deleted ? '' : row(esc(card.name), 'card:' + k))).join('');
       } else {
-        html += model.sops.map((s, i) => row(esc(s.title), 'flow:' + i)).join('');
+        html += model.sops.map((s, i) => row('<span>' + esc(s.title) + '<small class="entry-meta">V' + s.active + ' · ' + sopActive(s).steps.length + ' 个环节</small></span>', 'flow:' + i)).join('');
       }
     }
     if (page === 'knowledge' && !html.includes('class="entry"'))
       html =
-        '<p class="k-empty">' +
+        '<div class="k-empty"><span class="shelf-symbol" data-shelf="' + shelf + '" aria-hidden="true"></span><p>' +
         {
           topics: '从右上角的 ＋ 写下第一个主题',
           cards: '点 ＋ 记下自己的理解',
           flows: '点 ＋ 建立一份实践流程',
         }[shelf] +
-        '</p>';
+        '</p></div>';
     if (
       page === 'knowledge' &&
       (shelf === 'topics' ? model.themes : shelf === 'cards' ? model.cards : model.sops).filter(

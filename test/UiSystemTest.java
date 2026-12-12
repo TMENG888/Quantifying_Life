@@ -58,7 +58,12 @@ public final class UiSystemTest extends DocumentEditorTest {
   close();
   if(!baseline){
    width(375);layout("375px learning");click("[data-record-tab=notes]");layout("375px notes");
+   check(h.js("document.querySelector('#collection-filters').hidden").equals("true"),"Filters start collapsed on a fresh collection");
+   click("#collection-filter-toggle");
    check(h.js("(()=>{const a=[...document.querySelectorAll('.chip-row>[data-type]')].map(n=>n.getBoundingClientRect());return a.length===5&&a.every(r=>r.width>=48&&r.height>=48&&Math.abs(r.top-a[0].top)<1)})()").equals("true"),"Five content filters fit one row with 48px touch targets");capture("notes-narrow");
+   click("[data-type=article]");click("#collection-filter-toggle");
+   check(h.js("document.querySelector('#collection-filters').hidden&&document.querySelector('.collection-applied').textContent.includes('文章')").equals("true"),"Collapsed filters preserve the selected condition");
+   click("#collection-reset");check(h.js("!document.querySelector('.collection-applied')").equals("true"),"Clear restores the full collection");
    h.js("window.__edgeSamples=[];window.__edgeActive=true;(function sample(){__edgeSamples.push({width:innerWidth,root:document.documentElement.scrollWidth,body:document.body.scrollWidth});if(__edgeActive)requestAnimationFrame(sample)})()");
    for(int turn=0;turn<6;turn++){click(turn%2==0?"[data-record-tab=learning]":"[data-record-tab=notes]");Thread.sleep(turn<4?30:280);}
    h.js("__edgeActive=false");check(h.js("__edgeSamples.length>12&&__edgeSamples.every(s=>s.root<=s.width+1&&s.body<=s.width+1)").equals("true"),"Every sampled frame during normal and interrupted transitions stays within viewport");
@@ -68,7 +73,7 @@ public final class UiSystemTest extends DocumentEditorTest {
    rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);click("[data-page=records]");layout("Landscape records");capture("landscape");rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
    click("[data-page=records]");click("[data-record-tab=work]");until("!!document.querySelector('.work-collection')");layout("Work calendar");capture("work");
    click("[data-record-tab=thoughts]");until("!!document.querySelector('#thought-search')");layout("Essays");
-   click("[data-page=tracks]");until("!!document.querySelector('#track-date')");layout("Tracks");capture("tracks");
+   click(".bottom-nav [data-page=today]");click(".home-trip");until("!!document.querySelector('#track-date')");layout("Tracks");capture("tracks");
   }
   click("[data-page=chat]");until("!!document.querySelector('#chat-input')");layout("Chat");capture("chat");
   if(!baseline)check(h.js("!!document.querySelector('#chat-input')&&document.querySelector('.composer').getBoundingClientRect().bottom<=innerHeight").equals("true"),"Composer remains visible above bottom navigation");

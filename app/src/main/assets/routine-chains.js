@@ -34,7 +34,7 @@
  function homeName(){return items().find(c=>c.id===snapshot().defaultId)?.name||'作息时间链';}
  function homeContent(){
   const chain=items().find(c=>c.id===snapshot().defaultId),s=status(chain);
-  if(!chain||!s)return `<span class="routine-home-empty">${items().length?'选择一个方案，放到今日查看':'安排每天的时间与事件'}</span><button type="button" class="routine-home-entry" data-routine-open>${items().length?'选择方案':'创建时间链'}</button>`;
+  if(!chain||!s)return `<button type="button" class="routine-home-entry" data-routine-open>${items().length?'选择方案':'创建时间链'}</button>`;
   return `<span class="routine-home-current"><strong>${esc(s.current.title)}</strong><span>${s.waiting?'距开始':'还剩'} ${duration(s.remainingMinutes)}</span></span><span class="routine-home-state">${s.waiting?'计划中':checkLabel(s.checkedAt,true)}</span>${progress(s)}<span class="routine-home-next"><span>${s.currentPreviousDay?'昨日延续 · ':''}下一项</span><span>${s.nextDay?'明日 ':''}${esc(s.next.time)} ${esc(s.next.title)}</span></span>`;
  }
  function exact(time){return new Date(time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}

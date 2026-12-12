@@ -38,7 +38,10 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         settled();JSONObject model=read().getJSONObject("data");
         check(model.getJSONArray("themes").getJSONObject(0).getJSONArray("sources").length()==1,"Independent theme, card and book source persisted");
         h.js("kq('details').open=false;kq('.map-fit').click()");h.screenshot("knowledge-map.png");
-        action("back");action("shelf:flows");action("sopCreate");action("sopTemplate");action("sopStep:1");action("sopStart");action("sopLog");
+        action("back");action("shelf:flows");action("sopCreate");action("sopTemplate");action("sopStep:1");
+        check(h.js("kq('.step-toggle[aria-expanded=true]')?.dataset.action==='sopStep:1'&&!!kq('.sop-spec')").equals("true"),"Expanded SOP detail identifies the selected step");
+        action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
+        action("sopStep:1");action("sopStart");action("sopLog");
         fill("[name=output]","手写问候语");fill("[name=minutes]","32");fill("[name=sent]","5");submit();
         action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
         action("sopVersions");action("sopCompare");
