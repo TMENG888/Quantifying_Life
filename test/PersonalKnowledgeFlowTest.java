@@ -16,6 +16,18 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         until("!!"+node);
         h.js(node+".click()");
     }
+    void tapMap(String action)throws Exception{
+        String selector=JSONObject.quote("[data-action=\""+action+"\"]");
+        org.json.JSONArray pt=new org.json.JSONArray(h.js("(()=>{const r=kq("+selector+").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,innerWidth]})()"));
+        int[] origin=new int[2];runOnMainSync(()->h.web.getLocationOnScreen(origin));
+        float scale=h.web.getWidth()/(float)pt.getDouble(2);
+        float x=origin[0]+(float)pt.getDouble(0)*scale,y=origin[1]+(float)pt.getDouble(1)*scale;
+        long down=android.os.SystemClock.uptimeMillis();
+        for(int event:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}){
+            android.view.MotionEvent motion=android.view.MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),event,x,y,0);
+            motion.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(motion);motion.recycle();
+        }
+    }
     void fill(String field,String value)throws Exception{
         h.js("kq("+JSONObject.quote(field)+").value="+JSONObject.quote(value));
     }
@@ -32,7 +44,8 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("createTheme");fill("[name=title]","纸上读书");submit();
         action("mapChild");fill("[name=title]","怎么核验证据？");submit();
         action("mapSibling");fill("[name=title]","怎样迁移应用？");submit();
-        action("mapNode:0");action("new");
+        h.js("kq(\u0027.map-fit\u0027).click()");tapMap("mapBranchFold:-1");Thread.sleep(300);check(h.js("!kq('[data-action=\\\"mapNode:0\\\"]')").equals("true"),"Branch handle collapses descendants");
+        tapMap("mapBranchFold:-1");Thread.sleep(300);tapMap("mapNode:0");tapMap("mapNode:0");until("!!kq(\u0027form input[name=title]\u0027)");action("close");action("mapNode:0");action("new");
         check(h.js("!!kq('#name')&&!!kq('#body')").equals("true"),"A leaf opens the first card editor in one tap");
         fill("#name","核验出处");fill("#body","回到材料核对论据");submit();
         action("mapNode:1");action("link:1");action("attach:0");
@@ -41,7 +54,11 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         settled();JSONObject model=read().getJSONObject("data");
         check(model.getJSONArray("themes").getJSONObject(0).getJSONArray("sources").length()==1,"Independent theme, card and book source persisted");
         h.js("kq('details').open=false;kq('.map-fit').click()");h.screenshot("knowledge-map.png");
-        action("back");action("shelf:flows");action("sopCreate");action("sopTemplate");action("sopStep:1");
+        action("back");action("shelf:flows");action("sopCreate");check(h.js("!kq('[data-action=sopTemplate]')").equals("true"),"New SOP has no template selector");
+        fill("[name=title]","简历投递");fill("[name=goal]","获得面试机会");h.js("kq('[name=job]').checked=true");submit();
+        check(h.js("!kq('.step')&&!!kq('[data-action=sopAdd]')").equals("true"),"V1 starts empty and editable");
+        action("sopAdd");fill("[name=title]","制作简历");submit();
+        action("sopAdd");fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
         check(h.js("kq('.step-toggle[aria-expanded=true]')?.dataset.action==='sopStep:1'&&!!kq('.sop-spec')").equals("true"),"Expanded SOP detail identifies the selected step");
         action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
         action("sopStep:1");action("sopStart");action("sopLog");
@@ -49,10 +66,15 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
         action("sopVersions");action("sopCompare");
         check(h.js("kq('#sop-comparison').textContent.includes('AI 起草')&&kq('#sop-comparison').textContent.includes('32 分钟')").equals("true"),"Version comparison shows changed standard and V1 observations");
-        h.screenshot("knowledge-versions.png");action("close");action("sopVersions");action("sopSwitch:1");action("sopFinish");action("sopStep:1");action("sopEdit:1");fill("[name=standard]","人工核对后发送");submit();settled();
+        h.screenshot("knowledge-versions.png");action("close");action("sopVersions");action("sopSwitch:1");action("sopStep:1");action("sopEdit:1");fill("[name=standard]","人工核对后发送");submit();settled();
         JSONObject sop=read().getJSONObject("data").getJSONArray("sops").getJSONObject(0);
-        check(sop.getInt("active")==1&&sop.getJSONArray("versions").length()==2,"Switch back and edit V1 without modifying V2");
+        check(sop.getInt("active")==1&&sop.getJSONArray("versions").length()==2&&sop.getJSONArray("versions").getJSONObject(1).getJSONArray("steps").getJSONObject(1).getString("standard").contains("AI 起草"),"Switch back and edit V1 without modifying V2");
         check(sop.getJSONArray("sessions").getJSONObject(0).getJSONObject("snapshot").getJSONArray("steps").getJSONObject(1).getString("standard").contains("手写"),"Execution keeps its original standard");
+        action("sopStart");action("sopStep:1");action("sopStep:1");check(h.js("kq('.sop-spec').textContent.includes('手写')").equals("true"),"Resume reads the execution snapshot after an edit to V1");
+        action("sopFinish");action("sopVersions");action("sopBlank");
+        check(h.js("!kq('.step')&&!!kq('[data-action=sopAdd]')").equals("true"),"Additional blank version has no copied steps");
+        action("sopAdd");fill("[name=title]","独立环节");submit();action("sopVersions");action("sopSwitch:2");settled();
+        check(h.js("kq('.step-toggle').textContent.includes('制作简历')").equals("true"),"Switching from a blank version restores the selected version's steps");
         // Exercise the native backup restore transaction and compare-and-swap semantics.
         JSONObject row=read(),payload=new JSONObject().put("records",new org.json.JSONArray());
         payload.put("knowledgeRestore",new JSONObject().put("revision",row.getInt("revision")).put("data",row.getJSONObject("data")));

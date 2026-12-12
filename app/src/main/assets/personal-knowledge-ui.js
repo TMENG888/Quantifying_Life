@@ -3,6 +3,7 @@
   let env,
     model,
     host,
+    navObserver,
     shadow,
     a,
     dialog,
@@ -22,35 +23,15 @@
   function sopStep(title, input = '', standard = '', product = '', evaluation = '') {
     return { id: uid(), title, input, standard, product, evaluation };
   }
-  function makeSop(title, goal, steps, job = false) {
+  function makeSop(title, goal, job) {
     return {
       id: uid(),
       title,
       job,
       active: 1,
-      versions: [{ number: 1, parent: null, goal, steps }],
+      versions: [{ number: 1, parent: null, goal, steps: [] }],
       history: [],
     };
-  }
-  function jobTemplate() {
-    return makeSop(
-      '简历投递',
-      '用合适的简历和问候语获得面试机会。',
-      [
-        sopStep('制作简历', '目标岗位 JD、履历', '挑选与岗位要求直接相关的经历', '岗位版简历'),
-        sopStep(
-          '制作问候语',
-          '岗位 JD、岗位版简历',
-          '结合 JD 手写问候语，用一段经历说明匹配之处。',
-          '可直接发送的问候语',
-          '记录准备耗时和 HR 回复情况',
-        ),
-        sopStep('投递简历', '简历、问候语', '核对岗位后发送', '投递清单'),
-        sopStep('面试', '岗位信息、面试邀请', '整理对方问题和自己的回答', '面试复盘'),
-        sopStep('入职', '书面录用信息', '确认入职日期和材料', '入职清单'),
-      ],
-      true,
-    );
   }
   const sopFields = [
     ['title', '环节名称'],
@@ -97,33 +78,30 @@
   function sopPage(sop, v) {
     const active = sopActive(sop),
       running = sop.sessions?.find((x) => !x.ended && x.snapshot.number === active.number),
-      session = v.editTemplate ? null : running,
+      session = v.runView ? running : null,
       ver = session?.snapshot || active,
       logs = sop.history.map((r, i) => ({ r, i })).filter(({ r }) => r.version === ver.number);
     return (
-      '<div class="row"><h1>' +
-      esc(sop.title) +
-      '</h1>' +
-      b('V' + ver.number + ' ⌄', 'sopVersions', 'leaf') +
-      '</div>' +
+      '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1></div>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') +
+      '<div class="sop-route">' +
       ver.steps
         .map(
           (s, i) =>
             '<div class="step">' +
             '<button class="step-toggle" type="button" data-action="sopStep:' + i +
             '" aria-expanded="' + (v.openStep === s.id) + '">' +
-            '<span class="step-index" aria-hidden="true">' + (i + 1) + '</span><span>' + esc(s.title) + '</span></button>' +
+            '<span class="step-index" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span><span>' + esc(s.title) + '</span></button>' +
             (v.openStep === s.id
               ? '<div class="sop-spec">' +
                 handoff(sop, session, ver, i) +
-                '<div class="sop-petals">' +
+                '<dl class="sop-petals">' +
                 sopFields
                   .slice(1)
                   .filter(([key]) => s[key])
-                  .map(([key, label]) => '<div><small>' + label + '</small><p>' + esc(s[key]) + '</p></div>')
+                  .map(([key, label]) => '<div><dt>' + label + '</dt><dd>' + esc(s[key]) + '</dd></div>')
                   .join('') +
-                '</div>' +
+                '</dl>' +
                 stepCards(s) +
                 (session ? '' : icon('edit', '编辑环节', 'sopEdit:' + i) + b('关联知识卡', 'sopCards:' + i)) +
                 '</div>'
@@ -131,11 +109,12 @@
             '</div>',
         )
         .join('') +
-      (session ? '' : b('＋ 添加环节', 'sopAdd')) +
+      '</div>' +
+      (session ? '' : b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? '' : 'primary')) +
       '<div class="sop-feedback">' +
       (session
-        ? b('记录反馈', 'sopLog', 'primary') + b('结束本次执行', 'sopFinish')
-        : b(running ? '返回本次执行' : '开始一次执行', 'sopStart', 'primary')) +
+        ? b('记录反馈', 'sopLog', 'primary') + b('结束本次执行', 'sopFinish') + b('编辑 V' + ver.number, 'sopEditMode')
+        : running || ver.steps.length ? b(running ? '继续本次执行' : '开始一次执行', 'sopStart', 'primary') : '') +
       '</div>' +
       (logs.length
         ? '<details class="sop-history"><summary>本版执行记录（' +
@@ -255,23 +234,15 @@
     draw();
   }
   function sopActions(cmd, k, v) {
-    if (cmd === 'sopTemplate') {
-      dialog.close();
-      const id = model.sops.push(jobTemplate()) - 1;
-      save();
-      go('flow', { id });
-      return;
-    }
     if (cmd === 'sopCreate') {
       sopForm(
-        '新建流程',
-        b('使用简历投递模板', 'sopTemplate', 'leaf') +
-          sopFormField('title', '流程名称', '', true) +
+        '新建 SOP',
+        sopFormField('title', 'SOP 名称', '', true) +
           sopFormField('goal', '想达到什么结果？') +
-          '<label><input type="checkbox" name="job" style="width:auto"> 统计投递与回复</label>',
+          '<details><summary>可选统计</summary><label><input type="checkbox" name="job" style="width:auto"> 统计投递与回复</label></details>',
         (d) => {
           if (!d.title) return false;
-          const id = model.sops.push(makeSop(d.title, d.goal, [], !!d.job)) - 1;
+          const id = model.sops.push(makeSop(d.title, d.goal, !!d.job)) - 1;
           go('flow', { id });
           return true;
         },
@@ -282,7 +253,8 @@
       ver = sopActive(sop);
     const session = sop.sessions?.find((x) => !x.ended && x.snapshot.number === ver.number);
     if (cmd === 'sopStart') {
-      v.editTemplate = false;
+      if (!session && !ver.steps.length) return;
+      v.runView = true;
       if (!session) {
         sop.sessions ??= [];
         sop.sessions.push({ id: uid(), started: Date.now(), snapshot: sopCopy(ver) });
@@ -293,12 +265,13 @@
     }
     if (cmd === 'sopFinish') {
       if (session) session.ended = Date.now();
+      v.runView = false;
       save();
       render();
       return;
     }
     if (cmd === 'sopStep') {
-      const id = (!v.editTemplate && session ? session.snapshot : ver).steps[k].id;
+      const id = (v.runView && session ? session.snapshot : ver).steps[k].id;
       v.openStep = v.openStep === id ? null : id;
       render();
       q('[data-action="sopStep:' + k + '"]').focus({ preventScroll: true });
@@ -342,7 +315,7 @@
     }
     if (cmd === 'sopVersions') {
       sopPanel(
-        '流程版本',
+        'SOP 版本',
         sop.versions
           .slice()
           .reverse()
@@ -356,23 +329,27 @@
             ),
           )
           .join('') +
+          b('新建空白版本', 'sopBlank') +
           b('复制 V' + ver.number + ' 为新版本', 'sopCopy', 'leaf') +
           (sop.versions.length > 1 ? b('对比版本', 'sopCompare') : '') +
-          (session && !v.editTemplate ? b('编辑当前版本', 'sopEditMode') : b('编辑流程目标', 'sopGoal')),
+          b('编辑 V' + ver.number + ' 的目标', 'sopGoal'),
       );
       return;
     }
     if (cmd === 'sopEditMode') {
-      v.editTemplate = true;
+      v.runView = false;
       v.openStep = null;
       dialog.close();
       render();
       return;
     }
-    if (cmd === 'sopCopy') {
-      const fresh = sopCopy(ver);
+    if (cmd === 'sopCopy' || cmd === 'sopBlank') {
+      const copying = cmd === 'sopCopy';
+      const fresh = copying ? sopCopy(ver) : { goal: '', steps: [] };
+      v.runView = false;
+      if (!copying) v.openStep = null;
       fresh.number = Math.max(...sop.versions.map((x) => x.number)) + 1;
-      fresh.parent = ver.number;
+      fresh.parent = copying ? ver.number : null;
       sop.versions.push(fresh);
       sop.active = fresh.number;
       save();
@@ -381,7 +358,7 @@
       return;
     }
     if (cmd === 'sopSwitch') {
-      v.editTemplate = false;
+      v.runView = false;
       sop.active = k;
       v.openStep = null;
       save();
@@ -396,6 +373,7 @@
     if (cmd === 'sopGoal') {
       sopForm('编辑 V' + ver.number + ' 的目标', sopFormField('goal', '流程目标', ver.goal), (d) => {
         ver.goal = d.goal;
+        v.runView = false;
         return true;
       });
       return;
@@ -564,7 +542,7 @@
     mind: '主题导图',
     card: '知识卡片',
     graph: '关联图谱',
-    flow: '执行流程',
+    flow: 'SOP',
     cards: '知识卡片',
   };
   const go = (page, params = {}) => {
@@ -624,7 +602,8 @@
       folded = new Set(v.folded),
       nodes = new Map(),
       links = [];
-    function node(id, depth) {
+    const branchColors = ['#398878', '#697fbc', '#ad804a', '#97729f'];
+    function node(id, depth, color) {
       const el = document.createElement('button');
       el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
       el.dataset.action = 'mapNode:' + id;
@@ -634,18 +613,29 @@
       label.textContent = title;
       el.append(label);
       el.title = title;
-      if (folded.has(id) && children.get(id)?.length) {
-        label.append(' …');
-        el.setAttribute('aria-expanded', 'false');
+      el.style.setProperty('--branch-color', color);
+      const count = children.get(id)?.length || 0;
+      let toggle = null;
+      if (count) {
+        el.setAttribute('aria-expanded', String(!folded.has(id)));
+        toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'mind-fold';
+        toggle.dataset.action = 'mapBranchFold:' + id;
+        toggle.textContent = folded.has(id) ? '+' : '−';
+        toggle.style.setProperty('--branch-color', color);
+        toggle.setAttribute('aria-expanded', String(!folded.has(id)));
+        toggle.setAttribute('aria-label', (folded.has(id) ? '展开' : '收起') + '「' + title + '」的 ' + count + ' 个子主题');
+        world.append(toggle);
       }
       world.append(el);
-      const result = { id, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, span: 0, kids: [] };
+      const result = { id, el, color, toggle, dir: 1, depth, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, span: 0, kids: [] };
       nodes.set(id, result);
       return result;
     }
-    function subtree(id, depth) {
-      const n = node(id, depth);
-      n.kids = folded.has(id) ? [] : (children.get(id) || []).map((k) => subtree(k, depth + 1));
+    function subtree(id, depth, color) {
+      const n = node(id, depth, color);
+      n.kids = folded.has(id) ? [] : (children.get(id) || []).map((k) => subtree(k, depth + 1, color));
       n.span = Math.max(
         n.h + (depth === 1 ? 68 : 20),
         n.kids.reduce((sum, k) => sum + k.span, 0),
@@ -655,16 +645,17 @@
     function place(n, kids, direction) {
       let y = n.y - kids.reduce((sum, k) => sum + k.span, 0) / 2;
       for (const k of kids) {
-        k.x = n.x + direction * (n.w / 2 + k.w / 2 + 31);
+        k.dir = direction;
+        k.x = n.x + direction * (n.w / 2 + k.w / 2 + 52);
         k.y = y + k.span / 2;
         y += k.span;
         links.push([n, k, direction]);
         place(k, k.kids, direction);
       }
     }
-    const root = node(-1, 0),
+    const root = node(-1, 0, branchColors[0]),
       sides = [[], []];
-    if (!folded.has(-1)) (children.get(-1) || []).forEach((id, i) => sides[i % 2].push(subtree(id, 1)));
+    if (!folded.has(-1)) (children.get(-1) || []).forEach((id, i) => sides[i % 2].push(subtree(id, 1, branchColors[i % branchColors.length])));
     place(root, sides[0], 1);
     place(root, sides[1], -1);
     let left = Infinity,
@@ -676,6 +667,13 @@
       n.el.style.top = n.y + 'px';
       left = Math.min(left, n.x - n.w / 2);
       right = Math.max(right, n.x + n.w / 2);
+      if (n.toggle) {
+        const handleX = n.x + n.dir * (n.w / 2 + 26);
+        n.toggle.style.left = handleX + 'px';
+        n.toggle.style.top = (n.depth > 1 ? n.y + n.h / 2 - 1 : n.y) + 'px';
+        left = Math.min(left, handleX - 24);
+        right = Math.max(right, handleX + 24);
+      }
       top = Math.min(top, n.y - n.h / 2);
       bottom = Math.max(bottom, n.y + n.h / 2);
     }
@@ -719,18 +717,22 @@
           end = b.x - (dir * b.w) / 2,
           mid = (start + end) / 2;
         ctx.beginPath();
-        ctx.moveTo(start, a.y);
-        ctx.bezierCurveTo(mid, a.y, mid, b.y, end, b.y);
-        ctx.lineWidth = a.id === -1 ? 2.5 : 1.5;
-        ctx.strokeStyle = dir > 0 ? '#80a58e' : '#90a7a4';
+        const sourceY = a.depth > 1 ? a.y + a.h / 2 - 1 : a.y;
+        const targetY = b.depth > 1 ? b.y + b.h / 2 - 1 : b.y;
+        ctx.moveTo(start, sourceY);
+        ctx.bezierCurveTo(mid, sourceY, mid, targetY, end, targetY);
+        ctx.lineWidth = a.id === -1 ? 3.5 : 1.8;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = b.color;
         ctx.stroke();
       }
+      board.classList.toggle('overview', z < 0.65);
       world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
     }
     const linked = theme.links[selected]?.length || 0;
     const hasCards = model.cards.some(card => !card.deleted);
     tools.innerHTML =
-      b('子主题', 'mapChild') +
+      b('<span aria-hidden="true">＋</span> 子主题', 'mapChild', 'branch-add') +
       (selected === -1 ? '' : b('同级主题', 'mapSibling')) +
       icon('edit', '修改主题名称', 'mapRename') +
       (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
@@ -740,7 +742,43 @@
             linked ? 'mapCards' : hasCards ? 'link:' + selected : 'new',
           )
         : '');
-    if (!v.camera) fit();
+    if (!v.camera) {
+      fit();
+      if (v.camera.z < 0.88) {
+        v.camera = { z: 0.88, x: board.clientWidth / 2, y: board.clientHeight / 2 };
+      }
+    }
+    if (v.foldAnchor) {
+      const n = nodes.get(v.foldAnchor.id);
+      if (n) {
+        v.camera.x = v.foldAnchor.x - n.x * v.camera.z;
+        v.camera.y = v.foldAnchor.y - n.y * v.camera.z;
+      }
+      delete v.foldAnchor;
+    }
+    function toggleBranch(id, keyboard) {
+      const n = nodes.get(id);
+      if (!n?.toggle) return;
+      v.foldAnchor = { id, x: v.camera.x + n.x * v.camera.z, y: v.camera.y + n.y * v.camera.z };
+      v.leaf = id;
+      v.folded = folded.has(id) ? v.folded.filter(item => item !== id) : [...v.folded, id];
+      delete v.lastMapTap;
+      render();
+      if (keyboard) q('[data-action="mapBranchFold:' + id + '"]')?.focus({ preventScroll:true });
+    }
+    // Keyboard activation and accessibility clicks share the touch path.
+    world.addEventListener('click', event => {
+      const handle = event.target.closest('.mind-fold');
+      if (handle) {
+        event.stopPropagation();
+        toggleBranch(Number(handle.dataset.action.split(':')[1]), event.detail === 0);
+      }
+    });
+    const foldTool = tools.querySelector('[data-action=mapFold]');
+    if (foldTool) foldTool.onclick = event => {
+      event.stopPropagation();
+      toggleBranch(selected, event.detail === 0);
+    };
     if (v.focus || (selected !== -1 && v.fromReference)) {
       focusNode();
       v.focus = false;
@@ -751,15 +789,24 @@
       paint();
     };
     paint();
+    let lastWidth = board.clientWidth, lastHeight = board.clientHeight;
     const ro = new ResizeObserver(() => {
       if (!board.isConnected) {
         ro.disconnect();
         return;
       }
+      const w = board.clientWidth, h = board.clientHeight;
+      v.camera.x += (w - lastWidth) / 2;
+      v.camera.y += (h - lastHeight) / 2;
+      lastWidth = w; lastHeight = h;
       paint();
     });
     ro.observe(board);
-    board.dispose = () => ro.disconnect();
+    let paintFrame = 0;
+    function schedulePaint() {
+      if (!paintFrame) paintFrame = requestAnimationFrame(() => { paintFrame = 0; paint(); });
+    }
+    board.dispose = () => { ro.disconnect(); cancelAnimationFrame(paintFrame); };
     const fingers = new Map();
     let base = null,
       moved = false,
@@ -786,10 +833,10 @@
       if (!fingers.size) {
         moved = false;
         two = false;
-        pressNode = e.target.closest('.mind-node')?.dataset.action;
+        pressNode = e.target.closest('.mind-node,.mind-fold')?.dataset.action;
       }
       fingers.set(e.pointerId, local(e));
-      if (fingers.size === 2) two = true;
+      if (fingers.size === 2) { two = true; delete v.lastMapTap; }
       board.setPointerCapture(e.pointerId);
       reset();
     });
@@ -800,9 +847,10 @@
         c = base.camera;
       if (!two && !moved && Math.hypot(cur.x - base.x, cur.y - base.y) < 5) return;
       moved = true;
+      delete v.lastMapTap;
       const z = base.dist > 0 ? zoom((c.z * cur.dist) / base.dist) : c.z;
       v.camera = { z, x: cur.x - ((base.x - c.x) * z) / c.z, y: cur.y - ((base.y - c.y) * z) / c.z };
-      paint();
+      schedulePaint();
     });
     function end(e) {
       if (!fingers.delete(e.pointerId)) return;
@@ -810,9 +858,22 @@
         reset();
         return;
       }
+      // Touch WebViews can dispatch a compatibility click to the replacement
+      // button after pointerup has already folded or renamed the node.
+      if (e.type === 'pointerup') v.handledMapPointer = true;
       if (e.type === 'pointerup' && !two && !moved && pressNode) {
-        v.leaf = Number(pressNode.split(':')[1]);
-        render();
+        const [action, index] = pressNode.split(':');
+        const id = Number(index);
+        if (action === 'mapBranchFold') { toggleBranch(id, false); return; }
+        const previous = v.lastMapTap, now = performance.now();
+        if (previous?.id === id && now - previous.time <= 350 &&
+            Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 22) {
+          delete v.lastMapTap;
+          tools.querySelector('[data-action=mapRename]').click();
+        } else {
+          v.lastMapTap = {id, time:now, x:e.clientX, y:e.clientY};
+          if (v.leaf !== id) { v.leaf = id; render(); }
+        }
       }
     }
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -825,7 +886,7 @@
           c = v.camera,
           z = zoom(c.z * Math.exp(-e.deltaY * 0.0015));
         v.camera = { z, x: p.x - ((p.x - c.x) * z) / c.z, y: p.y - ((p.y - c.y) * z) / c.z };
-        paint();
+        schedulePaint();
       },
       { passive: false },
     );
@@ -836,16 +897,19 @@
       page = v.page,
       i = v.id ?? 0,
       c = model.cards[i];
+    host.dataset.workspace = page;
     const shelf = v.shelf || 'topics';
     const entries = {topics: model.themes, cards: model.cards, flows: model.sops}[shelf];
     const hasEntries = page === 'knowledge' && entries.some(item => !item.deleted);
-    const createLabel = {topics: '新建主题', cards: '写知识卡', flows: '创建流程'}[shelf];
+    const createLabel = {topics: '新建主题', cards: '写知识卡', flows: '新建 SOP'}[shelf];
     const createAction = {topics: 'createTheme', cards: 'new', flows: 'sopCreate'}[shelf];
     const headAction =
       page === 'knowledge'
         ? (hasEntries ? icon('add', createLabel, createAction) : '')
         : page === 'mind'
           ? icon('more', '主题操作', 'themeMenu')
+          : page === 'flow'
+            ? b('V' + model.sops[i].active, 'sopVersions', 'sop-version')
           : page === 'card'
             ? icon('more', '卡片操作', 'cardMenu')
             : '<i></i>';
@@ -853,7 +917,7 @@
       q('header').innerHTML =
         (stack.length > 1 ? icon('back', '返回', 'back') : '<i></i>') +
         '<strong>' +
-        titles[page] +
+        (page === 'mind' ? esc(model.themes[v.theme ?? 0].title) : titles[page]) +
         '</strong>' +
         headAction;
     const theme = model.themes[v.theme ?? 0];
@@ -863,7 +927,7 @@
       const shelves = [
         ['topics', '主题'],
         ['cards', '卡片'],
-        ['flows', '流程'],
+        ['flows', 'SOP'],
       ];
       q('header').innerHTML =
         '<div class="shelves" role="group" aria-label="知识视图">' +
@@ -991,7 +1055,7 @@
           ? b('＋ 建立关系', 'edge:' + i, 'leaf')
           : '<p class="muted">再写一张卡片，就可以建立关系。</p>');
     }
-    if (page === 'flow') html = sopPage(model.sops[v.id ?? 0], v);
+    if (page === 'flow') { a.className = 'knowledge sop-page'; html = sopPage(model.sops[v.id ?? 0], v); }
     a.innerHTML = html;
     const search = q('#knowledge-search');
     if (search) {
@@ -1030,11 +1094,6 @@
     }
     if (cmd === 'mapNode') {
       v.leaf = k;
-      render();
-      return;
-    }
-    if (cmd === 'mapFold') {
-      v.folded = v.folded.includes(v.leaf) ? v.folded.filter((id) => id !== v.leaf) : [...v.folded, v.leaf];
       render();
       return;
     }
@@ -1530,6 +1589,19 @@
     dialog = document.createElement('dialog');
     shadow.append(dialog);
     a = q('article');
+    shadow.addEventListener('pointerdown', event => {
+      const view = stack.at(-1);
+      delete view.handledMapPointer;
+      if (!event.target.closest('.mind-node')) delete view.lastMapTap;
+    }, true);
+    shadow.addEventListener('click', event => {
+      const view = stack.at(-1);
+      if (event.detail && view.handledMapPointer) {
+        delete view.handledMapPointer;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
     shadow.addEventListener('click', handleClick);
     sheet.onload = () => {
       if (q('.mind-board') && !dialog.open) {
@@ -1546,15 +1618,12 @@
       if (!slot.isConnected || env.state.page !== 'knowledge') return;
       if (!host) createView();
       slot.replaceChildren(host);
-      host.style.setProperty(
-        '--knowledge-chrome',
-        Math.max(
-          68,
-          root.innerHeight -
-            (document.querySelector('.bottom-nav')?.getBoundingClientRect().top || root.innerHeight) +
-            32,
-        ) + 'px',
-      );
+      const nav = document.querySelector('.bottom-nav');
+      const sizeWorkspace = () => host.style.setProperty('--knowledge-chrome', Math.ceil(nav.getBoundingClientRect().height) + 'px');
+      sizeWorkspace();
+      navObserver?.disconnect();
+      navObserver = new ResizeObserver(sizeWorkspace);
+      navObserver.observe(nav);
       render();
       if (lastFailure) showSaveError();
       consumeIntent();
@@ -1597,6 +1666,7 @@
     prepareRestore,
     restored,
     leave() {
+      navObserver?.disconnect();
       qIfReady()?.dispose?.();
       if (dialog?.open) dialog.close();
     },
