@@ -463,14 +463,13 @@ main:has(.mind-page) > nav {
 .sop-diff small {
   color: var(--green);
 }
-.sop-feedback {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-  margin-top: 12px;
+.sop-history summary { cursor: pointer; padding: 12px 0; color: var(--mute); }
+.sop-history .entry { display: grid; text-align: left; overflow-wrap: anywhere; }
+.sop-history .entry small { color: var(--mute); font-variant-numeric: tabular-nums; }
+.sop-history .entry span, .feedback-excerpt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-.sop-history .entry {
-  overflow-wrap: anywhere;
-}
+.feedback-body, .feedback-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 :host {
   display: block;
@@ -628,7 +627,7 @@ header .icon[data-action^="create"],header .icon[data-action="new"],header .icon
 .sop-petals dt {font-size:13px;color:var(--mute)}
 .sop-petals dd {margin:0;font-size:15px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .sop-spec>button {margin-top:8px;color:var(--green)}
-.sop-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sop-feedback{margin:0 0 6px 40px}
 .sop-feedback:empty{display:none}
 .sop-feedback button,.sop-spec button{min-height:48px}
 .row:has(>h1){align-items:baseline}

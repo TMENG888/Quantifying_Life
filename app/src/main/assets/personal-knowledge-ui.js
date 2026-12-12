@@ -76,11 +76,15 @@
     return sop.versions.find((ver) => ver.number === sop.active);
   }
   function sopPage(sop, v) {
-    const active = sopActive(sop),
-      running = sop.sessions?.find((x) => !x.ended && x.snapshot.number === active.number),
-      session = v.runView ? running : null,
-      ver = session?.snapshot || active,
-      logs = sop.history.map((r, i) => ({ r, i })).filter(({ r }) => r.version === ver.number);
+    const ver = sopActive(sop);
+    const logs = sop.history.map((r, i) => ({ r, i })).filter(({ r }) => r.version === ver.number);
+    const history = logs.length
+      ? '<details class="sop-history"><summary>历次反馈 · ' + logs.length + '</summary>' +
+        logs.reverse().map(({ r, i }) =>
+          row('<small>' + esc(r.when ? new Date(r.when).toLocaleString('zh-CN') : '历史反馈') +
+            '</small><span>' + esc(r.note || r.output || '实践反馈') + '</span>', 'sopHistory:' + i)
+        ).join('') + '</details>'
+      : '';
     return (
       '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1></div>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') +
@@ -94,7 +98,6 @@
             '<span class="step-index" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span><span>' + esc(s.title) + '</span></button>' +
             (v.openStep === s.id
               ? '<div class="sop-spec">' +
-                handoff(sop, session, ver, i) +
                 '<dl class="sop-petals">' +
                 sopFields
                   .slice(1)
@@ -103,29 +106,18 @@
                   .join('') +
                 '</dl>' +
                 stepCards(s) +
-                (session ? '' : icon('edit', '编辑环节', 'sopEdit:' + i) + b('关联知识卡', 'sopCards:' + i)) +
+                icon('edit', '编辑环节', 'sopEdit:' + i) + b('关联知识卡', 'sopCards:' + i) +
                 '</div>'
+              : '') +
+            (i === ver.steps.length - 1
+              ? '<div class="sop-feedback">' + b('记录反馈', 'sopLog', 'leaf') + history + '</div>'
               : '') +
             '</div>',
         )
         .join('') +
       '</div>' +
-      (session ? '' : b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? '' : 'primary')) +
-      '<div class="sop-feedback">' +
-      (session
-        ? b('记录反馈', 'sopLog', 'primary') + b('结束本次执行', 'sopFinish') + b('编辑 V' + ver.number, 'sopEditMode')
-        : running || ver.steps.length ? b(running ? '继续本次执行' : '开始一次执行', 'sopStart', 'primary') : '') +
-      '</div>' +
-      (logs.length
-        ? '<details class="sop-history"><summary>本版执行记录（' +
-          logs.length +
-          '）</summary>' +
-          logs
-            .reverse()
-            .map(({ r, i }) => row(esc(r.note || r.output || '执行反馈'), 'sopHistory:' + i))
-            .join('') +
-          '</details>'
-        : '')
+      b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? '' : 'primary') +
+      (ver.steps.length ? '' : history)
     );
   }
   function sopDiff(a, bv) {
@@ -251,27 +243,8 @@
     }
     const sop = model.sops[v.id ?? 0],
       ver = sopActive(sop);
-    const session = sop.sessions?.find((x) => !x.ended && x.snapshot.number === ver.number);
-    if (cmd === 'sopStart') {
-      if (!session && !ver.steps.length) return;
-      v.runView = true;
-      if (!session) {
-        sop.sessions ??= [];
-        sop.sessions.push({ id: uid(), started: Date.now(), snapshot: sopCopy(ver) });
-      }
-      save();
-      render();
-      return;
-    }
-    if (cmd === 'sopFinish') {
-      if (session) session.ended = Date.now();
-      v.runView = false;
-      save();
-      render();
-      return;
-    }
     if (cmd === 'sopStep') {
-      const id = (v.runView && session ? session.snapshot : ver).steps[k].id;
+      const id = ver.steps[k].id;
       v.openStep = v.openStep === id ? null : id;
       render();
       q('[data-action="sopStep:' + k + '"]').focus({ preventScroll: true });
@@ -336,17 +309,9 @@
       );
       return;
     }
-    if (cmd === 'sopEditMode') {
-      v.runView = false;
-      v.openStep = null;
-      dialog.close();
-      render();
-      return;
-    }
     if (cmd === 'sopCopy' || cmd === 'sopBlank') {
       const copying = cmd === 'sopCopy';
       const fresh = copying ? sopCopy(ver) : { goal: '', steps: [] };
-      v.runView = false;
       if (!copying) v.openStep = null;
       fresh.number = Math.max(...sop.versions.map((x) => x.number)) + 1;
       fresh.parent = copying ? ver.number : null;
@@ -358,7 +323,6 @@
       return;
     }
     if (cmd === 'sopSwitch') {
-      v.runView = false;
       sop.active = k;
       v.openStep = null;
       save();
@@ -373,7 +337,6 @@
     if (cmd === 'sopGoal') {
       sopForm('编辑 V' + ver.number + ' 的目标', sopFormField('goal', '流程目标', ver.goal), (d) => {
         ver.goal = d.goal;
-        v.runView = false;
         return true;
       });
       return;
@@ -400,18 +363,34 @@
       );
       return;
     }
+    const r = sop.history[k];
+    if (['sopHistory', 'sopFeedbackEdit', 'sopDelete', 'sopDeleteConfirm'].includes(cmd) && r?.version !== ver.number) return;
+    if (cmd === 'sopDelete') {
+      sopPanel('删除这条反馈？', '<p class="feedback-excerpt">' + esc(r.note || r.output || '实践反馈') + '</p>' +
+        b('取消', 'sopHistory:' + k) + b('删除反馈', 'sopDeleteConfirm:' + k));
+      return;
+    }
+    if (cmd === 'sopDeleteConfirm') {
+      sop.history.splice(k, 1);
+      if (!sop.history.some((entry) => entry.sessionId === r.sessionId))
+        sop.sessions = sop.sessions.filter((session) => session.id !== r.sessionId);
+      dialog.close();
+      save();
+      render();
+      if (q('.sop-history')) q('.sop-history').open = true;
+      return;
+    }
     if (cmd === 'sopHistory') {
-      const r = sop.history[k],
-        snapshot = sop.sessions.find((x) => x.id === r.sessionId).snapshot,
+      const snapshot = sop.sessions.find((x) => x.id === r.sessionId).snapshot,
         selected = snapshot.steps.find((x) => x.id === r.stepId);
       sopPanel(
-        '执行记录 · V' + r.version,
+        '实践反馈 · V' + r.version,
         (r.when ? '<small>' + esc(new Date(r.when).toLocaleString('zh-CN')) + '</small>' : '') +
           '<h2>' +
           esc(selected?.title || '整个流程') +
           '</h2>' +
-          (r.output ? '<p>产物　' + esc(r.output) + '</p>' : '') +
-          '<p>' +
+          (r.output ? '<p class="feedback-body">产物　' + esc(r.output) + '</p>' : '') +
+          '<p class="feedback-body">' +
           esc(r.note) +
           '</p>' +
           (r.minutes != null ? '<p>耗时 ' + r.minutes + ' 分钟</p>' : '') +
@@ -422,7 +401,7 @@
               (r.replies != null ? '收到 ' + r.replies + ' 次回复' : '回复待补') +
               '</p>'
             : '') +
-          '<details><summary>查看执行时的流程</summary><p>' +
+          '<details><summary>查看当时的流程</summary><p>' +
           esc(snapshot.goal) +
           '</p>' +
           snapshot.steps
@@ -440,56 +419,47 @@
             )
             .join('') +
           '</details>' +
-          (sop.job && r.sent != null ? b('更新回复数', 'sopReplies:' + k, 'leaf') : ''),
+          '<div class="actions">' + b('编辑反馈', 'sopFeedbackEdit:' + k, 'leaf') + b('删除', 'sopDelete:' + k) + '</div>',
       );
       return;
     }
-    const number = (key, label, val = '', max = '') =>
+    const number = (key, label, val = '') =>
       '<label class="field"><span>' +
       label +
-      '</span><input type="number" min="0" step="1" ' +
-      (max !== '' ? 'max="' + max + '"' : '') +
-      ' name="' +
+      '</span><input type="number" min="0" step="1" max="9007199254740991" name="' +
       key +
       '" value="' +
       val +
       '"></label>';
-    if (cmd === 'sopReplies') {
-      const r = sop.history[k];
-      sopForm('更新本次投递结果', number('replies', '已回复的投递数', r.replies ?? '', r.sent), (d) => {
-        r.replies = d.replies === '' ? null : Number(d.replies);
-        return true;
-      });
-      return;
-    }
-    if (cmd === 'sopLog') {
-      if (!session) return;
-      const snap = session.snapshot;
+    if (cmd === 'sopLog' || cmd === 'sopFeedbackEdit') {
+      const editing = cmd === 'sopFeedbackEdit';
+      if (!editing && !ver.steps.length) return;
+      const snap = editing ? sop.sessions.find((x) => x.id === r.sessionId).snapshot : ver;
       sopForm(
-        '记录执行 · V' + ver.number,
-        '<label class="field"><span>反馈对应</span><select name="stepId"><option value="">整个流程</option>' +
+        (editing ? '编辑反馈' : '记录反馈') + ' · V' + ver.number,
+        sopFormField('note', '实践反馈', r?.note) +
+          '<label class="field"><span>反馈对应</span><select name="stepId"><option value="">整个流程</option>' +
           snap.steps
             .map(
               (s) =>
                 '<option value="' +
                 s.id +
                 '" ' +
-                (s.id === v.openStep ? 'selected' : '') +
+                (editing && s.id === r.stepId ? 'selected' : '') +
                 '>' +
                 esc(s.title) +
                 '</option>',
             )
             .join('') +
           '</select></label>' +
-          sopFormField('output', '本次工作产物') +
-          sopFormField('note', '执行反馈') +
-          number('minutes', '本次耗时（分钟，选填）') +
+          sopFormField('output', '本次工作产物', r?.output) +
+          number('minutes', '本次耗时（分钟，选填）', r?.minutes ?? '') +
           (sop.job
-            ? number('sent', '本批投递数（选填）') + number('replies', '其中已回复数（待观察可留空）')
+            ? number('sent', '本批投递数（选填）', r?.sent ?? '') + number('replies', '其中已回复数（待观察可留空）', r?.replies ?? '')
             : ''),
         (d) => {
           if (!d.note && !d.output) {
-            env.toast('填写工作产物或执行反馈即可保存');
+            env.toast('填写实践反馈或本次工作产物即可保存');
             return false;
           }
           const optional = (x) => (x == null || x === '' ? null : Number(x)),
@@ -502,17 +472,23 @@
             q('dialog form').oninput = () => input.setCustomValidity('');
             return false;
           }
-          sop.history.push({
-            sessionId: session.id,
-            when: Date.now(),
-            version: ver.number,
+          const values = {
             stepId: d.stepId || null,
             output: d.output,
             note: d.note,
             minutes: optional(d.minutes),
             sent,
             replies,
-          });
+          };
+          if (editing) {
+            Object.assign(r, values);
+          } else {
+            const when = Date.now();
+            const sessionId = uid();
+            sop.sessions ??= [];
+            sop.sessions.push({ id: sessionId, started: when, ended: when, snapshot: sopCopy(ver) });
+            sop.history.push({ ...values, sessionId, when, version: ver.number });
+          }
           return true;
         },
       );
@@ -528,15 +504,6 @@
       })
       .join('');
   }
-  function handoff(sop, session, ver, i) {
-    if (!session || !i) return '';
-    const last = sop.history
-      .slice()
-      .reverse()
-      .find((r) => r.sessionId === session.id && r.stepId === ver.steps[i - 1].id && r.output);
-    return last ? '<div><small>上一步的实际产物</small><p>' + esc(last.output) + '</p></div>' : '';
-  }
-
   const titles = {
     knowledge: '知识',
     mind: '主题导图',

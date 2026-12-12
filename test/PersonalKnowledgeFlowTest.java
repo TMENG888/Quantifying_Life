@@ -61,7 +61,8 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("sopAdd");fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
         check(h.js("kq('.step-toggle[aria-expanded=true]')?.dataset.action==='sopStep:1'&&!!kq('.sop-spec')").equals("true"),"Expanded SOP detail identifies the selected step");
         action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
-        action("sopStep:1");action("sopStart");action("sopLog");
+        check(h.js("!!kq('.step:last-child [data-action=sopLog]')&&!kq('.step:first-child [data-action=sopLog]')&&!kq('[data-action=sopStart]')").equals("true"),"Only the final step has a feedback action");
+        action("sopStep:1");action("sopLog");
         fill("[name=output]","手写问候语");fill("[name=minutes]","32");fill("[name=sent]","5");submit();
         action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
         action("sopVersions");action("sopCompare");
@@ -70,8 +71,13 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         JSONObject sop=read().getJSONObject("data").getJSONArray("sops").getJSONObject(0);
         check(sop.getInt("active")==1&&sop.getJSONArray("versions").length()==2&&sop.getJSONArray("versions").getJSONObject(1).getJSONArray("steps").getJSONObject(1).getString("standard").contains("AI 起草"),"Switch back and edit V1 without modifying V2");
         check(sop.getJSONArray("sessions").getJSONObject(0).getJSONObject("snapshot").getJSONArray("steps").getJSONObject(1).getString("standard").contains("手写"),"Execution keeps its original standard");
-        action("sopStart");action("sopStep:1");action("sopStep:1");check(h.js("kq('.sop-spec').textContent.includes('手写')").equals("true"),"Resume reads the execution snapshot after an edit to V1");
-        action("sopFinish");action("sopVersions");action("sopBlank");
+        action("sopHistory:0");check(h.js("kq('dialog').textContent.includes('结合岗位要求手写')").equals("true"),"Feedback preserves the original standard");
+        action("sopFeedbackEdit:0");fill("[name=note]","三天后收到回信");fill("[name=replies]","1");submit();
+        action("sopLog");fill("[name=note]","第二次实践");submit();settled();
+        check(read().getJSONObject("data").getJSONArray("sops").getJSONObject(0).getJSONArray("history").length()==2,"Second practice appends a separate record");
+        action("sopHistory:1");action("sopDelete:1");action("sopDeleteConfirm:1");settled();
+        check(h.js("kq('.sop-history').textContent.includes('三天后收到回信')&&!kq('.sop-history').textContent.includes('第二次实践')").equals("true"),"Deleting the second practice preserves the edited first feedback");
+        action("sopVersions");action("sopBlank");
         check(h.js("!kq('.step')&&!!kq('[data-action=sopAdd]')").equals("true"),"Additional blank version has no copied steps");
         action("sopAdd");fill("[name=title]","独立环节");submit();action("sopVersions");action("sopSwitch:2");settled();
         check(h.js("kq('.step-toggle').textContent.includes('制作简历')").equals("true"),"Switching from a blank version restores the selected version's steps");
