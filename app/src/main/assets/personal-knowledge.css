@@ -409,9 +409,8 @@ main:has(.mind-page) > nav {
   border:1px solid #d6e2da;border-radius:20px;background:white;
   box-shadow:0 3px 12px #214c3512;
 }
-.mind-tools button {min-height:48px;padding:8px 10px;border-radius:16px;font-size:14px;color:var(--ink)}
-.mind-tools .branch-add {padding-inline:13px;background:var(--wash);color:var(--green);font-weight:600}
-.mind-tools .branch-add span {font-weight:450}
+.mind-tools button {width:48px;height:48px;min-height:48px;padding:0;border-radius:14px;color:var(--ink)}
+.mind-tools [data-action=mapChild] {background:var(--wash);color:var(--green)}
 .mind-board:not(.overview) + .mind-tools [data-action=mapFold] {display:none}
 .map-fit {
   position:absolute;right:14px;top:14px;background:white;border:1px solid var(--line);
@@ -583,13 +582,13 @@ header .icon[data-action^="create"],header .icon[data-action="new"],header .icon
 .card-page .uses .entry:last-child {border:0}
 .relation-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .relation-heading button {color:var(--green);font-size:.8125rem}
-.add-relation {border:1px dashed #8ba993;border-radius:8px;color:var(--green);width:100%;margin-top:12px;min-height:46px;font-weight:550}
+.card-relations [data-action^="edge:"],.graph-canvas [data-action^="edge:"] {color:var(--green);background:var(--wash);border-radius:14px;margin-top:10px}
 .mind-node:not(.root) {border:1px solid var(--branch-color);border-inline-start-width:3px;border-radius:8px;color:var(--ink)}
 .mind-node.deep {border-inline-start-width:1px;background:white;min-height:38px;padding:6px 10px}
 .mind-node.root,.mind-node:not(.root)[aria-pressed=true] {background:var(--green);color:white;border-color:var(--green);border-radius:10px}
 .mind-node[aria-pressed=true]{outline-color:#85a88e}
 .mind-node.has-relations span::before {content:'↔';margin-inline-end:.35em;font-size:.85em}
-.node-card-bubble {position:absolute;z-index:1;padding:7px 14px;border-radius:24px;background:white;border:1px solid #c9d8cc;color:var(--green);font-weight:600;font-size:.875rem;box-shadow:0 3px 10px #16221a12}
+.node-card-bubble {gap:4px;position:absolute;z-index:1;padding:7px 14px;border-radius:24px;background:white;border:1px solid #c9d8cc;color:var(--green);font-weight:600;font-size:.875rem;box-shadow:0 3px 10px #16221a12}
 .graph-page {background:#f8f9f4;padding:24px 16px}
 .graph-canvas {max-width:420px;margin:auto;padding:clamp(24px,7vh,72px) 8px;text-align:center}
 .graph-hub,.graph-peer {max-width:100%;padding:10px 20px;white-space:normal;overflow-wrap:anywhere;min-height:48px}
@@ -605,7 +604,7 @@ header .icon[data-action^="create"],header .icon[data-action="new"],header .icon
 .graph-branches:has(.relation-path:nth-child(2)) .relation-path {padding-bottom:12px}
 .graph-canvas:has(.relation-path:nth-child(2)){text-align:left}
 .graph-canvas:has(.relation-path:nth-child(2)) .graph-branches {margin-top:0}
-.graph-canvas .add-relation {width:auto;padding-inline:20px;margin-top:28px}
+.graph-canvas [data-action^="edge:"] {margin-top:20px}
 dialog:has(.edge-sheet) {width:min(460px,100%);max-width:100%;margin:auto auto 0;max-height:88dvh;border:1px solid var(--line);border-radius:22px 22px 0 0;padding:10px 20px max(16px,env(safe-area-inset-bottom));overscroll-behavior:contain}
 dialog:has(.edge-sheet)::before {content:'';display:block;width:32px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 8px}
 .edge-sheet fieldset {margin:14px 0;padding:0;border:0}
@@ -672,14 +671,14 @@ dialog:has(.edge-sheet)::before {content:'';display:block;width:32px;height:4px;
 .sop-card-links,.sop-step-tools {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .sop-card-links {padding-top:6px}
 .sop-card-links .leaf {background:var(--wash);font-size:.85rem}
-.sop-step-tools {justify-content:space-between;color:var(--green)}
+.sop-step-tools {justify-content:flex-end;color:var(--green)}
 .sop-step-tools button {min-height:46px;font-size:.85rem}
-.sop-step-tools button:first-child {padding-left:0}
+
 .sop-feedback {padding:4px 14px 9px}
-.sop-feedback [data-action=sopLog] {min-height:44px;width:100%;border:1px dashed #94ad99;background:#f7faf6;font-size:.9rem}
+.sop-feedback [data-action=sopLog] {color:var(--green);background:var(--wash);border-radius:14px}
 .sop-feedback .sop-history {margin:6px 0 0;border:0}
 .sop-feedback summary {padding:10px 0;font-size:.85rem}
-.sop-page .sop-add {color:var(--green);margin:12px 0 0 40px;min-height:48px}
+.sop-page>[data-action=sopAdd].icon {color:var(--green);margin:12px 0 0 40px;min-height:48px}
 .sop-page>[data-action=sopAdd].primary {padding:12px 20px}
 dialog.sop-sheet,dialog.sop-sheet:has(.sop-form) {
   margin:auto auto 0;width:min(520px,100%);max-width:100%;max-height:88dvh;

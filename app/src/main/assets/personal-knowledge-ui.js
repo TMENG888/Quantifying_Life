@@ -100,15 +100,15 @@
         '<div id="' + detailsId + '"' + (open ? ' class="sop-spec">' : ' hidden>') +
         (open ? (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
           (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') +
-          '<div class="sop-step-tools">' + b('关联知识卡','sopCards:' + index) +
+          '<div class="sop-step-tools">' + icon('link','关联知识卡','sopCards:' + index) +
           icon('edit','编辑环节','sopEdit:' + index) + '</div>' : '') + '</div>' +
-        (index === ver.steps.length - 1 ? '<div class="sop-feedback">' + b('记录反馈','sopLog','leaf') +
+        (index === ver.steps.length - 1 ? '<div class="sop-feedback">' + icon('feedback','记录反馈','sopLog') +
           history + '</div>' : '') + '</li>';
     }).join('');
     return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') + '</div>' +
       (steps ? '<ol class="sop-route">' + steps + '</ol>' : '') +
-      b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? 'sop-add' : 'primary') +
+      (ver.steps.length ? icon('add-circle','添加环节','sopAdd') : b('添加第一个环节','sopAdd','primary')) +
       (ver.steps.length ? '' : history);
   }
   function sopDiff(a, bv) {
@@ -701,18 +701,21 @@
       bubble = document.createElement('button');
       bubble.className = 'node-card-bubble';
       bubble.dataset.action = 'mapCards';
-      bubble.textContent = linked === 1 ? '查看卡片' : '查看卡片 · ' + linked;
+      bubble.dataset.glyph = 'document';
+      bubble.title = linked === 1 ? '查看知识卡' : '查看 ' + linked + ' 张知识卡';
+      bubble.setAttribute('aria-label', bubble.title);
+      if (linked > 1) bubble.textContent = String(linked);
       board.append(bubble);
     }
     const hasCards = model.cards.some(card => !card.deleted);
     tools.innerHTML =
-      b('<span aria-hidden="true">＋</span> 子主题', 'mapChild', 'branch-add') +
-      (selected === -1 ? '' : b('同级主题', 'mapSibling')) +
+      icon('child-topic', '添加子主题', 'mapChild') +
+      (selected === -1 ? '' : icon('sibling-topic', '添加同级主题', 'mapSibling')) +
       icon('edit', '修改主题名称', 'mapRename') +
-      (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
+      (children.get(selected)?.length ? icon(folded.has(selected) ? 'unfold' : 'fold', folded.has(selected) ? '展开分支' : '折叠分支', 'mapFold') : '') +
       (selected >= 0 && (!children.get(selected)?.length || theme.links[selected]?.length)
-        ? b(
-            hasCards ? '关联知识卡' : '写知识卡',
+        ? icon(
+            hasCards ? 'link' : 'new-card', hasCards ? '关联知识卡' : '写知识卡',
             hasCards ? 'link:' + selected : 'new',
           )
         : '');
@@ -1065,10 +1068,10 @@
         (uses.length ? '<details class="paper-block uses" open><summary>使用位置</summary>' + uses.join('') + '</details>' : '') +
         '<section class="paper-block card-relations"><div class="relation-heading"><h2>关联图谱' +
         (edges.length ? ' <small>' + edges.length + '</small>' : '') + '</h2>' +
-        (edges.length ? b('查看图谱', 'graph:' + i) : '') + '</div>' +
+        (edges.length ? icon('graph', '查看关联图谱', 'graph:' + i) : '') + '</div>' +
         edges.map(({edge,peer,arrow}) => row('<span>' + esc(edge.label) + ' ' + arrow + '　' +
           esc(model.cards[peer].name) + '</span>', 'card:' + peer)).join('') +
-        (canLink ? b('＋ 建立新关系','edge:' + i,'add-relation') : '<p class="muted">再写一张知识卡，即可建立关系。</p>') + '</section>';
+        (canLink ? icon('new-edge','建立新关系','edge:' + i) : '<p class="muted">再写一张知识卡，即可建立关系。</p>') + '</section>';
     }
     if (page === 'graph') {
       a.className = 'knowledge graph-page';
@@ -1083,7 +1086,7 @@
           (edge.note ? '<p>' + esc(edge.note) + '</p>' : '') + '</div>'
         ).join('') + '</div>' + belongs +
         (model.cards.some((card, id) => id !== i && !card.deleted)
-          ? b('＋ 建立关系', 'edge:' + i, 'add-relation') : '') + '</div>';
+          ? icon('new-edge','建立关系','edge:' + i) : '') + '</div>';
     }
     if (page === 'flow') { a.className = 'knowledge sop-page'; html = sopPage(model.sops[v.id ?? 0], v); }
     a.innerHTML = html;
@@ -1583,6 +1586,39 @@
       go('mind', { theme: i });
     };
   }
+  function enableIconHints(container) {
+    let press, timer, shown;
+    function cancel() {
+      clearTimeout(timer);
+      press = null;
+    }
+    container.addEventListener('pointerdown', event => {
+      cancel();
+      shown = null;
+      const button = event.target.closest('article button[data-glyph][aria-label]');
+      if (!button || event.pointerType === 'mouse' || !event.isPrimary) return;
+      press = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      timer = setTimeout(() => {
+        if (!button.isConnected) return;
+        shown = button;
+        env.toast(button.getAttribute('aria-label'));
+      }, 520);
+    });
+    container.addEventListener('pointermove', event => {
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancel();
+    });
+    for (const event of ['pointerup','pointercancel','pointerleave']) container.addEventListener(event,cancel);
+    container.addEventListener('contextmenu', event => {
+      if (press && event.target.closest('button[data-glyph]')) event.preventDefault();
+    });
+    container.addEventListener('click', event => {
+      if (shown && event.detail && event.target.closest('button') === shown) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      shown = null;
+    }, true);
+  }
   function createView() {
     host = document.createElement('div');
     shadow = host.attachShadow({ mode: 'open' });
@@ -1596,6 +1632,7 @@
     dialog = document.createElement('dialog');
     shadow.append(dialog);
     a = q('article');
+    enableIconHints(shadow);
     shadow.addEventListener('pointerdown', event => {
       const view = stack.at(-1);
       delete view.handledMapPointer;
