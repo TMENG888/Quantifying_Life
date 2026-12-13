@@ -85,40 +85,31 @@
             '</small><span>' + esc(r.note || r.output || '实践反馈') + '</span>', 'sopHistory:' + i)
         ).join('') + '</details>'
       : '';
-    return (
-      '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1></div>' +
-      (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') +
-      '<div class="sop-route">' +
-      ver.steps
-        .map(
-          (s, i) =>
-            '<div class="step">' +
-            '<button class="step-toggle" type="button" data-action="sopStep:' + i +
-            '" aria-expanded="' + (v.openStep === s.id) + '">' +
-            '<span class="step-index" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span><span>' + esc(s.title) + '</span></button>' +
-            (v.openStep === s.id
-              ? '<div class="sop-spec">' +
-                '<dl class="sop-petals">' +
-                sopFields
-                  .slice(1)
-                  .filter(([key]) => s[key])
-                  .map(([key, label]) => '<div><dt>' + label + '</dt><dd>' + esc(s[key]) + '</dd></div>')
-                  .join('') +
-                '</dl>' +
-                stepCards(s) +
-                icon('edit', '编辑环节', 'sopEdit:' + i) + b('关联知识卡', 'sopCards:' + i) +
-                '</div>'
-              : '') +
-            (i === ver.steps.length - 1
-              ? '<div class="sop-feedback">' + b('记录反馈', 'sopLog', 'leaf') + history + '</div>'
-              : '') +
-            '</div>',
-        )
-        .join('') +
-      '</div>' +
-      b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? '' : 'primary') +
-      (ver.steps.length ? '' : history)
-    );
+    const steps = ver.steps.map((step, index) => {
+      const open = v.openStep === step.id;
+      const detailsId = 'sop-step-details-' + index;
+      const number = String(index + 1).padStart(2, '0');
+      const fields = open ? sopFields.slice(1).filter(([key]) => step[key])
+        .map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(step[key]) + '</dd></div>').join('') : '';
+      const cards = open ? stepCards(step) : '';
+      return '<li class="step">' +
+        '<button class="step-toggle" type="button" data-action="sopStep:' + index + '" aria-expanded="' + open +
+        '" aria-controls="' + detailsId + '"><span class="step-index">' + number + '</span>' +
+        '<span class="step-caption"><strong>' + esc(step.title) + '</strong>' +
+        (!open && step.product ? '<small>产物 · ' + esc(step.product) + '</small>' : '') + '</span></button>' +
+        '<div id="' + detailsId + '"' + (open ? ' class="sop-spec">' : ' hidden>') +
+        (open ? (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
+          (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') +
+          '<div class="sop-step-tools">' + b('关联知识卡','sopCards:' + index) +
+          icon('edit','编辑环节','sopEdit:' + index) + '</div>' : '') + '</div>' +
+        (index === ver.steps.length - 1 ? '<div class="sop-feedback">' + b('记录反馈','sopLog','leaf') +
+          history + '</div>' : '') + '</li>';
+    }).join('');
+    return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
+      (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') + '</div>' +
+      (steps ? '<ol class="sop-route">' + steps + '</ol>' : '') +
+      b(ver.steps.length ? '＋ 添加环节' : '添加第一个环节', 'sopAdd', ver.steps.length ? 'sop-add' : 'primary') +
+      (ver.steps.length ? '' : history);
   }
   function sopDiff(a, bv) {
     const lines = [];
@@ -289,23 +280,14 @@
     if (cmd === 'sopVersions') {
       sopPanel(
         'SOP 版本',
-        sop.versions
-          .slice()
-          .reverse()
-          .map((x) =>
-            row(
-              'V' +
-                x.number +
-                (x.number === sop.active ? ' · 当前' : '') +
-                (x.parent ? '（源自 V' + x.parent + '）' : ''),
-              'sopSwitch:' + x.number,
-            ),
-          )
-          .join('') +
-          b('新建空白版本', 'sopBlank') +
-          b('复制 V' + ver.number + ' 为新版本', 'sopCopy', 'leaf') +
+        '<div class="sop-versions">' + sop.versions.slice().reverse().map(version =>
+          '<button type="button" class="sop-version-row" data-action="sopSwitch:' + version.number +
+          '" aria-pressed="' + (version.number === sop.active) + '"><strong>V' + version.number + '</strong><span>' +
+          version.steps.length + ' 个环节' + (version.parent ? ' · 源自 V' + version.parent : '') +
+          '</span></button>').join('') + '</div><div class="sop-version-tools">' +
+          b('新建空白版本', 'sopBlank') + b('复制 V' + ver.number, 'sopCopy') +
           (sop.versions.length > 1 ? b('对比版本', 'sopCompare') : '') +
-          b('编辑 V' + ver.number + ' 的目标', 'sopGoal'),
+          b('编辑版本目标', 'sopGoal') + '</div>',
       );
       return;
     }
@@ -536,8 +518,11 @@
     return false;
   };
   function overlay(title, content) {
+    const view = stack.at(-1);
+    dialog.classList.toggle('sop-sheet', view.page === 'flow' || (view.page === 'knowledge' && view.shelf === 'flows'));
+    dialog.setAttribute('aria-labelledby', 'knowledge-dialog-title');
     dialog.innerHTML =
-      '<div class="row"><strong>' + title + '</strong>' + icon('close', '关闭', 'close') + '</div>' + content;
+      '<div class="row"><strong id="knowledge-dialog-title">' + title + '</strong>' + icon('close', '关闭', 'close') + '</div>' + content;
     dialog.showModal();
   }
   function icon(glyph, label, action) {
