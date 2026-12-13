@@ -19,6 +19,9 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
     void tapMap(String action)throws Exception{
         String selector=JSONObject.quote("[data-action=\""+action+"\"]");
         org.json.JSONArray pt=new org.json.JSONArray(h.js("(()=>{const r=kq("+selector+").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,innerWidth]})()"));
+        tapMapPoint(pt);
+    }
+    void tapMapPoint(org.json.JSONArray pt)throws Exception{
         int[] origin=new int[2];runOnMainSync(()->h.web.getLocationOnScreen(origin));
         float scale=h.web.getWidth()/(float)pt.getDouble(2);
         float x=origin[0]+(float)pt.getDouble(0)*scale,y=origin[1]+(float)pt.getDouble(1)*scale;
@@ -42,6 +45,9 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         if(!original.isNull("data")&&original.getJSONObject("data").getJSONArray("themes").length()>0)throw new Exception("Requires empty knowledge test fixture");
         click("[data-page=knowledge]");h.js(selector);
         action("createTheme");fill("[name=title]","纸上读书");submit();
+        tapMapPoint(new org.json.JSONArray(h.js("(()=>{const r=kq('.mind-board').getBoundingClientRect();return [r.left+20,r.top+20,innerWidth]})()")));
+        until("kq('.mind-tools').hidden&&!kq('.mind-node[aria-pressed=true]')");
+        tapMap("mapNode:-1");until("!kq('.mind-tools').hidden");
         action("mapChild");fill("[name=title]","怎么核验证据？");submit();
         action("mapSibling");fill("[name=title]","怎样迁移应用？");submit();
         h.js("kq(\u0027.map-fit\u0027).click()");tapMap("mapBranchFold:-1");Thread.sleep(300);check(h.js("!kq('[data-action=\\\"mapNode:0\\\"]')").equals("true"),"Branch handle collapses descendants");

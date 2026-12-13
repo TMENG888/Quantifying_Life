@@ -6,8 +6,8 @@ android {
         applicationId 'com.insight.quantlife'
         minSdk 26
         targetSdk 35
-        versionCode 182
-        versionName '1.27.82'
+        versionCode 183
+        versionName '1.27.83'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

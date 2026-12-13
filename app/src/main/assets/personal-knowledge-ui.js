@@ -601,7 +601,7 @@
       rootSides[id] = side;
       balance += side;
     }
-    v.leaf ??= -1;
+    if (v.leaf === undefined) v.leaf = -1;
     v.folded ??= [];
     const selected = v.leaf,
       folded = new Set(v.folded),
@@ -820,7 +820,8 @@
       world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
     }
     const hasCards = model.cards.some(card => !card.deleted);
-    tools.innerHTML =
+    tools.hidden = selected === null || !!draft;
+    tools.innerHTML = selected === null ? '' :
       icon('child-topic', '添加子主题', 'mapChild') +
       (selected === -1 ? '' : icon('sibling-topic', '添加同级主题', 'mapSibling')) +
       icon('edit', '修改主题名称', 'mapRename') +
@@ -832,7 +833,6 @@
           )
         : '');
     if (draft) {
-      tools.hidden = true;
       board.finishDraft = (cancel = false, redraw = true) => {
         if (v.branchDraft !== draft) return;
         const title = nodes.get(editingId).el.elements.title.value.trim();
@@ -878,7 +878,7 @@
       v.foldAnchor = {id, x:v.camera.x+n.x*v.camera.z, y:v.camera.y+n.y*v.camera.z};
     }
     const rename = tools.querySelector('[data-action=mapRename]');
-    rename.onclick = event => {
+    if (rename) rename.onclick = event => {
       event.stopPropagation();
       rememberAnchor(selected);
       v.camera.z = Math.max(1,v.camera.z);
@@ -1177,7 +1177,8 @@
     let base = null,
       moved = false,
       two = false,
-      pressNode = null;
+      pressNode = null,
+      pressEdge = null;
     const local = (e) => {
       const r = board.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -1197,20 +1198,20 @@
     board.addEventListener('contextmenu', e => { if (!draft) e.preventDefault(); });
     board.addEventListener('pointerdown', (e) => {
       if (resizing || e.button !== 0 || e.target.closest('.map-fit,.mind-card-mark,.mind-width-grip,.mind-inline') || fingers.size >= 2) return;
-      if (draft) { v.handledMapPointer = true; board.finishDraft(); return; }
       if (!fingers.size) {
         moved = false;
         two = false;
         pressNode = e.target.closest('.mind-node,.mind-fold')?.dataset.action;
-        if (pressNode) e.preventDefault();
+        pressEdge = pressNode?.startsWith('mapNode:') ? null : edgeAt(local(e));
+        if (pressNode || draft) e.preventDefault();
       }
       fingers.set(e.pointerId, local(e));
       if (fingers.size === 2) {
         clearDrag(); schedulePaint(); two = true; delete v.lastMapTap;
       } else {
         const point = local(e);
-        const n = pressNode?.startsWith('mapNode:') ? nodes.get(Number(pressNode.split(':')[1])) : edgeAt(point);
-        if (n && n.id >= 0) holdTimer = setTimeout(() => beginDrag(n, point), 440);
+        const n = pressNode?.startsWith('mapNode:') ? nodes.get(Number(pressNode.split(':')[1])) : pressEdge;
+        if (!draft && n && n.id >= 0) holdTimer = setTimeout(() => beginDrag(n, point), 440);
       }
       board.setPointerCapture(e.pointerId);
       reset();
@@ -1255,7 +1256,19 @@
       // Touch WebViews can dispatch a compatibility click to the replacement
       // button after pointerup has already folded or renamed the node.
       if (e.type === 'pointerup') v.handledMapPointer = true;
-      if (e.type === 'pointerup' && !two && !moved && pressNode) {
+      if (e.type !== 'pointerup' || two || moved) return;
+      if (!pressNode && !pressEdge) {
+        if (v.leaf !== null || draft) {
+          board.finishDraft?.(false, false);
+          v.leaf = null;
+          v.focus = false;
+          delete v.lastMapTap;
+          render();
+        }
+        return;
+      }
+      if (draft) { board.finishDraft(); return; }
+      if (pressNode) {
         const [action, index] = pressNode.split(':');
         const id = Number(index);
         if (action === 'mapBranchFold') { toggleBranch(id, false); return; }
@@ -1638,7 +1651,7 @@
         '主题操作',
         row('添加出处', 'sources') +
           (theme.links[v.leaf]?.length ? row('解除卡片关联', 'unlinkList') : '') +
-          (v.leaf >= 0 ? row('删除选中分支', 'dropBranch') : '') +
+          (v.leaf != null && v.leaf >= 0 ? row('删除选中分支', 'dropBranch') : '') +
           row('删除主题', 'dropTheme'),
       );
       return;
