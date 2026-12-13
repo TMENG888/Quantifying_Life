@@ -26,8 +26,8 @@ test('screenshot policy permits system capture without adding capture permission
   assert.doesNotMatch(read('app/src/main/AndroidManifest.xml'), /WRITE_EXTERNAL_STORAGE|CAPTURE_VIDEO_OUTPUT|MANAGE_EXTERNAL_STORAGE/);
 });
 test('version identifiers agree for the new signed upgrade', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.27.79');
-  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.27.79');
-  assert.match(read('app/build.gradle'), /versionCode 179/);
-  assert.match(read('tools/build.ps1'), /'--version-code','179','--version-name','1.27.79'/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.27.80');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.27.80');
+  assert.match(read('app/build.gradle'), /versionCode 180/);
+  assert.match(read('tools/build.ps1'), /'--version-code','180','--version-name','1.27.80'/);
 });

@@ -1542,20 +1542,17 @@
           esc(c?.name || '') +
           '"></label><label class="field"><span>我的理解</span><textarea id="body" required>' +
           esc(c?.body || '') +
-          '</textarea></label><label class="field"><span>知识类型（选填）</span><select id="card-type"><option value="">未指定</option>' +
-          [...cardTypes.keys()].map(type => '<option' + (c?.category === type ? ' selected' : '') + '>' + type + '</option>').join('') +
-          '</select></label><div class="actions"><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></div></form>',
+          '</textarea></label><div class="actions"><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></div></form>',
       );
       q('form').onsubmit = (e) => {
         e.preventDefault();
         const name = q('#name').value.trim(),
           body = q('#body').value.trim();
         if (!name || !body) return;
-        const category = q('#card-type').value;
         if (cmd === 'new') {
           if (v.page === 'mind') theme.links[v.leaf].push(model.cards.length);
-          model.cards.push({ id: uid(), name, body, category });
-        } else Object.assign(model.cards[k], { name, body, category });
+          model.cards.push({ id: uid(), name, body });
+        } else Object.assign(model.cards[k], { name, body });
         save();
         dialog.close();
         render();
