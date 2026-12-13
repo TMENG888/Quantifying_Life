@@ -23,11 +23,10 @@
   function sopStep(title, input = '', standard = '', product = '', evaluation = '') {
     return { id: uid(), title, input, standard, product, evaluation };
   }
-  function makeSop(title, goal, job) {
+  function makeSop(title, goal) {
     return {
       id: uid(),
       title,
-      job,
       active: 1,
       versions: [{ number: 1, parent: null, goal, steps: [] }],
       history: [],
@@ -221,8 +220,7 @@
       sopForm(
         '新建 SOP',
         sopFormField('title', 'SOP 名称', '', true) +
-          sopFormField('goal', '想达到什么结果？') +
-          '<details><summary>可选统计</summary><label><input type="checkbox" name="job" style="width:auto"> 统计投递与回复</label></details>',
+          sopFormField('goal', '想达到什么结果？'),
         (d) => {
           if (!d.title) return false;
           if (model.sops.some(s => s.title.trim() === d.title)) {
@@ -232,7 +230,7 @@
             input.oninput = () => input.setCustomValidity('');
             return false;
           }
-          const id = model.sops.push(makeSop(d.title, d.goal, !!d.job)) - 1;
+          const id = model.sops.push(makeSop(d.title, d.goal)) - 1;
           go('flow', { id });
           return true;
         },

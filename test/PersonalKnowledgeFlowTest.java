@@ -55,7 +55,7 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         check(model.getJSONArray("themes").getJSONObject(0).getJSONArray("sources").length()==1,"Independent theme, card and book source persisted");
         h.js("kq('details').open=false;kq('.map-fit').click()");h.screenshot("knowledge-map.png");
         action("back");action("shelf:flows");action("sopCreate");check(h.js("!kq('[data-action=sopTemplate]')").equals("true"),"New SOP has no template selector");
-        fill("[name=title]","简历投递");fill("[name=goal]","获得面试机会");h.js("kq('[name=job]').checked=true");submit();
+        fill("[name=title]","简历投递");fill("[name=goal]","获得面试机会");check(h.js("!kq('[name=job]')").equals("true"),"New workflow has no optional statistics checkbox");submit();
         check(h.js("!kq('.step')&&!!kq('[data-action=sopAdd]')").equals("true"),"V1 starts empty and editable");
         action("sopAdd");fill("[name=title]","制作简历");submit();
         action("sopAdd");fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
@@ -63,7 +63,7 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
         check(h.js("!!kq('.step:last-child [data-action=sopLog]')&&!kq('.step:first-child [data-action=sopLog]')&&!kq('[data-action=sopStart]')").equals("true"),"Only the final step has a feedback action");
         action("sopStep:1");action("sopLog");
-        fill("[name=output]","手写问候语");fill("[name=minutes]","32");fill("[name=sent]","5");submit();
+        fill("[name=output]","手写问候语");fill("[name=minutes]","32");submit();
         action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
         action("sopVersions");action("sopCompare");
         check(h.js("kq('#sop-comparison').textContent.includes('AI 起草')&&kq('#sop-comparison').textContent.includes('32 分钟')").equals("true"),"Version comparison shows changed standard and V1 observations");
@@ -72,7 +72,7 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         check(sop.getInt("active")==1&&sop.getJSONArray("versions").length()==2&&sop.getJSONArray("versions").getJSONObject(1).getJSONArray("steps").getJSONObject(1).getString("standard").contains("AI 起草"),"Switch back and edit V1 without modifying V2");
         check(sop.getJSONArray("sessions").getJSONObject(0).getJSONObject("snapshot").getJSONArray("steps").getJSONObject(1).getString("standard").contains("手写"),"Execution keeps its original standard");
         action("sopHistory:0");check(h.js("kq('dialog').textContent.includes('结合岗位要求手写')").equals("true"),"Feedback preserves the original standard");
-        action("sopFeedbackEdit:0");fill("[name=note]","三天后收到回信");fill("[name=replies]","1");submit();
+        action("sopFeedbackEdit:0");fill("[name=note]","三天后收到回信");submit();
         action("sopLog");fill("[name=note]","第二次实践");submit();settled();
         check(read().getJSONObject("data").getJSONArray("sops").getJSONObject(0).getJSONArray("history").length()==2,"Second practice appends a separate record");
         action("sopHistory:1");action("sopDelete:1");action("sopDeleteConfirm:1");settled();
