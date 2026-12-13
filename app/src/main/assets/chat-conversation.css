@@ -92,19 +92,12 @@ dialog.chat-drawer::backdrop{background:transparent}
 .chat-mode .candidate .thought-preview h3{margin:20px 0 8px;font-size:17px;line-height:1.5}
 .chat-mode .candidate .thought-preview h3:first-child{margin-top:0}
 
-/* One action per row; secondary tools share the same quiet menu treatment. */
-.chat-tool-list{display:grid;gap:12px;margin-top:8px}
-.chat-tool-group{display:grid;gap:0}
-.chat-tool-list button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:52px;padding:14px 4px;border:0;border-radius:8px;background:transparent;color:var(--color-ink);font-size:16px;font-weight:400;text-align:left;line-height:1.5;transition:background-color 120ms ease}
-.chat-tool-list button+button{border-top:1px solid var(--color-rule);border-radius:0 0 8px 8px}
-.chat-tool-list button>span:last-child{flex:none;color:var(--color-accent);font-size:22px;line-height:1}
-.chat-tool-list button:active{background:var(--color-paper-3)}
+.chat-tool-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(48px,1fr));gap:8px;margin-top:8px}
+.chat-tool-group{display:contents}
+.chat-tool-list button{display:grid;place-items:center;min-height:48px;border:0;border-radius:10px;background:var(--color-paper-3);color:var(--color-accent)}
+.chat-tool-list button:active{background:var(--color-accent-soft)}
 .chat-tool-list button:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.chat-tool-list button{transition:none}}
-
-.chat-tool-icon{flex:0 0 21px;width:21px;height:21px;color:var(--color-accent)}
-.chat-tool-label{flex:1;min-width:0;overflow-wrap:anywhere}
-.chat-tool-list button{padding-inline:10px;gap:14px}
+.chat-tool-icon{width:22px;height:22px}
 
 /* Sources form one quiet list under the answer, rather than competing cards. */
 .chat-mode .chat-message>footer{display:grid;gap:0;margin-top:16px;padding:4px 0;border-top:1px solid var(--color-rule)}

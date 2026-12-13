@@ -22,7 +22,7 @@
  function confirmation(m){
   if(m?.role!=='assistant'||m.divination?.status!=='complete')return '';
   const saved=e.state.records.find(r=>r.id===idFor(m)&&r.type==='xinyi');
-  return `<section class="meihua-save-card" aria-label="保存心易记录"><div><strong>${saved?'已保存到心易':'保存到心易'}</strong><span>${saved?esc(saved.title):'问题、三卦图与解读'}</span></div><button type="button" class="${saved?'secondary':'primary'}" ${saved?'data-xinyi-open="'+esc(saved.id)+'"':'data-xinyi-save="'+esc(m.id)+'"'} ${saving||e.state.busy?'disabled':''}>${saved?'查看记录':'确认保存'}</button></section>`;
+  return `<section class="meihua-save-card" aria-label="保存心易记录"><div><strong>${saved?'已保存到心易':'保存到心易'}</strong><span>${saved?esc(saved.title):'问题、三卦图与解读'}</span></div><button type="button" class="${saved?'secondary':'primary'}" ${saved?'data-xinyi-open="'+esc(saved.id)+'"':'data-xinyi-save="'+esc(m.id)+'"'} ${saving||e.state.busy?'disabled':''} data-glyph="${saved?'document':'check'}" title="${saved?'查看记录':'确认保存'}"><span class="action-caption">${saved?'查看记录':'确认保存'}</span></button></section>`;
  }
  async function save(id){
   if(saving||e.state.busy)return;const m=e.state.messages.find(x=>x.id===id&&x.sessionId===e.state.chatSession.id);if(!m)return;const r=result(m);saving=true;e.render();

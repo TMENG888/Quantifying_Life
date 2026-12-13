@@ -21,7 +21,7 @@
   function paint(){
     let bar=$('chat-edit-banner');
     if(!editing){bar?.remove();document.querySelectorAll('.chat-message.is-editing').forEach(n=>n.classList.remove('is-editing'));env?.resize();return;}
-    if(!bar){bar=document.createElement('div');bar.id='chat-edit-banner';bar.className='chat-edit-banner';bar.innerHTML='<span>修改输入</span><button type="button" aria-label="取消修改，恢复原输入">×</button>';document.querySelector('.chat-shell .composer')?.prepend(bar);}
+    if(!bar){bar=document.createElement('div');bar.id='chat-edit-banner';bar.className='chat-edit-banner';bar.innerHTML='<span>修改输入</span><button type="button" aria-label="取消修改，恢复原输入" title="取消修改，恢复原输入" data-glyph="close"><span class="action-caption">×</span></button>';document.querySelector('.chat-shell .composer')?.prepend(bar);}
     bar.querySelector('button').onclick=cancel;
     env.resize();
   }

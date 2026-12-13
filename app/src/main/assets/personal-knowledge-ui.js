@@ -56,7 +56,7 @@
       title,
       '<form class="sop-form">' +
         body +
-        '<div class="actions"><button class="primary">保存</button></div></form>',
+        '<div class="actions"><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></div></form>',
     );
     q('dialog form').onsubmit = (e) => {
       e.preventDefault();
@@ -108,7 +108,7 @@
     return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') + '</div>' +
       (steps ? '<ol class="sop-route">' + steps + '</ol>' : '') +
-      (ver.steps.length ? icon('add-circle','添加环节','sopAdd') : b('添加第一个环节','sopAdd','primary')) +
+      (ver.steps.length ? icon('add-circle','添加环节','sopAdd') : icon('add-circle','添加第一个环节','sopAdd')) +
       (ver.steps.length ? '' : history);
   }
   function sopDiff(a, bv) {
@@ -285,9 +285,9 @@
           '" aria-pressed="' + (version.number === sop.active) + '"><strong>V' + version.number + '</strong><span>' +
           version.steps.length + ' 个环节' + (version.parent ? ' · 源自 V' + version.parent : '') +
           '</span></button>').join('') + '</div><div class="sop-version-tools">' +
-          b('新建空白版本', 'sopBlank') + b('复制 V' + ver.number, 'sopCopy') +
-          (sop.versions.length > 1 ? b('对比版本', 'sopCompare') : '') +
-          b('编辑版本目标', 'sopGoal') + '</div>',
+          icon('new-card','新建空白版本','sopBlank') + icon('copy','复制 V' + ver.number,'sopCopy') +
+          (sop.versions.length > 1 ? icon('compare','对比版本','sopCompare') : '') +
+          icon('edit','编辑版本目标','sopGoal') + '</div>',
       );
       return;
     }
@@ -330,9 +330,9 @@
         sopFields.map(([key, label]) => sopFormField(key, label, item[key], key === 'title')).join('') +
           (cmd === 'sopEdit'
             ? '<details><summary>调整环节</summary>' +
-              (k ? b('上移', 'sopMoveUp:' + k) : '') +
-              (k + 1 < ver.steps.length ? b('下移', 'sopMoveDown:' + k) : '') +
-              b('移除环节', 'sopRemove:' + k) +
+              (k ? icon('up','上移','sopMoveUp:' + k) : '') +
+              (k + 1 < ver.steps.length ? icon('down','下移','sopMoveDown:' + k) : '') +
+              icon('trash','移除环节','sopRemove:' + k) +
               '</details>'
             : ''),
         (d) => {
@@ -401,7 +401,7 @@
             )
             .join('') +
           '</details>' +
-          '<div class="actions">' + b('编辑反馈', 'sopFeedbackEdit:' + k, 'leaf') + b('删除', 'sopDelete:' + k) + '</div>',
+          '<div class="actions">' + icon('edit','编辑反馈','sopFeedbackEdit:' + k) + icon('trash','删除','sopDelete:' + k) + '</div>',
       );
       return;
     }
@@ -902,7 +902,7 @@
       '<label class="field"><span>目标卡片</span><select name="target" required>' +
       choices.map(({card,i}) => '<option value="' + i + '"' + (i === old?.to ? ' selected' : '') + '>' + esc(card.name) + '</option>').join('') +
       '</select></label>' + sopFormField('note','关系说明（选填）',old?.note) +
-      '<div class="edge-actions">' + (old ? b('移除关系','dropEdge:' + index) : '') + '<button class="primary">保存关系</button></div></form>');
+      '<div class="edge-actions">' + (old ? icon('unlink','移除关系','dropEdge:' + index) : '') + '<button class="primary" title="保存关系" data-glyph="check"><span class="action-caption">保存关系</span></button></div></form>');
     const form = q('.edge-sheet'), custom = q('#custom-relation');
     function update() {
       custom.hidden = form.elements.kind.value !== '自定义';
@@ -972,22 +972,15 @@
     let html = '';
     if (page === 'knowledge') {
       const shelves = [
-        ['topics', '主题'],
-        ['cards', '卡片'],
-        ['flows', 'SOP'],
+        ['topics', '主题', 'graph'],
+        ['cards', '卡片', 'document'],
+        ['flows', 'SOP', 'list'],
       ];
       q('header').innerHTML =
         '<div class="shelves" role="group" aria-label="知识视图">' +
         shelves
-          .map(
-            ([id, label]) =>
-              '<button aria-pressed="' +
-              (id === shelf) +
-              '" data-action="shelf:' +
-              id +
-              '">' +
-              label +
-              '</button>',
+          .map(([id, label, glyph]) =>
+            `<button type="button" data-glyph="${glyph}" aria-label="${label}" title="${label}" aria-pressed="${id === shelf}" data-action="shelf:${id}"></button>`,
           )
           .join('') +
         '</div>' +
@@ -1010,7 +1003,7 @@
       html =
         '<div class="k-empty"><span class="shelf-symbol" data-shelf="' + shelf + '" aria-hidden="true"></span>' +
         '<p>' + {topics: '把一个主题拆成几个问题', cards: '用自己的话记下一个知识点', flows: '把一件事整理成可重复执行的步骤'}[shelf] + '</p>' +
-        b(createLabel, createAction, 'primary') + '</div>';
+        icon('add-circle',createLabel,createAction) + '</div>';
     if (
       page === 'knowledge' &&
       (shelf === 'topics' ? model.themes : shelf === 'cards' ? model.cards : model.sops).filter(
@@ -1044,7 +1037,7 @@
     if (page === 'cards')
       html =
         '<h1>知识卡片</h1>' +
-        b('＋ 新建卡片', 'new', 'leaf') +
+        icon('new-card','新建卡片','new') +
         model.cards.map((x, k) => row(esc(x.name), 'card:' + k)).join('');
     if (page === 'card') {
       const uses = themeUses(i).map(({theme,index,k}) =>
@@ -1136,8 +1129,8 @@
       overlay(
         '知识卡片',
         ids.map((id) => row(esc(model.cards[id].name), 'openMapCard:' + id)).join('') +
-          b('关联卡片', 'link:' + v.leaf, 'leaf') +
-          (ids.length ? b('解除关联', 'unlinkList') : ''),
+          icon('link','关联卡片','link:' + v.leaf) +
+          (ids.length ? icon('unlink','解除关联','unlinkList') : ''),
       );
       return;
     }
@@ -1227,7 +1220,7 @@
         renaming ? '修改名称' : cmd === 'mapChild' ? '添加子主题' : '添加同级主题',
         '<form><label class="field"><span>主题名称</span><input name="title" required autocomplete="off" value="' +
           esc(old) +
-          '"></label><button class="primary">保存</button></form>',
+          '"></label><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></form>',
       );
       const input = q('form input');
       input.focus();
@@ -1276,7 +1269,7 @@
     if (cmd === 'createTheme') {
       overlay(
         '新建主题',
-        '<form><label class="field"><span>主题名称</span><input name="title" required autofocus></label><button class="primary">开始整理</button></form>',
+        '<form><label class="field"><span>主题名称</span><input name="title" required autofocus></label><button class="primary" title="开始整理" data-glyph="magic"><span class="action-caption">开始整理</span></button></form>',
       );
       q('form').onsubmit = (e) => {
         e.preventDefault();
@@ -1330,7 +1323,7 @@
       dialog.close();
       overlay(
         '书籍出处',
-        '<form><label class="field"><span>书名</span><input name="book" required></label><label class="field"><span>章节或页码（选填）</span><input name="location" placeholder="例如 第三章，第 47 页"></label><button class="primary">保存出处</button></form>',
+        '<form><label class="field"><span>书名</span><input name="book" required></label><label class="field"><span>章节或页码（选填）</span><input name="location" placeholder="例如 第三章，第 47 页"></label><button class="primary" title="保存出处" data-glyph="check"><span class="action-caption">保存出处</span></button></form>',
       );
       q('form').onsubmit = (e) => {
         e.preventDefault();
@@ -1355,7 +1348,7 @@
         '关联知识点',
         model.cards
           .map((x, i) => (x.deleted || theme.links[k].includes(i) ? '' : row(esc(x.name), 'attach:' + i)))
-          .join('') + b('新建知识卡片', 'new', 'leaf'),
+          .join('') + icon('new-card','新建知识卡片','new'),
       );
       return;
     }
@@ -1381,7 +1374,7 @@
           esc(c?.body || '') +
           '</textarea></label><label class="field"><span>知识类型（选填）</span><select id="card-type"><option value="">未指定</option>' +
           [...cardTypes.keys()].map(type => '<option' + (c?.category === type ? ' selected' : '') + '>' + type + '</option>').join('') +
-          '</select></label><div class="actions"><button class="primary">保存</button></div></form>',
+          '</select></label><div class="actions"><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></div></form>',
       );
       q('form').onsubmit = (e) => {
         e.preventDefault();
@@ -1463,7 +1456,7 @@
   function showSaveError() {
     const node = q('[role="alert"]');
     node.hidden = false;
-    node.innerHTML = '修改尚未保存。' + b('重试', 'retryKnowledge');
+    node.innerHTML = '修改尚未保存。' + icon('reload','重试','retryKnowledge');
     node.querySelector('button').onclick = () =>
       env.safe(async () => {
         await flush();
@@ -1563,7 +1556,7 @@
         options +
         '</select></label><label class="field"><span>主题名称</span><input name="title" required value="' +
         esc(ref.title) +
-        '"></label><button class="primary">开始整理</button></form>',
+        '"></label><button class="primary" title="开始整理" data-glyph="magic"><span class="action-caption">开始整理</span></button></form>',
     );
     const form = q('form'),
       select = form.elements.theme,
@@ -1586,39 +1579,6 @@
       go('mind', { theme: i });
     };
   }
-  function enableIconHints(container) {
-    let press, timer, shown;
-    function cancel() {
-      clearTimeout(timer);
-      press = null;
-    }
-    container.addEventListener('pointerdown', event => {
-      cancel();
-      shown = null;
-      const button = event.target.closest('article button[data-glyph][aria-label]');
-      if (!button || event.pointerType === 'mouse' || !event.isPrimary) return;
-      press = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      timer = setTimeout(() => {
-        if (!button.isConnected) return;
-        shown = button;
-        env.toast(button.getAttribute('aria-label'));
-      }, 520);
-    });
-    container.addEventListener('pointermove', event => {
-      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancel();
-    });
-    for (const event of ['pointerup','pointercancel','pointerleave']) container.addEventListener(event,cancel);
-    container.addEventListener('contextmenu', event => {
-      if (press && event.target.closest('button[data-glyph]')) event.preventDefault();
-    });
-    container.addEventListener('click', event => {
-      if (shown && event.detail && event.target.closest('button') === shown) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-      shown = null;
-    }, true);
-  }
   function createView() {
     host = document.createElement('div');
     shadow = host.attachShadow({ mode: 'open' });
@@ -1632,7 +1592,6 @@
     dialog = document.createElement('dialog');
     shadow.append(dialog);
     a = q('article');
-    enableIconHints(shadow);
     shadow.addEventListener('pointerdown', event => {
       const view = stack.at(-1);
       delete view.handledMapPointer;

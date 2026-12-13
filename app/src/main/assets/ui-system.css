@@ -54,8 +54,8 @@ input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
 .bottom-nav button, .chat-mode .bottom-nav button { position:relative; min-height:56px; border-radius:var(--radius-input); color:var(--muted); font-size:.75rem; line-height:1.4; gap:var(--space-2xs); }
 .bottom-nav button.active, .chat-mode .bottom-nav button.active { background:transparent; color:var(--green); font-weight:600; }
 .bottom-nav button.active::before { content:none; }
-.nav-indicator{grid-area:1/1;align-self:start;display:grid;justify-items:center;pointer-events:none;transform:translateX(calc(var(--nav-position,0) * 100%));transition:transform var(--dur-short) var(--ease-out)}
-.nav-indicator::before{content:'';width:48px;height:30px;margin-top:2px;border-radius:var(--radius-pill);background:var(--color-accent-soft)}
+.nav-indicator{grid-area:1/1;align-self:center;display:grid;justify-items:center;pointer-events:none;transform:translateX(calc(var(--nav-position,0) * 100%));transition:transform var(--dur-short) var(--ease-out)}
+.nav-indicator::before{content:'';width:48px;height:30px;border-radius:var(--radius-pill);background:var(--color-accent-soft)}
 .nav-indicator[hidden]{display:none}
 .bottom-nav button{grid-row:1}
 .bottom-nav [data-page=today]{grid-column:1}

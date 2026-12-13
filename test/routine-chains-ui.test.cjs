@@ -38,7 +38,7 @@ test('creation immediately opens one empty editable node and never writes before
 
 test('browsing another plan never changes home default; cancelling and selecting default are explicit operations',async()=>{
  const first=chain(),second=chain('travel','出差'),h=harness({schemaVersion:1,defaultId:first.id,items:[first,second]});await h.click('[data-routine-select="travel"]');assert.equal(h.state.routines.defaultId,first.id);assert.match(h.ui.home(),/工作日/);assert.equal(h.calls.filter(v=>v.command==='default').length,0);
- await h.click('#routine-default');assert.equal(h.state.routines.defaultId,'travel');assert.match(h.ui.home(),/出差/);await h.click('#routine-default');assert.equal(h.state.routines.defaultId,'');assert.match(h.ui.home(),/data-routine-open>选择方案</);
+ await h.click('#routine-default');assert.equal(h.state.routines.defaultId,'travel');assert.match(h.ui.home(),/出差/);await h.click('#routine-default');assert.equal(h.state.routines.defaultId,'');assert.match(h.ui.home(),/data-routine-open[^>]*data-glyph="list"[^>]*aria-label="选择方案"/);
 });
 
 test('minute updates, list refresh and foreground events preserve edited values, focus, DOM and old version',async()=>{

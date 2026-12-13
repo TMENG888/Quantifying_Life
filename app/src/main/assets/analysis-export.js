@@ -8,7 +8,7 @@
   status.textContent=current.message||'';status.setAttribute('role',current.state==='failed'?'alert':'status');status.classList.toggle('is-error',current.state==='failed');
  }
  function accept(value){sequence++;current=value||{state:'idle',message:''};paint();}
- function entry(){return '<section class="analysis-export-panel" aria-label="记录分析导出"><div><h2>分析数据</h2><p>一次导出全部日期的学习、工作和随笔，保留完整笔记、时间、标签及 Wiki 来源，便于分析指标与图表。</p></div><button type="button" id="analysis-export" class="secondary">导出分析数据</button><p class="analysis-export-scope">不含模型配置、聊天、定位或图片文件。仅保存到你选择的位置。</p><p id="analysis-export-status" class="analysis-export-status" role="status" aria-live="polite"></p></section>';}
+ function entry(){return '<section class="analysis-export-panel" aria-label="记录分析导出"><div><h2>分析数据</h2><p>一次导出全部日期的学习、工作和随笔，保留完整笔记、时间、标签及 Wiki 来源，便于分析指标与图表。</p></div><button type="button" id="analysis-export" class="secondary" title="导出分析数据" data-glyph="export"><span class="action-caption">导出分析数据</span></button><p class="analysis-export-scope">不含模型配置、聊天、定位或图片文件。仅保存到你选择的位置。</p><p id="analysis-export-status" class="analysis-export-status" role="status" aria-live="polite"></p></section>';}
  async function refresh(){if(refreshing||starting)return;refreshing=true;const version=sequence;try{const value=await e.api('analysisExportStatus');if(version===sequence)accept(value);}catch{}finally{refreshing=false;}}
  async function start(){
   if(active())return;starting=true;sequence++;current={state:'preparing',message:'正在整理全部历史记录…'};paint();
