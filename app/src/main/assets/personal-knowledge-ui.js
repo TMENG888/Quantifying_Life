@@ -573,25 +573,40 @@
       world = q('.mind-world'),
       canvas = q('.mind-board canvas'),
       tools = q('.mind-tools');
-    const parent = theme.parents || [],
-      children = new Map();
-    const draft = v.branchDraft;
+    const data = root.PersonalKnowledgeData;
+    const parent = theme.parents || [], draft = v.branchDraft;
     const draftId = draft ? theme.branches.length : null;
-    function addChild(id, p) {
-      if (!children.has(p)) children.set(p, []);
-      children.get(p).push(id);
+    function groupChildren(order, parents) {
+      const groups = new Map();
+      for (const id of order) {
+        const p = id === draftId ? draft.parent : (parents[id] ?? -1);
+        if (!groups.has(p)) groups.set(p, []);
+        groups.get(p).push(id);
+      }
+      return groups;
     }
-    theme.branches.forEach((_, id) => addChild(id, parent[id] ?? -1));
-    if (draft) addChild(draftId, draft.parent);
+    const order = data.branchOrder(theme).slice();
+    if (draft) {
+      const after = draft.after == null ? -1 : order.indexOf(draft.after);
+      order.splice(after < 0 ? order.length : after+1, 0, draftId);
+    }
+    const children = groupChildren(order,parent), rootSides = [];
+    let balance = 0;
+    for (const id of children.get(-1) || []) {
+      const legacyX = theme.branchOffsets?.[id]?.x;
+      const side = theme.rootSides?.[id] || (id === draftId && rootSides[draft.after]) ||
+        Math.sign(legacyX || 0) || (balance > 0 ? -1 : 1);
+      rootSides[id] = side;
+      balance += side;
+    }
     v.leaf ??= -1;
     v.folded ??= [];
     const selected = v.leaf,
       folded = new Set(v.folded),
-      nodes = new Map(),
-      links = [];
+      nodes = new Map();
     const branchColors = ['#3a8c8b', '#d0a258', '#7885c4', '#d86a6a', '#497954'];
     const relatedCards = new Set(model.edges.flatMap(edge => [edge.from, edge.to]));
-    function node(id, depth, color) {
+    function node(id, depth, color, measureOnly = false) {
       const editing = id === draftId;
       const el = document.createElement(editing ? 'form' : 'button');
       el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
@@ -623,6 +638,12 @@
       const type = theme.links[id]?.map(index => model.cards[index].category).find(category => cardTypes.has(category));
       if (type) color = cardTypes.get(type);
       el.style.setProperty('--branch-color', color);
+      if (measureOnly) {
+        world.append(el);
+        const size = {w:el.offsetWidth, h:el.offsetHeight};
+        el.remove();
+        return size;
+      }
       const count = children.get(id)?.length || 0;
       let toggle = null;
       if (count) {
@@ -642,37 +663,36 @@
       nodes.set(id, result);
       return result;
     }
-    function subtree(id, depth, color) {
-      const n = node(id, depth, color);
-      n.kids = folded.has(id) ? [] : (children.get(id) || []).map((k) => subtree(k, depth + 1, color));
-      n.span = Math.max(
-        n.h + (depth === 1 ? 68 : 20),
-        n.kids.reduce((sum, k) => sum + k.span, 0),
-      );
-      return n;
-    }
-    function place(n, kids, direction) {
-      let y = n.y - kids.reduce((sum, k) => sum + k.span, 0) / 2;
-      for (const k of kids) {
-        k.dir = direction;
-        k.x = n.x + direction * (n.w / 2 + k.w / 2 + 52);
-        k.y = y + k.span / 2;
-        y += k.span;
-        const offset = theme.branchOffsets?.[k.id];
-        if (offset) {
-          k.x = n.x + offset.x;
-          k.y = n.y + offset.y;
-          k.dir = k.x < n.x ? -1 : 1;
-        }
-        links.push([n, k]);
-        place(k, k.kids, k.dir);
+    // Both the insertion preview and the saved map use this layout in canvas coordinates.
+    const levelGap = 52;
+    function layout(groups, directions, collapsed, makeNode) {
+      const links = [];
+      function subtree(id, depth, color) {
+        const n = makeNode(id, depth, color);
+        n.kids = collapsed.has(id) ? [] : (groups.get(id) || []).map(k => subtree(k, depth+1, color));
+        n.span = Math.max(n.h + (depth === 1 ? 68 : 20), n.kids.reduce((sum,k) => sum+k.span, 0));
+        return n;
       }
+      function place(n, kids, dir) {
+        let y = n.y - kids.reduce((sum,k) => sum+k.span, 0)/2;
+        for (const k of kids) {
+          k.dir = dir;
+          k.x = n.x + dir * (n.w/2 + levelGap + k.w/2);
+          k.y = y + k.span/2;
+          y += k.span;
+          links.push([n,k]);
+          place(k,k.kids,dir);
+        }
+      }
+      const root = makeNode(-1,0,branchColors[0]), sides = [[],[]];
+      root.x = root.y = 0;
+      if (!collapsed.has(-1)) (groups.get(-1) || []).forEach((id,i) =>
+        sides[directions[id] === -1 ? 1 : 0].push(subtree(id,1,branchColors[i % branchColors.length])));
+      place(root,sides[0],1);
+      place(root,sides[1],-1);
+      return links;
     }
-    const root = node(-1, 0, branchColors[0]),
-      sides = [[], []];
-    if (!folded.has(-1)) (children.get(-1) || []).forEach((id, i) => sides[i % 2].push(subtree(id, 1, branchColors[i % branchColors.length])));
-    place(root, sides[0], 1);
-    place(root, sides[1], -1);
+    const links = layout(children,rootSides,folded,node);
     let left = Infinity,
       right = -Infinity,
       top = Infinity,
@@ -749,7 +769,7 @@
         ctx.strokeStyle = drag.node.color;
         ctx.lineWidth = 1.5 / z;
         ctx.setLineDash([5 / z, 4 / z]);
-        ctx.stroke(connection(drag.parent, { ...drag.node, x: drag.x, y: drag.y }));
+        ctx.stroke(connection(drag.parent, { w:drag.previewWidth, x:drag.x, y:drag.y }));
         ctx.restore();
       }
       if (bubble) {
@@ -797,6 +817,8 @@
           theme.parents[draftId] = draft.parent;
           theme.branches.push(title);
           theme.links.push([]);
+          theme.branchOrder = order;
+          theme.rootSides = rootSides;
           v.leaf = draftId;
           v.focus = true;
           save();
@@ -883,24 +905,113 @@
       const ctx = canvas.getContext('2d');
       ctx.save();
       ctx.resetTransform();
-      ctx.lineWidth = 22 / z;
-      const match = links.find(([, b]) => ctx.isPointInStroke(b.edge, (point.x-x)/z, (point.y-y)/z));
+      const px = (point.x-x)/z, py = (point.y-y)/z;
+      let nearest, best = 22/z;
+      for (const [, child] of links) {
+        ctx.lineWidth = best;
+        if (!ctx.isPointInStroke(child.edge,px,py)) continue;
+        let low = 0, high = best;
+        for (let i=0; i<8; i++) {
+          ctx.lineWidth = (low+high)/2;
+          if (ctx.isPointInStroke(child.edge,px,py)) high = ctx.lineWidth;
+          else low = ctx.lineWidth;
+        }
+        nearest = child;
+        best = high;
+      }
       ctx.restore();
-      return match?.[1];
+      return nearest;
+    }
+    function insertionSlots(moving, family) {
+      const slots = [];
+      for (const n of nodes.values()) {
+        if (family.has(n.id)) continue;
+        for (const dir of n.id === -1 ? [1,-1] : [n.dir]) {
+          const kids = (children.get(n.id) || []).filter(id => !family.has(id) && nodes.get(id)?.dir === dir);
+          const x = n.x + dir * (n.w/2 + levelGap + moving.w/2);
+          const slot = (before,y) => slots.push({parent:n.id,before,dir,x,y});
+          if (!kids.length) { slot(null,n.y); continue; }
+          const first = nodes.get(kids[0]), last = nodes.get(kids.at(-1));
+          slot(first.id, first.y-first.span/2);
+          for (let i=1; i<kids.length; i++) {
+            const next = nodes.get(kids[i]);
+            slot(next.id,next.y-next.span/2);
+          }
+          slot(null,last.y+last.span/2);
+        }
+      }
+      return slots;
     }
     function positionPreview(point) {
-      const c = v.camera;
-      drag.x = (point.x - c.x) / c.z + drag.grabX;
-      drag.y = (point.y - c.y) / c.z + drag.grabY;
-      drag.ghost.style.left = drag.x + 'px';
-      drag.ghost.style.top = drag.y + 'px';
-      drag.pointer = point;
+      const d = drag, c = v.camera;
+      d.pointer = point;
+      // After revealing an offscreen slot the stationary finger still owns that slot.
+      if (d.revealedAt && Math.hypot(point.x-d.revealedAt.x,point.y-d.revealedAt.y) < 8) return;
+      d.revealedAt = null;
+      const x = (point.x-c.x)/c.z, y = (point.y-c.y)/c.z;
+      if (!d.activated && Math.hypot(x-d.start.x,y-d.start.y)*c.z < 6) return;
+      d.activated = true;
+      let slot = null;
+      let over;
+      for (const n of nodes.values()) {
+        if (Math.abs(y-n.y) > n.h/2) continue;
+        const outward = (x-n.x) * n.dir;
+        if (Math.abs(x-n.x) <= n.w/2) { over = n; break; }
+        if (outward > n.w/2 && outward <= n.w/2 + levelGap/2 && !d.family.has(n.id)) over = n;
+      }
+      if (over && !d.family.has(over.id)) {
+        slot = {parent:over.id, dir:over.id === -1 ? (x < over.x ? -1 : 1) : over.dir, before:null};
+      } else if (!over) {
+        let best = Infinity;
+        for (const candidate of d.slots) {
+          const distance = Math.hypot(x-candidate.x,y-candidate.y);
+          if (distance < best) { best = distance; slot = candidate; }
+        }
+      }
+      if (slot?.parent === d.slot?.parent && slot?.before === d.slot?.before && slot?.dir === d.slot?.dir) return;
+      d.slot = slot;
+      d.plan = slot && data.moveBranch(theme,d.node.id,slot,rootSides);
+      let target = d.node;
+      d.parent = nodes.get(parent[d.node.id] ?? -1);
+      if (d.plan) {
+        const opened = new Set(folded);
+        opened.delete(slot.parent);
+        const edges = layout(groupChildren(d.plan.branchOrder,d.plan.parents),d.plan.rootSides,opened,(id,depth,color) => {
+          const key = id + ':' + Math.min(2,depth);
+          if (!d.sizes.has(key)) {
+            const n = nodes.get(id);
+            const size = n && Math.min(2,n.depth) === Math.min(2,depth) ? n : node(id,depth,color,true);
+            d.sizes.set(key,{w:size.w,h:size.h});
+          }
+          return {id,...d.sizes.get(key)};
+        });
+        target = edges.find(([,b]) => b.id === d.node.id)[1];
+        d.parent = nodes.get(slot.parent);
+      }
+      d.x = target.x; d.y = target.y;
+      d.ghost.style.left = target.x + 'px';
+      d.ghost.style.top = target.y + 'px';
+      d.ghost.style.width = target.w + 'px';
+      d.ghost.style.height = target.h + 'px';
+      d.previewWidth = target.w;
+      if (d.plan) {
+        const visibleShift = (center, half, limit) => {
+          const inset = Math.min(limit/2, half+8);
+          return Math.max(inset, Math.min(limit-inset, center))-center;
+        };
+        const dx = visibleShift(c.x+c.z*target.x, c.z*target.w/2, board.clientWidth);
+        const dy = visibleShift(c.y+c.z*target.y, c.z*target.h/2, board.clientHeight-tools.offsetHeight-16);
+        if (dx || dy) {
+          c.x += dx; c.y += dy;
+          d.revealedAt = point;
+        }
+      }
     }
     function panNearEdge() {
       if (!drag) return;
       const speed = (p, size) => p < 28 ? Math.min(8, (28-p)/4) : p > size-28 ? -Math.min(8, (p-size+28)/4) : 0;
       const dx = speed(drag.pointer.x, board.clientWidth), dy = speed(drag.pointer.y, board.clientHeight);
-      if (dx || dy) {
+      if (!drag.revealedAt && (dx || dy)) {
         v.camera.x += dx; v.camera.y += dy;
         positionPreview(drag.pointer);
         paint();
@@ -917,8 +1028,10 @@
       ghost.setAttribute('aria-hidden', 'true');
       world.append(ghost);
       const c = v.camera;
-      drag = { node:n, parent:nodes.get(parent[n.id] ?? -1), ghost,
-        grabX:n.x-(point.x-c.x)/c.z, grabY:n.y-(point.y-c.y)/c.z };
+      const family = data.branchFamily(theme,n.id);
+      ghost.style.left = n.x + 'px'; ghost.style.top = n.y + 'px';
+      drag = {node:n, parent:nodes.get(parent[n.id] ?? -1), ghost, x:n.x, y:n.y, previewWidth:n.w,
+        family, slots:insertionSlots(n,family), sizes:new Map(), start:{x:(point.x-c.x)/c.z,y:(point.y-c.y)/c.z}};
       positionPreview(point);
       delete v.lastMapTap;
       moved = true;
@@ -986,13 +1099,12 @@
       if (drag) {
         if (e.type === 'pointerup') {
           positionPreview(local(e));
-          const {node, parent, x, y} = drag;
+          const {node, plan, slot} = drag;
           v.handledMapPointer = true;
-          if (Math.hypot(x-node.x, y-node.y) * v.camera.z < 2) {
-            clearDrag(); schedulePaint(); return;
-          }
-          theme.branchOffsets ??= [];
-          theme.branchOffsets[node.id] = {x:x-parent.x, y:y-parent.y};
+          if (!plan) { clearDrag(); schedulePaint(); return; }
+          Object.assign(theme,plan);
+          delete theme.branchOffsets;
+          v.folded = v.folded.filter(id => id !== slot.parent);
           v.leaf = node.id;
           clearDrag();
           save();
@@ -1351,22 +1463,7 @@
         )
           return;
         if (cmd === 'dropBranch') {
-          const skip = new Set([v.leaf]),
-            map = new Map(),
-            names = [],
-            links = [],
-            parents = [];
-          theme.branches.forEach((name, i) => {
-            const parent = theme.parents?.[i] ?? -1;
-            if (skip.has(parent)) skip.add(i);
-            if (skip.has(i)) return;
-            map.set(i, names.length);
-            names.push(name);
-            links.push(theme.links[i]);
-            parents.push(map.get(parent) ?? -1);
-          });
-          if (theme.branchOffsets) theme.branchOffsets = [...map.keys()].map(i => theme.branchOffsets[i] ?? null);
-          Object.assign(theme, { branches: names, links, parents });
+          root.PersonalKnowledgeData.removeBranch(theme,v.leaf);
           v.leaf = -1;
           v.folded = [];
           v.camera = null;
@@ -1391,7 +1488,7 @@
     }
     if (cmd === 'mapChild' || cmd === 'mapSibling') {
       const parent = cmd === 'mapChild' ? v.leaf : (theme.parents?.[v.leaf] ?? -1);
-      v.branchDraft = { parent, text:'' };
+      v.branchDraft = { parent, after:cmd === 'mapSibling' ? v.leaf : null, text:'' };
       v.folded = v.folded.filter(id => id !== parent);
       v.focus = true;
       render();

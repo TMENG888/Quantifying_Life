@@ -117,3 +117,19 @@ test('legacy workflows consolidate without losing colliding versions or feedback
   assert.equal(merged.history.length,1);
   K.validate(data);
 });
+
+test('snapping a subtree to a later parent preserves card references, order and backup validity', () => {
+  const data = source(), theme = data.themes[0];
+  theme.branches.push('新父节点','已有子主题'); theme.links.push([],[]); theme.parents.push(-1,2);
+  assert.equal(K.moveBranch(theme,0,{parent:1,before:null,dir:1},[]),undefined);
+  Object.assign(theme,K.moveBranch(theme,0,{parent:2,before:3,dir:-1},[1,null,-1]));
+  assert.deepEqual(theme.branchOrder,[2,0,1,3]);
+  assert.deepEqual(theme.parents,[2,0,-1,2]);
+  assert.deepEqual(K.merge(K.empty(),data).themes[0],JSON.parse(JSON.stringify(theme)));
+  K.removeBranch(theme,0);
+  assert.deepEqual(theme.branches,['新父节点','已有子主题']);
+  assert.deepEqual(theme.parents,[-1,0]);
+  K.validate(data);
+  theme.parents[0]=1;
+  assert.throws(()=>K.validate(data));
+});

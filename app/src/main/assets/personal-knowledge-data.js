@@ -52,6 +52,51 @@
         (ids(s.sessions) && s.sessions.every((r) => version(r.snapshot) && numbers.has(r.snapshot.number))))
     );
   }
+  function branchOrder(theme) {
+    return theme.branchOrder ?? theme.branches.map((_, i) => i);
+  }
+  function validTree(theme) {
+    const count = theme.branches.length, order = branchOrder(theme);
+    if (!list(order) || order.length !== count || (theme.parents != null &&
+        (!list(theme.parents) || theme.parents.length > count))) return false;
+    const seen = new Set([-1]);
+    for (const id of order) {
+      if (!index(id,count) || seen.has(id) || !seen.has(theme.parents?.[id] ?? -1)) return false;
+      seen.add(id);
+    }
+    return theme.rootSides == null || (list(theme.rootSides) && theme.rootSides.length <= count &&
+      theme.rootSides.every(side => side == null || side === 1 || side === -1));
+  }
+  function branchFamily(theme, id) {
+    const family = new Set([id]);
+    for (const n of branchOrder(theme)) if (family.has(theme.parents?.[n])) family.add(n);
+    return family;
+  }
+  function moveBranch(theme, id, slot, sides) {
+    const order = branchOrder(theme), family = branchFamily(theme,id);
+    if (!index(id,order.length) || family.has(slot.parent) || (slot.parent !== -1 && !index(slot.parent,order.length))) return;
+    const rest = order.filter(n => !family.has(n));
+    let at = rest.length;
+    if (slot.before != null) {
+      at = rest.indexOf(slot.before);
+      if (at < 0 || (theme.parents?.[slot.before] ?? -1) !== slot.parent) return;
+    }
+    const parents = [...(theme.parents || [])], rootSides = sides.slice();
+    parents[id] = slot.parent;
+    rootSides[id] = slot.parent === -1 ? slot.dir : null;
+    const moved = order.filter(n => family.has(n));
+    return {parents, rootSides, branchOrder:[...rest.slice(0,at), ...moved, ...rest.slice(at)]};
+  }
+  function removeBranch(theme, id) {
+    const removed = branchFamily(theme,id);
+    const keep = theme.branches.map((_, i) => i).filter(i => !removed.has(i));
+    const ids = new Map(keep.map((old, i) => [old,i]));
+    const order = branchOrder(theme).filter(i => ids.has(i)).map(i => ids.get(i));
+    const parents = keep.map(i => ids.get(theme.parents?.[i]) ?? -1);
+    if (theme.rootSides) theme.rootSides = keep.map(i => theme.rootSides[i] ?? null);
+    delete theme.branchOffsets;
+    Object.assign(theme,{branches:keep.map(i => theme.branches[i]), links:keep.map(i => theme.links[i]), parents, branchOrder:order});
+  }
   function validate(m) {
     if (!obj(m) || m.schemaVersion !== 1 || !ids(m.cards) || !ids(m.themes) || !ids(m.sops) || !list(m.edges))
       throw Error('个人知识备份格式无效');
@@ -71,8 +116,7 @@
           t.links.length === t.branches.length &&
           t.branches.every(str) &&
           t.links.every((group) => list(group) && group.every((i) => index(i, cards))) &&
-          (!t.parents ||
-            (list(t.parents) && t.parents.every((p, i) => p == null || p === -1 || index(p, i)))) &&
+          validTree(t) &&
           (t.branchOffsets == null || (list(t.branchOffsets) && t.branchOffsets.length <= t.branches.length &&
             t.branchOffsets.every(p => p == null || (obj(p) && Number.isFinite(p.x) && Number.isFinite(p.y))))) &&
           list(t.sources) &&
@@ -168,7 +212,7 @@
     }
     return out;
   }
-  const api = { empty, validate, merge, groupWorkflows, removeVersion };
+  const api = { empty, validate, merge, groupWorkflows, removeVersion, branchOrder, branchFamily, moveBranch, removeBranch };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PersonalKnowledgeData = api;
 })(globalThis);
