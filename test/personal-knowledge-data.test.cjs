@@ -70,3 +70,15 @@ test('topics with no source, independent cards and running SOPs are valid', () =
   delete m.sops[0].sessions[0].ended;
   assert.equal(K.validate(m), m);
 });
+
+test('restoring a reciprocal relationship preserves its note, type and card category', () => {
+  const data = source();
+  data.cards[0].category = '核心概念';
+  const mutual = {from: 0, to: 1, label: '对立', kind: '对立', note: '开合相成', mutual: true};
+  data.edges.push(mutual);
+  const restored = K.merge(K.empty(), data);
+  assert.deepEqual(restored.edges[1], mutual);
+  assert.equal(restored.cards[0].category, '核心概念');
+  data.edges[1] = {...mutual, from: 1, to: 0};
+  assert.deepEqual(K.merge(restored, data).edges, restored.edges);
+});

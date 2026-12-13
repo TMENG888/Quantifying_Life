@@ -266,6 +266,6 @@ body.chat-mode { background:var(--surface); }
 }
 @keyframes show-collection-filters{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
-/* Give the map canvas and SOP document the full space above bottom navigation. */
-.app:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow])) {padding-bottom:0}
-#main:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow])) {padding:0}
+/* Give knowledge detail pages the full space above bottom navigation. */
+.app:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding-bottom:0}
+#main:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding:0}

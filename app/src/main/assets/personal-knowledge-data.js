@@ -60,7 +60,7 @@
         (s.kind === 'book' && str(s.book) && str(s.location)) ||
         (s.kind === 'record' && str(s.recordId) && str(s.title)));
     if (
-      !m.cards.every((c) => str(c.name) && str(c.body)) ||
+      !m.cards.every((c) => str(c.name) && str(c.body) && (c.category == null || str(c.category))) ||
       !m.themes.every(
         (t) =>
           str(t.title) &&
@@ -74,7 +74,9 @@
           list(t.sources) &&
           t.sources.every(validSource),
       ) ||
-      !m.edges.every((e) => obj(e) && index(e.from, cards) && index(e.to, cards) && str(e.label)) ||
+      !m.edges.every((e) => obj(e) && index(e.from, cards) && index(e.to, cards) && str(e.label) &&
+        (e.note == null || str(e.note)) && (e.kind == null || str(e.kind)) &&
+        (e.mutual == null || typeof e.mutual === 'boolean')) ||
       !m.sops.every(validSop)
     )
       throw Error('个人知识备份含有无效的节点、引用或流程版本');
@@ -98,7 +100,9 @@
         out.themes.push({ ...t, links: t.links.map((group) => group.map((i) => map[i])) });
     const sops = new Set(out.sops.map((s) => s.id));
     for (const s of incoming.sops) if (!sops.has(s.id)) out.sops.push(s);
-    const key = (e) => JSON.stringify([e.from, e.to, e.label]),
+    const key = (e) => JSON.stringify(e.mutual
+      ? [Math.min(e.from,e.to), Math.max(e.from,e.to), e.label, true]
+      : [e.from,e.to,e.label]),
       edges = new Set(out.edges.map(key));
     for (const edge of incoming.edges) {
       const e = { ...edge, from: map[edge.from], to: map[edge.to] };

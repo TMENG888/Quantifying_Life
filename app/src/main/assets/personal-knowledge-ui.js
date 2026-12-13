@@ -569,7 +569,8 @@
       folded = new Set(v.folded),
       nodes = new Map(),
       links = [];
-    const branchColors = ['#398878', '#697fbc', '#ad804a', '#97729f'];
+    const branchColors = ['#3a8c8b', '#d0a258', '#7885c4', '#d86a6a', '#497954'];
+    const relatedCards = new Set(model.edges.flatMap(edge => [edge.from, edge.to]));
     function node(id, depth, color) {
       const el = document.createElement('button');
       el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
@@ -579,7 +580,13 @@
       const label = document.createElement('span');
       label.textContent = title;
       el.append(label);
+      if (theme.links[id]?.some(card => relatedCards.has(card))) {
+        el.classList.add('has-relations');
+        el.setAttribute('aria-label', title + '，含关联图谱');
+      }
       el.title = title;
+      const type = theme.links[id]?.map(index => model.cards[index].category).find(category => cardTypes.has(category));
+      if (type) color = cardTypes.get(type);
       el.style.setProperty('--branch-color', color);
       const count = children.get(id)?.length || 0;
       let toggle = null;
@@ -637,7 +644,7 @@
       if (n.toggle) {
         const handleX = n.x + n.dir * (n.w / 2 + 26);
         n.toggle.style.left = handleX + 'px';
-        n.toggle.style.top = (n.depth > 1 ? n.y + n.h / 2 - 1 : n.y) + 'px';
+        n.toggle.style.top = n.y + 'px';
         left = Math.min(left, handleX - 24);
         right = Math.max(right, handleX + 24);
       }
@@ -684,19 +691,34 @@
           end = b.x - (dir * b.w) / 2,
           mid = (start + end) / 2;
         ctx.beginPath();
-        const sourceY = a.depth > 1 ? a.y + a.h / 2 - 1 : a.y;
-        const targetY = b.depth > 1 ? b.y + b.h / 2 - 1 : b.y;
+        const sourceY = a.y;
+        const targetY = b.y;
         ctx.moveTo(start, sourceY);
         ctx.bezierCurveTo(mid, sourceY, mid, targetY, end, targetY);
-        ctx.lineWidth = a.id === -1 ? 3.5 : 1.8;
+        ctx.lineWidth = a.id === -1 ? 1.8 : 1.5;
         ctx.lineCap = 'round';
         ctx.strokeStyle = b.color;
         ctx.stroke();
+      }
+      if (bubble) {
+        const n = nodes.get(selected);
+        const cx = x + n.x * z, cy = y + n.y * z;
+        bubble.hidden = cx < 0 || cx > w || cy < 0 || cy > h - 65;
+        bubble.style.left = Math.max(8, Math.min(w - bubble.offsetWidth - 8, cx - bubble.offsetWidth / 2)) + 'px';
+        bubble.style.top = (cy - n.h * z / 2 > 54 ? cy - n.h * z / 2 - 51 : cy + n.h * z / 2 + 6) + 'px';
       }
       board.classList.toggle('overview', z < 0.65);
       world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
     }
     const linked = theme.links[selected]?.length || 0;
+    let bubble;
+    if (linked) {
+      bubble = document.createElement('button');
+      bubble.className = 'node-card-bubble';
+      bubble.dataset.action = 'mapCards';
+      bubble.textContent = linked === 1 ? '查看卡片' : '查看卡片 · ' + linked;
+      board.append(bubble);
+    }
     const hasCards = model.cards.some(card => !card.deleted);
     tools.innerHTML =
       b('<span aria-hidden="true">＋</span> 子主题', 'mapChild', 'branch-add') +
@@ -705,8 +727,8 @@
       (children.get(selected)?.length ? b(folded.has(selected) ? '展开' : '折叠', 'mapFold') : '') +
       (selected >= 0 && (!children.get(selected)?.length || theme.links[selected]?.length)
         ? b(
-            linked ? '知识卡 · ' + linked : hasCards ? '关联知识卡' : '写知识卡',
-            linked ? 'mapCards' : hasCards ? 'link:' + selected : 'new',
+            hasCards ? '关联知识卡' : '写知识卡',
+            hasCards ? 'link:' + selected : 'new',
           )
         : '');
     if (!v.camera) {
@@ -796,7 +818,7 @@
       return Math.min(2.5, Math.max(0.12, z));
     }
     board.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('.map-fit') || fingers.size >= 2) return;
+      if (e.button !== 0 || e.target.closest('.map-fit,.node-card-bubble') || fingers.size >= 2) return;
       if (!fingers.size) {
         moved = false;
         two = false;
@@ -857,6 +879,76 @@
       },
       { passive: false },
     );
+  }
+  const cardTypes = new Map([
+    ['核心概念', '#1e5e3a'], ['认知与判断', '#d0a258'], ['逻辑与规律', '#7885c4'],
+    ['警示与慎独', '#d86a6a'], ['拓展与策略', '#3a8c8b'],
+  ]);
+  const typeBadge = card => cardTypes.has(card.category)
+    ? '<small class="card-type" style="--type-color:' + cardTypes.get(card.category) + '">' + esc(card.category) + '</small>' : '';
+  function themeUses(id) {
+    return model.themes.flatMap((theme, index) => theme.deleted ? [] :
+      theme.links.flatMap((group, k) => group.includes(id) ? [{theme, index, k}] : []));
+  }
+  const relationKinds = ['对立', '互补', '递进', '因果', '属于', '包含', '自定义'];
+  function cardEdges(id) {
+    return model.edges.flatMap((edge, index) => {
+      if (edge.from !== id && edge.to !== id) return [];
+      const outgoing = edge.from === id;
+      return [{ edge, index, peer: outgoing ? edge.to : edge.from, arrow: edge.mutual ? '↔' : outgoing ? '→' : '←' }];
+    });
+  }
+  function edgeEditor(source, index) {
+    const old = index == null ? null : model.edges[index];
+    const choices = model.cards.flatMap((card, i) => i !== source && !card.deleted ? [{card, i}] : []);
+    if (!choices.length) return;
+    const preset = old && old.kind && relationKinds.includes(old.kind) ? old.kind : old ? '自定义' : '对立';
+    const chip = kind => '<label class="relation-chip"><input type="radio" name="kind" value="' + kind +
+      '"' + (kind === preset ? ' checked' : '') + '><span>' + kind + '</span></label>';
+    sopPanel((old ? '编辑「' : '从「') + esc(model.cards[source].name) + (old ? '」的关系' : '」建立关系'),
+      '<form class="edge-sheet"><fieldset><legend>关系类型</legend><div class="relation-chips">' +
+      relationKinds.map(chip).join('') + '</div></fieldset>' +
+      '<label class="field" id="custom-relation"><span>关系名称</span><input name="label" value="' +
+      esc(old?.label || '') + '"></label>' +
+      (choices.length > 7 ? '<label class="field"><span>搜索卡片</span><input name="search" type="search"></label>' : '') +
+      '<label class="field"><span>目标卡片</span><select name="target" required>' +
+      choices.map(({card,i}) => '<option value="' + i + '"' + (i === old?.to ? ' selected' : '') + '>' + esc(card.name) + '</option>').join('') +
+      '</select></label>' + sopFormField('note','关系说明（选填）',old?.note) +
+      '<div class="edge-actions">' + (old ? b('移除关系','dropEdge:' + index) : '') + '<button class="primary">保存关系</button></div></form>');
+    const form = q('.edge-sheet'), custom = q('#custom-relation');
+    function update() {
+      custom.hidden = form.elements.kind.value !== '自定义';
+      form.elements.label.required = !custom.hidden;
+    }
+    if (form.elements.search) form.elements.search.oninput = () => {
+      const select = form.elements.target, previous = select.value;
+      const query = form.elements.search.value.trim().toLowerCase();
+      select.replaceChildren(...choices.filter(({card}) => card.name.toLowerCase().includes(query))
+        .map(({card,i}) => new Option(card.name, String(i), false, String(i) === previous)));
+      if (!select.options.length) select.add(new Option('没有匹配的卡片', ''));
+    };
+    form.onchange = update;
+    update();
+    form.onsubmit = event => {
+      event.preventDefault();
+      const kind = form.elements.kind.value;
+      const label = kind === '自定义' ? form.elements.label.value.trim() : kind;
+      const to = Number(form.elements.target.value);
+      if (!label || !choices.some(choice => choice.i === to)) return;
+      const mutual = kind === '对立' || kind === '互补';
+      if (model.edges.some((e,i) => i !== index && e.label === label &&
+          ((e.from === source && e.to === to) || (mutual && e.mutual && e.from === to && e.to === source)))) {
+        env.toast('这两张卡片之间已有这条关系');
+        return;
+      }
+      const edge = { from: source, to, kind, label, mutual, note: form.elements.note.value.trim() };
+      if (old) model.edges[index] = edge;
+      else model.edges.push(edge);
+      save();
+      dialog.close();
+      if (stack.at(-1).page === 'graph') render();
+      else go('graph', { id: source });
+    };
   }
   function render() {
     q('.mind-board')?.dispose?.();
@@ -967,15 +1059,8 @@
         b('＋ 新建卡片', 'new', 'leaf') +
         model.cards.map((x, k) => row(esc(x.name), 'card:' + k)).join('');
     if (page === 'card') {
-      const uses = model.themes.flatMap((t, j) =>
-        t.deleted
-          ? []
-          : t.links.flatMap((list, k) =>
-              list.includes(i)
-                ? [row(esc(t.title) + ' · ' + esc(t.branches[k]), 'branch:' + j + ':' + k)]
-                : [],
-            ),
-      );
+      const uses = themeUses(i).map(({theme,index,k}) =>
+        row(esc(theme.title) + ' · ' + esc(theme.branches[k]), 'branch:' + index + ':' + k));
       for (const [index, sop] of model.sops.entries())
         for (const ver of sop.versions)
           for (const step of ver.steps)
@@ -986,41 +1071,34 @@
                   'sopRef:' + index + ':' + ver.number + ':' + step.id,
                 ),
               );
-      html =
-        '<h1>' +
-        esc(c.name) +
-        '</h1><p>' +
-        esc(c.body) +
-        '</p>' +
-        (uses.length ? '<details><summary>使用位置</summary>' + uses.join('') + '</details>' : '') +
-        row('关联图谱', 'graph:' + i);
+      const edges = cardEdges(i);
+      const canLink = model.cards.some((card, id) => id !== i && !card.deleted);
+      a.className = 'knowledge card-page';
+      html = '<section class="paper-block definition"><div class="definition-head"><h1>' + esc(c.name) + '</h1>' +
+        typeBadge(c) + '</div><h2>释义</h2><p>' +
+        esc(c.body) + '</p></section>' +
+        (uses.length ? '<details class="paper-block uses" open><summary>使用位置</summary>' + uses.join('') + '</details>' : '') +
+        '<section class="paper-block card-relations"><div class="relation-heading"><h2>关联图谱' +
+        (edges.length ? ' <small>' + edges.length + '</small>' : '') + '</h2>' +
+        (edges.length ? b('查看图谱', 'graph:' + i) : '') + '</div>' +
+        edges.map(({edge,peer,arrow}) => row('<span>' + esc(edge.label) + ' ' + arrow + '　' +
+          esc(model.cards[peer].name) + '</span>', 'card:' + peer)).join('') +
+        (canLink ? b('＋ 建立新关系','edge:' + i,'add-relation') : '<p class="muted">再写一张知识卡，即可建立关系。</p>') + '</section>';
     }
     if (page === 'graph') {
-      const arms = (incoming) =>
-        model.edges
-          .map((edge, k) => {
-            if (incoming ? edge.to !== i : edge.from !== i) return '';
-            const id = incoming ? edge.from : edge.to;
-            return (
-              '<div class="graph-arm">' +
-              (incoming ? b(esc(model.cards[id].name), 'card:' + id) : '') +
-              b(esc(edge.label) + ' ↓', 'edgeOptions:' + k, 'relation') +
-              (incoming ? '' : b(esc(model.cards[id].name), 'card:' + id)) +
-              '</div>'
-            );
-          })
-          .join('');
-      html =
-        '<div class="graph-canvas"><div class="graph-tier">' +
-        arms(true) +
-        '</div><h1>' +
-        esc(c.name) +
-        '</h1><div class="graph-tier">' +
-        arms(false) +
-        '</div></div>' +
-        (model.cards.filter((card) => !card.deleted).length > 1
-          ? b('＋ 建立关系', 'edge:' + i, 'leaf')
-          : '<p class="muted">再写一张卡片，就可以建立关系。</p>');
+      a.className = 'knowledge graph-page';
+      const edges = cardEdges(i);
+      const belongs = themeUses(i).map(({theme,index,k}) =>
+        b('属于 · ' + esc(theme.title) + ' / ' + esc(theme.branches[k]), 'branch:' + index + ':' + k, 'graph-location')).join('');
+      html = '<div class="graph-canvas">' + b(esc(c.name),'card:' + i,'graph-hub') +
+        '<div class="graph-branches">' + edges.map(({edge,index,peer,arrow}) =>
+          '<div class="relation-path"><div class="relation-wire">' + b(esc(edge.label) +
+          ' ' + (arrow === '↔' ? '↕' : arrow === '→' ? '↓' : '↑'), 'edgeOptions:' + index, 'relation-label') +
+          '</div>' + b(esc(model.cards[peer].name),'card:' + peer,'graph-peer') +
+          (edge.note ? '<p>' + esc(edge.note) + '</p>' : '') + '</div>'
+        ).join('') + '</div>' + belongs +
+        (model.cards.some((card, id) => id !== i && !card.deleted)
+          ? b('＋ 建立关系', 'edge:' + i, 'add-relation') : '') + '</div>';
     }
     if (page === 'flow') { a.className = 'knowledge sop-page'; html = sopPage(model.sops[v.id ?? 0], v); }
     a.innerHTML = html;
@@ -1066,6 +1144,7 @@
     }
     if (cmd === 'mapCards') {
       const ids = theme.links[v.leaf] || [];
+      if (ids.length === 1) { go('card', { id: ids[0] }); return; }
       overlay(
         '知识卡片',
         ids.map((id) => row(esc(model.cards[id].name), 'openMapCard:' + id)).join('') +
@@ -1090,15 +1169,7 @@
     }
     if (cmd === 'edgeOptions') {
       const edge = model.edges[k];
-      sopForm(
-        '编辑关系',
-        sopFormField('label', '关系名称', edge.label, true) + b('移除关系', 'dropEdge:' + k),
-        (d) => {
-          if (!d.label) return false;
-          edge.label = d.label;
-          return true;
-        },
-      );
+      edgeEditor(edge.from, k);
       return;
     }
     if (cmd === 'dropEdge') {
@@ -1200,6 +1271,7 @@
       overlay(
         '主题操作',
         row('添加出处', 'sources') +
+          (theme.links[v.leaf]?.length ? row('解除卡片关联', 'unlinkList') : '') +
           (v.leaf >= 0 ? row('删除选中分支', 'dropBranch') : '') +
           row('删除主题', 'dropTheme'),
       );
@@ -1300,27 +1372,7 @@
       return;
     }
     if (cmd === 'edge') {
-      overlay(
-        '从「' + esc(model.cards[k].name) + '」建立关系',
-        '<form><label class="field"><span>关系名称</span><input required placeholder="例如：依赖"></label><label class="field"><span>目标卡片</span><select>' +
-          model.cards
-            .map((c, i) =>
-              i === k || c.deleted ? '' : '<option value="' + i + '">' + esc(c.name) + '</option>',
-            )
-            .join('') +
-          '</select></label><button class="primary">保存关系</button></form>',
-      );
-      q('form').onsubmit = (e) => {
-        e.preventDefault();
-        const label = q('form input').value.trim(),
-          to = Number(q('select').value);
-        if (!label) return;
-        if (!model.edges.some((x) => x.from === k && x.to === to && x.label === label))
-          model.edges.push({ from: k, to, label });
-        save();
-        dialog.close();
-        render();
-      };
+      edgeEditor(k);
       return;
     }
     if (cmd === 'attach') {
@@ -1339,17 +1391,20 @@
           esc(c?.name || '') +
           '"></label><label class="field"><span>我的理解</span><textarea id="body" required>' +
           esc(c?.body || '') +
-          '</textarea></label><div class="actions"><button class="primary">保存</button></div></form>',
+          '</textarea></label><label class="field"><span>知识类型（选填）</span><select id="card-type"><option value="">未指定</option>' +
+          [...cardTypes.keys()].map(type => '<option' + (c?.category === type ? ' selected' : '') + '>' + type + '</option>').join('') +
+          '</select></label><div class="actions"><button class="primary">保存</button></div></form>',
       );
       q('form').onsubmit = (e) => {
         e.preventDefault();
         const name = q('#name').value.trim(),
           body = q('#body').value.trim();
         if (!name || !body) return;
+        const category = q('#card-type').value;
         if (cmd === 'new') {
           if (v.page === 'mind') theme.links[v.leaf].push(model.cards.length);
-          model.cards.push({ id: uid(), name, body });
-        } else Object.assign(model.cards[k], { name, body });
+          model.cards.push({ id: uid(), name, body, category });
+        } else Object.assign(model.cards[k], { name, body, category });
         save();
         dialog.close();
         render();
