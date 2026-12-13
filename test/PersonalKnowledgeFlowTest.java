@@ -45,7 +45,7 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("mapChild");fill("[name=title]","怎么核验证据？");submit();
         action("mapSibling");fill("[name=title]","怎样迁移应用？");submit();
         h.js("kq(\u0027.map-fit\u0027).click()");tapMap("mapBranchFold:-1");Thread.sleep(300);check(h.js("!kq('[data-action=\\\"mapNode:0\\\"]')").equals("true"),"Branch handle collapses descendants");
-        tapMap("mapBranchFold:-1");Thread.sleep(300);tapMap("mapNode:0");tapMap("mapNode:0");until("!!kq(\u0027form input[name=title]\u0027)");action("close");action("mapNode:0");action("new");
+        tapMap("mapBranchFold:-1");Thread.sleep(300);tapMap("mapNode:0");tapMap("mapNode:0");until("!!kq(\u0027form input[name=title]\u0027)");check(h.js("kq('.mind-inline input').selectionStart===kq('.mind-inline input').value.length&&!kq('dialog').open").equals("true"),"Rename focuses the end of the inline title");submit();action("mapNode:0");action("new");
         check(h.js("!!kq('#name')&&!!kq('#body')").equals("true"),"A leaf opens the first card editor in one tap");
         fill("#name","核验出处");fill("#body","回到材料核对论据");submit();
         action("mapNode:1");action("link:1");action("attach:0");

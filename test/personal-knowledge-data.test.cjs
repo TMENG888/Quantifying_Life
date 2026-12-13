@@ -133,3 +133,15 @@ test('snapping a subtree to a later parent preserves card references, order and 
   theme.parents[0]=1;
   assert.throws(()=>K.validate(data));
 });
+
+test('saved topic widths survive restore and follow the correct node after deletion', () => {
+  const data = source(), theme = data.themes[0];
+  theme.branches.push('另一个分支'); theme.links.push([]); theme.parents.push(-1);
+  theme.rootWidth = 160; theme.branchWidths = [220,null,105];
+  const restored = K.merge(K.empty(),data).themes[0];
+  K.removeBranch(restored,0);
+  assert.deepEqual(restored.branchWidths,[105]);
+  assert.equal(restored.rootWidth,160);
+  theme.branchWidths[1] = -1;
+  assert.throws(() => K.validate(data));
+});

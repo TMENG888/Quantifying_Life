@@ -52,6 +52,8 @@
         (ids(s.sessions) && s.sessions.every((r) => version(r.snapshot) && numbers.has(r.snapshot.number))))
     );
   }
+  const minNodeWidth = 36, maxNodeWidth = 640;
+  const validWidth = w => Number.isInteger(w) && w >= minNodeWidth && w <= maxNodeWidth;
   function branchOrder(theme) {
     return theme.branchOrder ?? theme.branches.map((_, i) => i);
   }
@@ -93,6 +95,7 @@
     const ids = new Map(keep.map((old, i) => [old,i]));
     const order = branchOrder(theme).filter(i => ids.has(i)).map(i => ids.get(i));
     const parents = keep.map(i => ids.get(theme.parents?.[i]) ?? -1);
+    if (theme.branchWidths) theme.branchWidths = keep.map(i => theme.branchWidths[i] ?? null);
     if (theme.rootSides) theme.rootSides = keep.map(i => theme.rootSides[i] ?? null);
     delete theme.branchOffsets;
     Object.assign(theme,{branches:keep.map(i => theme.branches[i]), links:keep.map(i => theme.links[i]), parents, branchOrder:order});
@@ -117,6 +120,9 @@
           t.branches.every(str) &&
           t.links.every((group) => list(group) && group.every((i) => index(i, cards))) &&
           validTree(t) &&
+          (t.rootWidth == null || validWidth(t.rootWidth)) &&
+          (t.branchWidths == null || (list(t.branchWidths) && t.branchWidths.length <= t.branches.length &&
+            t.branchWidths.every(w => w == null || validWidth(w)))) &&
           (t.branchOffsets == null || (list(t.branchOffsets) && t.branchOffsets.length <= t.branches.length &&
             t.branchOffsets.every(p => p == null || (obj(p) && Number.isFinite(p.x) && Number.isFinite(p.y))))) &&
           list(t.sources) &&
@@ -212,7 +218,7 @@
     }
     return out;
   }
-  const api = { empty, validate, merge, groupWorkflows, removeVersion, branchOrder, branchFamily, moveBranch, removeBranch };
+  const api = { empty, validate, merge, groupWorkflows, removeVersion, branchOrder, branchFamily, moveBranch, removeBranch, minNodeWidth, maxNodeWidth };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PersonalKnowledgeData = api;
 })(globalThis);

@@ -575,7 +575,9 @@
       tools = q('.mind-tools');
     const data = root.PersonalKnowledgeData;
     const parent = theme.parents || [], draft = v.branchDraft;
-    const draftId = draft ? theme.branches.length : null;
+    const renaming = draft?.renameId != null;
+    const draftId = draft && !renaming ? theme.branches.length : null;
+    const editingId = renaming ? draft.renameId : draftId;
     function groupChildren(order, parents) {
       const groups = new Map();
       for (const id of order) {
@@ -586,7 +588,7 @@
       return groups;
     }
     const order = data.branchOrder(theme).slice();
-    if (draft) {
+    if (draftId != null) {
       const after = draft.after == null ? -1 : order.indexOf(draft.after);
       order.splice(after < 0 ? order.length : after+1, 0, draftId);
     }
@@ -607,7 +609,7 @@
     const branchColors = ['#3a8c8b', '#d0a258', '#7885c4', '#d86a6a', '#497954'];
     const relatedCards = new Set(model.edges.flatMap(edge => [edge.from, edge.to]));
     function node(id, depth, color, measureOnly = false) {
-      const editing = id === draftId;
+      const editing = id === editingId;
       const el = document.createElement(editing ? 'form' : 'button');
       el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
       el.dataset.action = 'mapNode:' + id;
@@ -638,6 +640,11 @@
       const type = theme.links[id]?.map(index => model.cards[index].category).find(category => cardTypes.has(category));
       if (type) color = cardTypes.get(type);
       el.style.setProperty('--branch-color', color);
+      const linked = theme.links[id]?.length || 0;
+      el.classList.toggle('with-card', !!linked && !editing);
+      const width = (editing ? draft.width : null) ?? (id === -1 ? theme.rootWidth : theme.branchWidths?.[id]);
+      if (width != null) el.style.setProperty('--node-width',width + 'px');
+      el.classList.toggle('sized',width != null);
       if (measureOnly) {
         world.append(el);
         const size = {w:el.offsetWidth, h:el.offsetHeight};
@@ -659,7 +666,32 @@
         world.append(toggle);
       }
       world.append(el);
-      const result = { id, el, color, toggle, dir: 1, depth, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, span: 0, kids: [] };
+      let card, grip;
+      if (linked && !draft) {
+        card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'mind-card-mark';
+        card.dataset.glyph = 'document';
+        card.dataset.action = 'mapCards';
+        card.dataset.node = id;
+        card.setAttribute('aria-label','查看「' + title + '」关联的' + linked + '张知识卡');
+        card.title = card.getAttribute('aria-label');
+        if (id === selected) card.classList.add('selected');
+        world.append(card);
+      }
+      if (!draft || editing) {
+        grip = document.createElement('div');
+        grip.className = 'mind-width-grip';
+        grip.dataset.node = id;
+        grip.setAttribute('role','slider');
+        grip.setAttribute('aria-label','调整「' + title + '」宽度');
+        grip.setAttribute('aria-valuemin',linked ? 96 : data.minNodeWidth);
+        grip.setAttribute('aria-valuemax',data.maxNodeWidth);
+        grip.tabIndex = id === selected ? 0 : -1;
+        grip.classList.toggle('selected',id === selected || editing);
+        world.append(grip);
+      }
+      const result = { id, el, card, grip, color, toggle, dir: 1, depth, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, span: 0, kids: [] };
       nodes.set(id, result);
       return result;
     }
@@ -692,26 +724,39 @@
       place(root,sides[1],-1);
       return links;
     }
-    const links = layout(children,rootSides,folded,node);
-    let left = Infinity,
-      right = -Infinity,
-      top = Infinity,
-      bottom = -Infinity;
-    for (const n of nodes.values()) {
-      n.el.style.left = n.x + 'px';
-      n.el.style.top = n.y + 'px';
-      left = Math.min(left, n.x - n.w / 2);
-      right = Math.max(right, n.x + n.w / 2);
-      if (n.toggle) {
-        const handleX = n.x + n.dir * (n.w / 2 + 26);
-        n.toggle.style.left = handleX + 'px';
-        n.toggle.style.top = n.y + 'px';
-        left = Math.min(left, handleX - 24);
-        right = Math.max(right, handleX + 24);
+    let links = layout(children,rootSides,folded,node);
+    let left, right, top, bottom;
+    function positionNodes() {
+      left = top = Infinity;
+      right = bottom = -Infinity;
+      for (const n of nodes.values()) {
+        n.el.style.left = n.x + 'px';
+        n.el.style.top = n.y + 'px';
+        const edge = n.x+n.w/2;
+        if (n.card) {
+          n.card.style.left = (edge-22) + 'px';
+          n.card.style.top = n.y + 'px';
+        }
+        if (n.grip) {
+          n.grip.style.left = edge + 'px';
+          n.grip.style.top = n.y + 'px';
+          n.grip.setAttribute('aria-valuenow',n.w);
+        }
+        left = Math.min(left, n.x - n.w / 2);
+        right = Math.max(right, n.x + n.w / 2);
+        if (n.toggle) {
+          const handleX = n.x + n.dir * (n.w / 2 + 26);
+          n.toggle.style.left = handleX + 'px';
+          n.toggle.style.top = n.y + 'px';
+          left = Math.min(left, handleX - 24);
+          right = Math.max(right, handleX + 24);
+        }
+        top = Math.min(top, n.y - n.h / 2);
+        bottom = Math.max(bottom, n.y + n.h / 2);
       }
-      top = Math.min(top, n.y - n.h / 2);
-      bottom = Math.max(bottom, n.y + n.h / 2);
+      for (const [a,b] of links) b.edge = connection(a,b);
     }
+    positionNodes();
     function fit() {
       const z = Math.max(
         0.12,
@@ -740,7 +785,6 @@
       path.bezierCurveTo(mid, a.y, mid, b.y, end, b.y);
       return path;
     }
-    for (const [a, b] of links) b.edge = connection(a, b);
     let drag = null;
     function paint() {
       const { x, y, z } = v.camera,
@@ -772,27 +816,8 @@
         ctx.stroke(connection(drag.parent, { w:drag.previewWidth, x:drag.x, y:drag.y }));
         ctx.restore();
       }
-      if (bubble) {
-        const n = nodes.get(selected);
-        const cx = x + n.x * z, cy = y + n.y * z;
-        bubble.hidden = cx < 0 || cx > w || cy < 0 || cy > h - 65;
-        bubble.style.left = Math.max(8, Math.min(w - bubble.offsetWidth - 8, cx - bubble.offsetWidth / 2)) + 'px';
-        bubble.style.top = (cy - n.h * z / 2 > 54 ? cy - n.h * z / 2 - 51 : cy + n.h * z / 2 + 6) + 'px';
-      }
       board.classList.toggle('overview', z < 0.65);
       world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')';
-    }
-    const linked = theme.links[selected]?.length || 0;
-    let bubble;
-    if (linked && !draft) {
-      bubble = document.createElement('button');
-      bubble.className = 'node-card-bubble';
-      bubble.dataset.action = 'mapCards';
-      bubble.dataset.glyph = 'document';
-      bubble.title = linked === 1 ? '查看知识卡' : '查看 ' + linked + ' 张知识卡';
-      bubble.setAttribute('aria-label', bubble.title);
-      if (linked > 1) bubble.textContent = String(linked);
-      board.append(bubble);
     }
     const hasCards = model.cards.some(card => !card.deleted);
     tools.innerHTML =
@@ -810,9 +835,17 @@
       tools.hidden = true;
       board.finishDraft = (cancel = false, redraw = true) => {
         if (v.branchDraft !== draft) return;
-        const title = nodes.get(draftId).el.elements.title.value.trim();
+        const title = nodes.get(editingId).el.elements.title.value.trim();
         delete v.branchDraft;
-        if (!cancel && title) {
+        if (!cancel && title && draft.width != null) storeWidth(editingId,draft.width);
+        if (renaming) {
+          rememberAnchor(editingId);
+          if (!cancel && title && (title !== nodes.get(editingId).el.title || draft.width != null)) {
+            if (editingId === -1) theme.title = title;
+            else theme.branches[editingId] = title;
+            save();
+          }
+        } else if (!cancel && title) {
           theme.parents ??= [];
           theme.parents[draftId] = draft.parent;
           theme.branches.push(title);
@@ -840,6 +873,18 @@
       }
       delete v.foldAnchor;
     }
+    function rememberAnchor(id) {
+      const n = nodes.get(id);
+      v.foldAnchor = {id, x:v.camera.x+n.x*v.camera.z, y:v.camera.y+n.y*v.camera.z};
+    }
+    const rename = tools.querySelector('[data-action=mapRename]');
+    rename.onclick = event => {
+      event.stopPropagation();
+      rememberAnchor(selected);
+      v.camera.z = Math.max(1,v.camera.z);
+      v.branchDraft = {renameId:selected, text:selected === -1 ? theme.title : theme.branches[selected]};
+      render();
+    };
     function toggleBranch(id, keyboard) {
       const n = nodes.get(id);
       if (!n?.toggle) return;
@@ -873,7 +918,17 @@
       paint();
     };
     paint();
-    if (draft) nodes.get(draftId).el.elements.title.focus({preventScroll:true});
+    if (draft) {
+      const n = nodes.get(editingId), input = n.el.elements.title;
+      if (renaming) {
+        const half = Math.min(n.w*v.camera.z/2 + 6,board.clientWidth/2);
+        const cx = n.x*v.camera.z + v.camera.x;
+        v.camera.x += Math.max(half,Math.min(board.clientWidth-half,cx))-cx;
+        paint();
+      }
+      input.focus({preventScroll:true});
+      input.setSelectionRange(input.value.length,input.value.length);
+    }
     let lastWidth = board.clientWidth, lastHeight = board.clientHeight;
     const ro = new ResizeObserver(() => {
       if (!board.isConnected) {
@@ -899,7 +954,87 @@
       if (drag) drag.ghost.remove();
       drag = null;
     }
-    board.dispose = () => { clearDrag(); ro.disconnect(); cancelAnimationFrame(paintFrame); };
+    let resizing = null, widthFrame = 0;
+    board.dispose = () => { clearDrag(); ro.disconnect(); cancelAnimationFrame(paintFrame); cancelAnimationFrame(widthFrame); };
+    function applyWidth(n, width, anchor) {
+      const fixed = width != null;
+      n.el.classList.toggle('sized',fixed);
+      if (fixed) n.el.style.setProperty('--node-width',width+'px');
+      else n.el.style.removeProperty('--node-width');
+      n.w = n.el.offsetWidth;
+      n.h = n.el.offsetHeight;
+      links = layout(children,rootSides,folded,id => nodes.get(id));
+      positionNodes();
+      v.camera.x = anchor.left - (n.x-n.w/2)*v.camera.z;
+      v.camera.y = anchor.cy - n.y*v.camera.z;
+      paint();
+    }
+    function widthAnchor(n) {
+      return {left:v.camera.x+(n.x-n.w/2)*v.camera.z, cy:v.camera.y+n.y*v.camera.z};
+    }
+    function storeWidth(id,width) {
+      if (id === -1) theme.rootWidth = width;
+      else { theme.branchWidths ??= []; theme.branchWidths[id] = width; }
+    }
+    function saveWidth(n) {
+      if (draft) { draft.width = n.w; return; }
+      storeWidth(n.id,n.w);
+      save();
+    }
+    function clampedWidth(n, width) {
+      return Math.min(data.maxNodeWidth,Math.max(draft ? 120 : n.card ? 96 : data.minNodeWidth,Math.round(width)));
+    }
+    function updateWidth(clientX) {
+      if (!resizing) return;
+      const {n,x,width,anchor} = resizing;
+      const dx = clientX-x;
+      if (!resizing.changed && Math.abs(dx)<3) return;
+      const next = clampedWidth(n,width+dx/v.camera.z);
+      if (next === n.w) return;
+      resizing.changed = true;
+      applyWidth(n,next,anchor);
+    }
+    for (const n of nodes.values()) {
+      const grip = n.grip;
+      if (!grip) continue;
+      grip.onpointerdown = e => {
+        if (!e.isPrimary || e.button !== 0 || fingers.size || resizing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        delete v.lastMapTap;
+        resizing = {n,id:e.pointerId,x:e.clientX,width:n.w,anchor:widthAnchor(n),
+          previous:draft?.width ?? (n.id === -1 ? theme.rootWidth : theme.branchWidths?.[n.id])};
+        grip.setPointerCapture(e.pointerId);
+      };
+      grip.onpointermove = e => {
+        if (resizing?.id !== e.pointerId) return;
+        resizing.latest = e.clientX;
+        if (!widthFrame) widthFrame = requestAnimationFrame(() => {
+          widthFrame = 0;
+          if (resizing) updateWidth(resizing.latest);
+        });
+      };
+      grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = e => {
+        if (resizing?.id !== e.pointerId) return;
+        e.stopPropagation();
+        cancelAnimationFrame(widthFrame); widthFrame = 0;
+        if (e.type === 'pointerup') updateWidth(e.clientX);
+        const done = resizing; resizing = null;
+        if (e.type !== 'pointerup') {
+          if (done.changed) applyWidth(n,done.previous,done.anchor);
+          return;
+        }
+        v.handledMapPointer = true;
+        if (done.changed) saveWidth(n);
+        if (!draft && v.leaf !== n.id) { v.leaf = n.id; render(); }
+      };
+      grip.onkeydown = e => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const next = clampedWidth(n,n.w+(e.key === 'ArrowRight' ? 8 : -8));
+        if (next !== n.w) { applyWidth(n,next,widthAnchor(n)); saveWidth(n); }
+      };
+    }
     function edgeAt(point) {
       const {x, y, z} = v.camera;
       const ctx = canvas.getContext('2d');
@@ -1061,12 +1196,13 @@
     }
     board.addEventListener('contextmenu', e => { if (!draft) e.preventDefault(); });
     board.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('.map-fit,.node-card-bubble,.mind-inline') || fingers.size >= 2) return;
+      if (resizing || e.button !== 0 || e.target.closest('.map-fit,.mind-card-mark,.mind-width-grip,.mind-inline') || fingers.size >= 2) return;
       if (draft) { v.handledMapPointer = true; board.finishDraft(); return; }
       if (!fingers.size) {
         moved = false;
         two = false;
         pressNode = e.target.closest('.mind-node,.mind-fold')?.dataset.action;
+        if (pressNode) e.preventDefault();
       }
       fingers.set(e.pointerId, local(e));
       if (fingers.size === 2) {
@@ -1412,8 +1548,10 @@
       return;
     }
     if (cmd === 'mapCards') {
+      v.leaf = Number(el.dataset.node);
       const ids = theme.links[v.leaf] || [];
       if (ids.length === 1) { go('card', { id: ids[0] }); return; }
+      render();
       overlay(
         '知识卡片',
         ids.map((id) => row(esc(model.cards[id].name), 'openMapCard:' + id)).join('') +
@@ -1492,26 +1630,6 @@
       v.folded = v.folded.filter(id => id !== parent);
       v.focus = true;
       render();
-      return;
-    }
-    if (cmd === 'mapRename') {
-      const id = v.leaf, old = id === -1 ? theme.title : theme.branches[id];
-      overlay('修改名称', '<form><label class="field"><span>主题名称</span><input name="title" required autocomplete="off" value="' +
-        esc(old) + '"></label><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></form>');
-      const input = q('form input');
-      input.focus();
-      input.select();
-      q('form').onsubmit = event => {
-        event.preventDefault();
-        const title = input.value.trim();
-        if (!title) return;
-        if (id === -1) theme.title = title;
-        else theme.branches[id] = title;
-        v.focus = true;
-        save();
-        dialog.close();
-        render();
-      };
       return;
     }
     if (cmd === 'themeMenu') {
@@ -1861,6 +1979,10 @@
       const view = stack.at(-1);
       delete view.handledMapPointer;
       if (!event.target.closest('.mind-node')) delete view.lastMapTap;
+    }, true);
+    // A touch double-tap may synthesize a mouse press over the newly mounted input.
+    shadow.addEventListener('mousedown', event => {
+      if (stack.at(-1).handledMapPointer && event.target.closest('.mind-inline')) event.preventDefault();
     }, true);
     shadow.addEventListener('click', event => {
       const view = stack.at(-1);
