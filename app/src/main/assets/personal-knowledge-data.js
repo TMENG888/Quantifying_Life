@@ -24,6 +24,8 @@
   function validSop(s) {
     if (
       !str(s.title) ||
+      (s.lastVersion != null && (!Number.isSafeInteger(s.lastVersion) || s.lastVersion < 1)) ||
+      (s.mergedIds != null && (!list(s.mergedIds) || !s.mergedIds.every(id))) ||
       !list(s.versions) ||
       !s.versions.length ||
       !s.versions.every(version) ||
@@ -71,6 +73,8 @@
           t.links.every((group) => list(group) && group.every((i) => index(i, cards))) &&
           (!t.parents ||
             (list(t.parents) && t.parents.every((p, i) => p == null || p === -1 || index(p, i)))) &&
+          (t.branchOffsets == null || (list(t.branchOffsets) && t.branchOffsets.length <= t.branches.length &&
+            t.branchOffsets.every(p => p == null || (obj(p) && Number.isFinite(p.x) && Number.isFinite(p.y))))) &&
           list(t.sources) &&
           t.sources.every(validSource),
       ) ||
@@ -81,6 +85,56 @@
     )
       throw Error('个人知识备份含有无效的节点、引用或流程版本');
     return m;
+  }
+  // Earlier installations could create multiple workflow records with the same name.
+  // Keep both editions when a version number was reused for different content.
+  function groupWorkflows(data) {
+    const groups = new Map(), keep = [];
+    for (const source of data.sops) {
+      const name = source.title.trim();
+      const target = groups.get(name);
+      if (!target) { groups.set(name, source); keep.push(source); continue; }
+      const numbers = new Map(), sessions = new Map();
+      const versionNumbers = source.versions.slice().sort((a,b) => a.number - b.number);
+      let highest = Math.max(...target.versions.map(v => v.number), ...versionNumbers.map(v => v.number));
+      for (const v of versionNumbers) {
+        const copy = {...v, parent:numbers.get(v.parent) ?? null};
+        const existing = target.versions.find(other => other.number === v.number);
+        if ((copy.parent != null && copy.parent >= copy.number) || existing && JSON.stringify({...existing,parent:existing.parent ?? null}) !== JSON.stringify(copy))
+          copy.number = ++highest;
+        numbers.set(v.number, copy.number);
+        if (!existing || copy.number !== v.number) target.versions.push(copy);
+      }
+      for (const session of source.sessions || []) {
+        target.sessions ??= [];
+        let sessionId = session.id;
+        for (let i = 1; target.sessions.some(s => s.id === sessionId); i++)
+          sessionId = 'merged_' + i + '_' + session.id.slice(0,96);
+        sessions.set(session.id, sessionId);
+        const snap = session.snapshot;
+        target.sessions.push({...session,id:sessionId,snapshot:{...snap,number:numbers.get(snap.number),parent:numbers.get(snap.parent) ?? null}});
+      }
+      target.history.push(...source.history.map(h => ({...h,version:numbers.get(h.version),sessionId:sessions.get(h.sessionId)})));
+      target.active = numbers.get(source.active);
+      target.versions.sort((a,b) => a.number-b.number);
+      if (source.job) target.job = true;
+      target.lastVersion = Math.max(highest, target.lastVersion || 0, source.lastVersion || 0);
+      target.mergedIds = [...new Set([...(target.mergedIds || []),source.id,...(source.mergedIds || [])])];
+    }
+    if (keep.length === data.sops.length) return false;
+    data.sops = keep;
+    return true;
+  }
+  function removeVersion(sop, number) {
+    const removed = sop.versions.find(v => v.number === number);
+    if (!removed || sop.versions.length === 1) return false;
+    sop.lastVersion = Math.max(sop.lastVersion || 0,...sop.versions.map(v => v.number));
+    sop.versions = sop.versions.filter(v => v !== removed);
+    for (const v of sop.versions) if (v.parent === number) v.parent = removed.parent ?? null;
+    sop.history = sop.history.filter(h => h.version !== number);
+    if (sop.sessions) sop.sessions = sop.sessions.filter(s => s.snapshot.number !== number);
+    if (sop.active === number) sop.active = removed.parent ?? Math.max(...sop.versions.map(v => v.number));
+    return true;
   }
   function merge(existing, incoming) {
     validate(incoming);
@@ -98,8 +152,9 @@
     for (const t of incoming.themes)
       if (!themes.has(t.id))
         out.themes.push({ ...t, links: t.links.map((group) => group.map((i) => map[i])) });
-    const sops = new Set(out.sops.map((s) => s.id));
-    for (const s of incoming.sops) if (!sops.has(s.id)) out.sops.push(s);
+    const sops = new Set(out.sops.flatMap(s => [s.id, ...(s.mergedIds || [])]));
+    for (const s of incoming.sops) if (!sops.has(s.id)) out.sops.push(JSON.parse(JSON.stringify(s)));
+    groupWorkflows(out);
     const key = (e) => JSON.stringify(e.mutual
       ? [Math.min(e.from,e.to), Math.max(e.from,e.to), e.label, true]
       : [e.from,e.to,e.label]),
@@ -113,7 +168,7 @@
     }
     return out;
   }
-  const api = { empty, validate, merge };
+  const api = { empty, validate, merge, groupWorkflows, removeVersion };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PersonalKnowledgeData = api;
 })(globalThis);

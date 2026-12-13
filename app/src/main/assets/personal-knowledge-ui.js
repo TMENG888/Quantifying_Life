@@ -225,12 +225,31 @@
           '<details><summary>可选统计</summary><label><input type="checkbox" name="job" style="width:auto"> 统计投递与回复</label></details>',
         (d) => {
           if (!d.title) return false;
+          if (model.sops.some(s => s.title.trim() === d.title)) {
+            const input = q('dialog [name=title]');
+            input.setCustomValidity('已有同名 SOP，可在其中添加版本');
+            input.reportValidity();
+            input.oninput = () => input.setCustomValidity('');
+            return false;
+          }
           const id = model.sops.push(makeSop(d.title, d.goal, !!d.job)) - 1;
           go('flow', { id });
           return true;
         },
       );
       return;
+    }
+    if (cmd === 'sopDropFlow' || cmd === 'sopDropFlowConfirm') {
+      const item = model.sops[k];
+      if (!item) return;
+      if (cmd === 'sopDropFlow') {
+        sopPanel('删除「' + esc(item.title) + '」？', '<p>将删除这个工作流的全部 ' + item.versions.length +
+          ' 个版本和 ' + item.history.length + ' 条反馈。</p>' + b('取消','close') + b('删除工作流','sopDropFlowConfirm:' + k));
+        return;
+      }
+      model.sops.splice(k, 1);
+      stack = [{page:'knowledge', shelf:'flows'}];
+      dialog.close(); save(); render(); return;
     }
     const sop = model.sops[v.id ?? 0],
       ver = sopActive(sop);
@@ -281,21 +300,35 @@
       sopPanel(
         'SOP 版本',
         '<div class="sop-versions">' + sop.versions.slice().reverse().map(version =>
-          '<button type="button" class="sop-version-row" data-action="sopSwitch:' + version.number +
+          '<div class="sop-version-item"><button type="button" class="sop-version-row" data-action="sopSwitch:' + version.number +
           '" aria-pressed="' + (version.number === sop.active) + '"><strong>V' + version.number + '</strong><span>' +
           version.steps.length + ' 个环节' + (version.parent ? ' · 源自 V' + version.parent : '') +
-          '</span></button>').join('') + '</div><div class="sop-version-tools">' +
+          '</span></button>' + icon('trash','删除 V' + version.number,'sopDropVersion:' + version.number) +
+          '</div>').join('') + '</div><div class="sop-version-tools">' +
           icon('new-card','新建空白版本','sopBlank') + icon('copy','复制 V' + ver.number,'sopCopy') +
           (sop.versions.length > 1 ? icon('compare','对比版本','sopCompare') : '') +
           icon('edit','编辑版本目标','sopGoal') + '</div>',
       );
       return;
     }
+    if (cmd === 'sopDropVersion' || cmd === 'sopDropVersionConfirm') {
+      if (!sop.versions.some(item => item.number === k)) return;
+      if (sop.versions.length === 1) { sopActions('sopDropFlow',v.id,v); return; }
+      if (cmd === 'sopDropVersion') {
+        const count = sop.history.filter(item => item.version === k).length;
+        sopPanel('删除 V' + k + '？', '<p>将删除这一版的环节和 ' + count + ' 条反馈。</p>' +
+          b('取消','sopVersions') + b('删除版本','sopDropVersionConfirm:' + k));
+        return;
+      }
+      PersonalKnowledgeData.removeVersion(sop,k);
+      v.openStep = null;
+      dialog.close(); save(); render(); sopActions('sopVersions',0,v); return;
+    }
     if (cmd === 'sopCopy' || cmd === 'sopBlank') {
       const copying = cmd === 'sopCopy';
       const fresh = copying ? sopCopy(ver) : { goal: '', steps: [] };
       if (!copying) v.openStep = null;
-      fresh.number = Math.max(...sop.versions.map((x) => x.number)) + 1;
+      fresh.number = Math.max(sop.lastVersion || 0,...sop.versions.map((x) => x.number)) + 1;
       fresh.parent = copying ? ver.number : null;
       sop.versions.push(fresh);
       sop.active = fresh.number;
@@ -509,6 +542,7 @@
       dialog.close();
       return true;
     }
+    if (qIfReady()?.finishDraft) { qIfReady().finishDraft(); return true; }
     if (stack.length > 1) {
       stack.pop();
       render();
@@ -543,11 +577,14 @@
       tools = q('.mind-tools');
     const parent = theme.parents || [],
       children = new Map();
-    theme.branches.forEach((_, id) => {
-      const p = parent[id] ?? -1;
+    const draft = v.branchDraft;
+    const draftId = draft ? theme.branches.length : null;
+    function addChild(id, p) {
       if (!children.has(p)) children.set(p, []);
       children.get(p).push(id);
-    });
+    }
+    theme.branches.forEach((_, id) => addChild(id, parent[id] ?? -1));
+    if (draft) addChild(draftId, draft.parent);
     v.leaf ??= -1;
     v.folded ??= [];
     const selected = v.leaf,
@@ -557,19 +594,34 @@
     const branchColors = ['#3a8c8b', '#d0a258', '#7885c4', '#d86a6a', '#497954'];
     const relatedCards = new Set(model.edges.flatMap(edge => [edge.from, edge.to]));
     function node(id, depth, color) {
-      const el = document.createElement('button');
+      const editing = id === draftId;
+      const el = document.createElement(editing ? 'form' : 'button');
       el.className = 'mind-node ' + (id === -1 ? 'root' : depth > 1 ? 'deep' : '');
       el.dataset.action = 'mapNode:' + id;
       el.setAttribute('aria-pressed', String(id === selected));
       const title = id === -1 ? theme.title : theme.branches[id];
-      const label = document.createElement('span');
-      label.textContent = title;
-      el.append(label);
+      if (editing) {
+        delete el.dataset.action;
+        el.classList.add('mind-inline');
+        el.innerHTML = '<input name="title" aria-label="主题名称" placeholder="主题名称" autocomplete="off" enterkeyhint="done"><button type="submit" data-glyph="check" title="完成" aria-label="完成"></button>';
+        const input = el.elements.title;
+        input.value = draft.text;
+        input.oninput = () => { draft.text = input.value; };
+        input.onkeydown = event => {
+          if (event.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Escape') { event.preventDefault(); board.finishDraft(true); }
+        };
+        el.onsubmit = event => { event.preventDefault(); board.finishDraft(); };
+      } else {
+        const label = document.createElement('span');
+        label.textContent = title;
+        el.append(label);
+      }
       if (theme.links[id]?.some(card => relatedCards.has(card))) {
         el.classList.add('has-relations');
         el.setAttribute('aria-label', title + '，含关联图谱');
       }
-      el.title = title;
+      el.title = title || '';
       const type = theme.links[id]?.map(index => model.cards[index].category).find(category => cardTypes.has(category));
       if (type) color = cardTypes.get(type);
       el.style.setProperty('--branch-color', color);
@@ -608,8 +660,14 @@
         k.x = n.x + direction * (n.w / 2 + k.w / 2 + 52);
         k.y = y + k.span / 2;
         y += k.span;
-        links.push([n, k, direction]);
-        place(k, k.kids, direction);
+        const offset = theme.branchOffsets?.[k.id];
+        if (offset) {
+          k.x = n.x + offset.x;
+          k.y = n.y + offset.y;
+          k.dir = k.x < n.x ? -1 : 1;
+        }
+        links.push([n, k]);
+        place(k, k.kids, k.dir);
       }
     }
     const root = node(-1, 0, branchColors[0]),
@@ -648,13 +706,24 @@
       };
     }
     function focusNode() {
-      const n = nodes.get(selected);
+      const n = nodes.get(draftId ?? selected);
       if (!n) return;
       const c = v.camera;
-      c.z = Math.max(c.z, 0.88);
+      c.z = Math.max(c.z, draft ? 1 : 0.88);
       c.x = board.clientWidth / 2 - c.z * n.x;
       c.y = board.clientHeight / 2 - c.z * n.y;
     }
+    function connection(a, b) {
+      const dir = b.x < a.x ? -1 : 1;
+      const start = a.x + dir * a.w / 2, end = b.x - dir * b.w / 2;
+      const mid = (start + end) / 2;
+      const path = new Path2D();
+      path.moveTo(start, a.y);
+      path.bezierCurveTo(mid, a.y, mid, b.y, end, b.y);
+      return path;
+    }
+    for (const [a, b] of links) b.edge = connection(a, b);
+    let drag = null;
     function paint() {
       const { x, y, z } = v.camera,
         w = board.clientWidth,
@@ -671,19 +740,19 @@
       ctx.clearRect(0, 0, w, h);
       ctx.translate(x, y);
       ctx.scale(z, z);
-      for (const [a, b, dir] of links) {
-        const start = a.x + (dir * a.w) / 2,
-          end = b.x - (dir * b.w) / 2,
-          mid = (start + end) / 2;
-        ctx.beginPath();
-        const sourceY = a.y;
-        const targetY = b.y;
-        ctx.moveTo(start, sourceY);
-        ctx.bezierCurveTo(mid, sourceY, mid, targetY, end, targetY);
+      for (const [a, b] of links) {
         ctx.lineWidth = a.id === -1 ? 1.8 : 1.5;
         ctx.lineCap = 'round';
         ctx.strokeStyle = b.color;
-        ctx.stroke();
+        ctx.stroke(b.edge);
+      }
+      if (drag) {
+        ctx.save();
+        ctx.strokeStyle = drag.node.color;
+        ctx.lineWidth = 1.5 / z;
+        ctx.setLineDash([5 / z, 4 / z]);
+        ctx.stroke(connection(drag.parent, { ...drag.node, x: drag.x, y: drag.y }));
+        ctx.restore();
       }
       if (bubble) {
         const n = nodes.get(selected);
@@ -697,7 +766,7 @@
     }
     const linked = theme.links[selected]?.length || 0;
     let bubble;
-    if (linked) {
+    if (linked && !draft) {
       bubble = document.createElement('button');
       bubble.className = 'node-card-bubble';
       bubble.dataset.action = 'mapCards';
@@ -719,6 +788,24 @@
             hasCards ? 'link:' + selected : 'new',
           )
         : '');
+    if (draft) {
+      tools.hidden = true;
+      board.finishDraft = (cancel = false, redraw = true) => {
+        if (v.branchDraft !== draft) return;
+        const title = nodes.get(draftId).el.elements.title.value.trim();
+        delete v.branchDraft;
+        if (!cancel && title) {
+          theme.parents ??= [];
+          theme.parents[draftId] = draft.parent;
+          theme.branches.push(title);
+          theme.links.push([]);
+          v.leaf = draftId;
+          v.focus = true;
+          save();
+        }
+        if (redraw) render();
+      };
+    }
     if (!v.camera) {
       fit();
       if (v.camera.z < 0.88) {
@@ -766,6 +853,7 @@
       paint();
     };
     paint();
+    if (draft) nodes.get(draftId).el.elements.title.focus({preventScroll:true});
     let lastWidth = board.clientWidth, lastHeight = board.clientHeight;
     const ro = new ResizeObserver(() => {
       if (!board.isConnected) {
@@ -783,7 +871,62 @@
     function schedulePaint() {
       if (!paintFrame) paintFrame = requestAnimationFrame(() => { paintFrame = 0; paint(); });
     }
-    board.dispose = () => { ro.disconnect(); cancelAnimationFrame(paintFrame); };
+    let holdTimer, panFrame;
+    function clearHold() { clearTimeout(holdTimer); }
+    function clearDrag() {
+      clearHold();
+      cancelAnimationFrame(panFrame);
+      if (drag) drag.ghost.remove();
+      drag = null;
+    }
+    board.dispose = () => { clearDrag(); ro.disconnect(); cancelAnimationFrame(paintFrame); };
+    function edgeAt(point) {
+      const {x, y, z} = v.camera;
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.resetTransform();
+      ctx.lineWidth = 22 / z;
+      const match = links.find(([, b]) => ctx.isPointInStroke(b.edge, (point.x-x)/z, (point.y-y)/z));
+      ctx.restore();
+      return match?.[1];
+    }
+    function positionPreview(point) {
+      const c = v.camera;
+      drag.x = (point.x - c.x) / c.z + drag.grabX;
+      drag.y = (point.y - c.y) / c.z + drag.grabY;
+      drag.ghost.style.left = drag.x + 'px';
+      drag.ghost.style.top = drag.y + 'px';
+      drag.pointer = point;
+    }
+    function panNearEdge() {
+      if (!drag) return;
+      const speed = (p, size) => p < 28 ? Math.min(8, (28-p)/4) : p > size-28 ? -Math.min(8, (p-size+28)/4) : 0;
+      const dx = speed(drag.pointer.x, board.clientWidth), dy = speed(drag.pointer.y, board.clientHeight);
+      if (dx || dy) {
+        v.camera.x += dx; v.camera.y += dy;
+        positionPreview(drag.pointer);
+        paint();
+      }
+      panFrame = requestAnimationFrame(panNearEdge);
+    }
+    function beginDrag(n, point) {
+      if (!board.isConnected || fingers.size !== 1 || moved) return;
+      const ghost = document.createElement('div');
+      ghost.className = 'mind-ghost';
+      ghost.style.width = n.w + 'px';
+      ghost.style.height = n.h + 'px';
+      ghost.style.setProperty('--branch-color', n.color);
+      ghost.setAttribute('aria-hidden', 'true');
+      world.append(ghost);
+      const c = v.camera;
+      drag = { node:n, parent:nodes.get(parent[n.id] ?? -1), ghost,
+        grabX:n.x-(point.x-c.x)/c.z, grabY:n.y-(point.y-c.y)/c.z };
+      positionPreview(point);
+      delete v.lastMapTap;
+      moved = true;
+      paint();
+      panFrame = requestAnimationFrame(panNearEdge);
+    }
     const fingers = new Map();
     let base = null,
       moved = false,
@@ -805,24 +948,34 @@
     function zoom(z) {
       return Math.min(2.5, Math.max(0.12, z));
     }
+    board.addEventListener('contextmenu', e => { if (!draft) e.preventDefault(); });
     board.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('.map-fit,.node-card-bubble') || fingers.size >= 2) return;
+      if (e.button !== 0 || e.target.closest('.map-fit,.node-card-bubble,.mind-inline') || fingers.size >= 2) return;
+      if (draft) { v.handledMapPointer = true; board.finishDraft(); return; }
       if (!fingers.size) {
         moved = false;
         two = false;
         pressNode = e.target.closest('.mind-node,.mind-fold')?.dataset.action;
       }
       fingers.set(e.pointerId, local(e));
-      if (fingers.size === 2) { two = true; delete v.lastMapTap; }
+      if (fingers.size === 2) {
+        clearDrag(); schedulePaint(); two = true; delete v.lastMapTap;
+      } else {
+        const point = local(e);
+        const n = pressNode?.startsWith('mapNode:') ? nodes.get(Number(pressNode.split(':')[1])) : edgeAt(point);
+        if (n && n.id >= 0) holdTimer = setTimeout(() => beginDrag(n, point), 440);
+      }
       board.setPointerCapture(e.pointerId);
       reset();
     });
     board.addEventListener('pointermove', (e) => {
       if (!fingers.has(e.pointerId)) return;
       fingers.set(e.pointerId, local(e));
+      if (drag) { positionPreview(local(e)); schedulePaint(); return; }
       const cur = measure(),
         c = base.camera;
       if (!two && !moved && Math.hypot(cur.x - base.x, cur.y - base.y) < 5) return;
+      clearHold();
       moved = true;
       delete v.lastMapTap;
       const z = base.dist > 0 ? zoom((c.z * cur.dist) / base.dist) : c.z;
@@ -831,6 +984,24 @@
     });
     function end(e) {
       if (!fingers.delete(e.pointerId)) return;
+      clearHold();
+      if (drag) {
+        if (e.type === 'pointerup') {
+          positionPreview(local(e));
+          const {node, parent, x, y} = drag;
+          v.handledMapPointer = true;
+          if (Math.hypot(x-node.x, y-node.y) * v.camera.z < 2) {
+            clearDrag(); schedulePaint(); return;
+          }
+          theme.branchOffsets ??= [];
+          theme.branchOffsets[node.id] = {x:x-parent.x, y:y-parent.y};
+          v.leaf = node.id;
+          clearDrag();
+          save();
+          render();
+        } else { clearDrag(); schedulePaint(); }
+        return;
+      }
       if (fingers.size) {
         reset();
         return;
@@ -956,7 +1127,8 @@
         : page === 'mind'
           ? icon('more', '主题操作', 'themeMenu')
           : page === 'flow'
-            ? b('V' + model.sops[i].active, 'sopVersions', 'sop-version')
+            ? '<button type="button" class="sop-version" data-action="sopVersions" aria-label="选择版本，当前 V' + model.sops[i].active +
+              '">V' + model.sops[i].active + '</button>'
           : page === 'card'
             ? icon('more', '卡片操作', 'cardMenu')
             : '<i></i>';
@@ -996,7 +1168,11 @@
       } else if (shelf === 'cards') {
         html += model.cards.map((card, k) => (card.deleted ? '' : row(esc(card.name), 'card:' + k))).join('');
       } else {
-        html += model.sops.map((s, i) => row('<span>' + esc(s.title) + '<small class="entry-meta">V' + s.active + ' · ' + sopActive(s).steps.length + ' 个环节</small></span>', 'flow:' + i)).join('');
+        html += '<div class="sop-list">' + model.sops.map((s, i) =>
+          '<div class="sop-swipe" data-goal-row>' +
+          '<button type="button" class="goal-row-delete" data-action="sopDropFlow:' + i + '" data-glyph="trash" aria-label="删除工作流「' + esc(s.title) + '」" tabindex="-1" aria-hidden="true"></button>' +
+          '<div class="goal-item">' + b('<span>' + esc(s.title) + '<small class="entry-meta">' + s.versions.length + ' 个版本</small></span>', 'flow:' + i, 'entry goal-item-body') +
+          '</div></div>').join('') + '</div>';
       }
     }
     if (page === 'knowledge' && !hasEntries)
@@ -1083,13 +1259,15 @@
     }
     if (page === 'flow') { a.className = 'knowledge sop-page'; html = sopPage(model.sops[v.id ?? 0], v); }
     a.innerHTML = html;
+    const sopList = q('.sop-list');
+    if (sopList) root.GoalTaskSwipe.bind(sopList, {rightward:true});
     const search = q('#knowledge-search');
     if (search) {
       search.value = v.query || '';
       search.oninput = () => {
         v.query = search.value;
         for (const el of a.querySelectorAll('.entry'))
-          el.hidden = !el.textContent.toLowerCase().includes(v.query.trim().toLowerCase());
+          (el.closest('.sop-swipe') || el).hidden = !el.textContent.toLowerCase().includes(v.query.trim().toLowerCase());
       };
       search.oninput();
     }
@@ -1189,6 +1367,7 @@
             links.push(theme.links[i]);
             parents.push(map.get(parent) ?? -1);
           });
+          if (theme.branchOffsets) theme.branchOffsets = [...map.keys()].map(i => theme.branchOffsets[i] ?? null);
           Object.assign(theme, { branches: names, links, parents });
           v.leaf = -1;
           v.folded = [];
@@ -1212,35 +1391,27 @@
       go('card', { id: k });
       return;
     }
-    if (cmd === 'mapChild' || cmd === 'mapSibling' || cmd === 'mapRename') {
-      const id = v.leaf,
-        renaming = cmd === 'mapRename';
-      const old = renaming ? (id === -1 ? theme.title : theme.branches[id]) : '';
-      overlay(
-        renaming ? '修改名称' : cmd === 'mapChild' ? '添加子主题' : '添加同级主题',
-        '<form><label class="field"><span>主题名称</span><input name="title" required autocomplete="off" value="' +
-          esc(old) +
-          '"></label><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></form>',
-      );
+    if (cmd === 'mapChild' || cmd === 'mapSibling') {
+      const parent = cmd === 'mapChild' ? v.leaf : (theme.parents?.[v.leaf] ?? -1);
+      v.branchDraft = { parent, text:'' };
+      v.folded = v.folded.filter(id => id !== parent);
+      v.focus = true;
+      render();
+      return;
+    }
+    if (cmd === 'mapRename') {
+      const id = v.leaf, old = id === -1 ? theme.title : theme.branches[id];
+      overlay('修改名称', '<form><label class="field"><span>主题名称</span><input name="title" required autocomplete="off" value="' +
+        esc(old) + '"></label><button class="primary" title="保存" data-glyph="check"><span class="action-caption">保存</span></button></form>');
       const input = q('form input');
       input.focus();
       input.select();
-      q('form').onsubmit = (e) => {
-        e.preventDefault();
+      q('form').onsubmit = event => {
+        event.preventDefault();
         const title = input.value.trim();
         if (!title) return;
-        if (renaming) {
-          if (id === -1) theme.title = title;
-          else theme.branches[id] = title;
-        } else {
-          theme.parents ??= [];
-          const parentId = cmd === 'mapChild' ? id : (theme.parents[id] ?? -1);
-          v.leaf = theme.branches.length;
-          theme.parents[v.leaf] = parentId;
-          theme.branches.push(title);
-          theme.links.push([]);
-          v.folded = v.folded.filter((k) => k !== parentId);
-        }
+        if (id === -1) theme.title = title;
+        else theme.branches[id] = title;
         v.focus = true;
         save();
         dialog.close();
@@ -1249,6 +1420,7 @@
       return;
     }
     if (cmd === 'themeMenu') {
+      qIfReady()?.finishDraft?.();
       overlay(
         '主题操作',
         row('添加出处', 'sources') +
@@ -1418,6 +1590,7 @@
         .then((row) => {
           revision = row.revision;
           model = row.data ? PersonalKnowledgeData.validate(row.data) : PersonalKnowledgeData.empty();
+          if (PersonalKnowledgeData.groupWorkflows(model)) save();
         })
         .finally(() => {
           loading = null;
@@ -1670,6 +1843,7 @@
     restored,
     leave() {
       navObserver?.disconnect();
+      qIfReady()?.finishDraft?.(false, false);
       qIfReady()?.dispose?.();
       if (dialog?.open) dialog.close();
     },

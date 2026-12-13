@@ -698,3 +698,20 @@ dialog.sop-sheet::before {content:'';display:block;width:32px;height:4px;margin:
 .sop-version-tools {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .sop-version-tools button {font-size:.875rem;min-height:46px;border:1px solid var(--line)}
 @media(max-width:350px){.sop-petals>div{grid-template-columns:1fr;gap:2px}}
+
+.mind-tools[hidden] { display:none }
+.mind-node.mind-inline {display:flex;align-items:center;gap:4px;width:174px;max-width:none;padding:3px 4px 3px 10px;background:white;border:2px solid var(--branch-color);z-index:2}
+.mind-inline input {flex:1;min-width:0;width:0;margin:0;padding:4px 0;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;user-select:text}
+.mind-inline button[data-glyph] {min-width:42px;min-height:44px;padding:6px;background:transparent;color:var(--green)}
+.mind-ghost {position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;border:2px dashed var(--branch-color);border-radius:9px;background:color-mix(in srgb,var(--branch-color) 10%,transparent);pointer-events:none;z-index:3}
+
+.sop-swipe {position:relative;overflow:hidden;touch-action:pan-y}
+.sop-swipe .goal-row-delete {position:absolute;inset:0 auto 0 0;width:76px;border-radius:0;background:#a63737;color:white}
+.sop-swipe .goal-item {position:relative;background:white;transition:transform 170ms ease-out}
+.sop-swipe.is-open .goal-item {transform:translateX(76px)}
+.sop-swipe.is-dragging .goal-item {transition:none}
+.sop-version-item {display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line)}
+.sop-version-item .sop-version-row {flex:1;min-width:0;border:0}
+.sop-version-item button[data-glyph] {flex:none;background:transparent;color:var(--mute)}
+.sop-swipe .entry {padding-inline:10px}
+@media(prefers-reduced-motion:reduce){.sop-swipe .goal-item{transition:none}}

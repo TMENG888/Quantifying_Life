@@ -82,3 +82,38 @@ test('restoring a reciprocal relationship preserves its note, type and card cate
   data.edges[1] = {...mutual, from: 1, to: 0};
   assert.deepEqual(K.merge(restored, data).edges, restored.edges);
 });
+
+test('manual branch placement survives restore and invalid offsets are rejected', () => {
+  const data = source(), theme = data.themes[0];
+  theme.branchOffsets = [null, {x:-145.75, y:32}];
+  assert.deepEqual(K.merge(K.empty(), data).themes[0].branchOffsets, theme.branchOffsets);
+  for (const invalid of [[{x:Infinity, y:0}], [{x:0}], [null,null,null]]) {
+    theme.branchOffsets = invalid;
+    assert.throws(() => K.validate(data));
+  }
+});
+
+test('legacy workflows consolidate without losing colliding versions or feedback snapshots', () => {
+  const data = JSON.parse(JSON.stringify(source()));
+  const later = JSON.parse(JSON.stringify(data.sops[0]));
+  later.id = 'second';
+  later.versions[0].goal = '另一个目标';
+  later.versions[1].steps[0].standard = '修改后的环节';
+  data.sops.push(later);
+  assert.equal(K.groupWorkflows(data),true);
+  const merged = K.validate(data).sops[0];
+  assert.equal(data.sops.length,1);
+  assert.deepEqual(merged.versions.map(v => v.number),[1,2,3,4]);
+  assert.equal(merged.versions[3].parent,3);
+  assert.equal(merged.active,4);
+  assert.deepEqual(merged.history.map(h => h.version),[1,3]);
+  assert.equal(new Set(merged.sessions.map(s => s.id)).size,2);
+  assert.deepEqual(K.merge(data,{...K.empty(),sops:[later]}),data);
+  assert.equal(K.removeVersion(merged,3),true);
+  assert.equal(merged.versions.at(-1).parent,null);
+  assert.equal(K.removeVersion(merged,4),true);
+  assert.equal(merged.active,2);
+  assert.equal(merged.lastVersion,4);
+  assert.equal(merged.history.length,1);
+  K.validate(data);
+});
