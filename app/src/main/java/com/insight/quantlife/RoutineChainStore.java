@@ -108,7 +108,19 @@ public final class RoutineChainStore {
         ContentValues row=new ContentValues();String key=value.getString("chainId"),date=value.getString("date");row.put("chain_id",key);row.put("date",date);row.put("payload",value.toString());
         if(exists)db.update("routine_days",row,"chain_id=? AND date=?",new String[]{key,date});else db.insertOrThrow("routine_days",null,row);
     }
-    private static JSONObject check(SQLiteDatabase db,JSONObject request,long now,boolean checked)throws Exception{
+    private static long makeupTime(JSONObject request, LocalDate requested, LocalDate today, ZoneId zone, long now)throws Exception{
+        LocalDate actual=date(request,"actualDate");
+        if(!actual.equals(requested)&&!actual.equals(today))throw new Exception("请选择该节点所属的日期");
+        Object time=request.opt("actualTime");
+        if(!(time instanceof String)||!((String)time).matches("([01][0-9]|2[0-3]):[0-5][0-9]"))throw new Exception("请选择实际打卡时间");
+        LocalDateTime local=actual.atTime(LocalTime.parse((String)time));
+        ZonedDateTime zoned=local.atZone(zone);
+        if(!zoned.toLocalDateTime().equals(local))throw new Exception("所选时间不存在");
+        long at=zoned.toInstant().toEpochMilli();
+        if(at>now)throw new Exception("补卡时间不能晚于现在");
+        return at;
+    }
+    private static JSONObject check(SQLiteDatabase db,JSONObject request,long now,String command)throws Exception{
         String key=id(request,"id",false),eventId=id(request,"eventId",false);LocalDate requested=date(request,"date");ZoneId zone=ZoneId.systemDefault();LocalDate today=Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
         if(!requested.equals(today)&&!requested.equals(today.minusDays(1)))throw new Exception("仅能修改今天或昨晚仍在进行中的作息打卡");
         JSONObject snapshot=day(db,key,requested.toString());boolean exists=snapshot!=null;
@@ -122,8 +134,13 @@ public final class RoutineChainStore {
             long until=today.atTime(LocalTime.parse(boundary.getJSONObject(0).getString("time"))).atZone(zone).toInstant().toEpochMilli();
             if(selected!=events.length()-1||now>=until)throw new Exception("昨日事项已经结束，不能再修改打卡");
         }
-        if(checked&&event.isNull("checkedAt")){if(!exists&&dayCount(db)>=MAX_DAYS)throw new Exception("作息历史已达到保存上限");event.put("checkedAt",now);writeDay(db,snapshot,exists);}
-        else if(!checked&&!event.isNull("checkedAt")){event.put("checkedAt",JSONObject.NULL);writeDay(db,snapshot,true);}
+        if(command.equals("uncheck")){
+            if(!event.isNull("checkedAt")){event.put("checkedAt",JSONObject.NULL);writeDay(db,snapshot,true);}
+        }else if(event.isNull("checkedAt")){
+            if(!exists&&dayCount(db)>=MAX_DAYS)throw new Exception("作息历史已达到保存上限");
+            long at=command.equals("makeup")?makeupTime(request,requested,today,zone,now):now;
+            event.put("checkedAt",at);writeDay(db,snapshot,exists);
+        }
         return new JSONObject().put("day",snapshot);
     }
     public static JSONObject execute(SQLiteDatabase db,JSONObject request)throws Exception{
@@ -139,7 +156,7 @@ public final class RoutineChainStore {
                 Object month=request.opt("month");if(!(month instanceof String)||!((String)month).matches("[0-9]{4}-[0-9]{2}"))throw new Exception("历史月份须为 YYYY-MM");YearMonth parsed;try{parsed=YearMonth.parse((String)month);if(parsed.getYear()<1)throw new Exception();}catch(Exception invalid){throw new Exception("历史月份无效");}
                 JSONObject result=new JSONObject().put("days",days(db,parsed.atDay(1).toString(),parsed.atEndOfMonth().toString()));db.setTransactionSuccessful();return result;
             }
-            if(command.equals("check")||command.equals("uncheck")){JSONObject result=check(db,request,now,command.equals("check"));db.setTransactionSuccessful();return result;}
+            if(command.equals("check")||command.equals("makeup")||command.equals("uncheck")){JSONObject result=check(db,request,now,command);db.setTransactionSuccessful();return result;}
             LinkedHashMap<String,JSONObject> items=rows(db);JSONObject savedDay=null;
             if(command.equals("save")){
                 JSONObject input=request.optJSONObject("chain");if(input==null)throw new Exception("缺少作息方案");JSONObject item=canonical(input);String key=item.getString("id");JSONObject prior=items.get(key);long previous=prior==null?0:prior.getLong("updatedAt");

@@ -41,7 +41,12 @@
  function currentFault(){return historyFault||monthErrors.get(dateKey().slice(0,7))||monthErrors.get(yesterday().slice(0,7))||'';}
  function checkLabel(checked,current=false){if(!historyReady())return currentFault()?'打卡记录读取失败':'正在读取打卡记录';return checked!=null?`${current?'进行中':'已打卡'} · ${exact(checked)}`:current?'待打卡':'计划中';}
  function historyReady(){return months.has(dateKey().slice(0,7))&&months.has(yesterday().slice(0,7))&&!partialMonths.has(dateKey().slice(0,7))&&!partialMonths.has(yesterday().slice(0,7))&&!currentFault();}
- function checkButton(id,event,date,checked,label){const done=checked!=null;return `<button type="button" class="routine-check ${done?'is-checked':''}" data-routine-check="${esc(id)}" data-chain="${esc(id)}" data-event="${esc(event)}" data-date="${date}" data-routine-action="${done?'uncheck':'check'}" data-event-id="${esc(event)}" data-event-date="${date}" data-checked="${done?'yes':'no'}" ${busy||!historyReady()?'disabled':''} data-glyph="${done?'undo':'attendance'}" title="${label||(done?'取消打卡':'打卡')}"><span class="action-caption">${label||(done?'取消打卡':'打卡')}</span></button>`;}
+ function checkButton(id,event,date,checked){
+  const done=checked!=null,disabled=busy||!historyReady()?'disabled':'';
+  const attrs=`data-event-id="${esc(event)}" data-event-date="${date}" ${disabled}`;
+  const main=`<button type="button" class="routine-check ${done?'is-checked':''}" data-routine-check="${esc(id)}" data-chain="${esc(id)}" data-event="${esc(event)}" data-date="${date}" data-routine-action="${done?'uncheck':'check'}" ${attrs} data-checked="${done?'yes':'no'}" ${done?'data-glyph="undo" title="取消打卡" aria-label="取消打卡"':''}>${done?'':'打卡'}</button>`;
+  return done?main:`<div class="routine-check-actions">${main}<button type="button" class="routine-check routine-makeup" data-routine-makeup="${esc(id)}" ${attrs}>补卡</button></div>`;
+ }
  function homeAction(){const chain=items().find(c=>c.id===snapshot().defaultId),s=status(chain);return `${s&&s.canCheck!==false?checkButton(chain.id,s.current.id,s.date,s.checkedAt):''}${currentFault()?'<button type="button" data-routine-history-retry title="重新读取" data-glyph="reload"><span class="action-caption">重新读取</span></button>':''}`;}
  function homeHeading(){
   if(!snapshot().defaultId)return '<button type="button" id="routine-home-calendar" data-glyph="calendar" title="作息打卡日历"><span class="action-caption">作息打卡日历</span></button>';
@@ -78,16 +83,46 @@
  function trimMonths(){const keep=new Set([dateKey().slice(0,7),yesterday().slice(0,7),calendarMonth]);while(months.size>6){const key=[...months.keys()].find(k=>!keep.has(k));if(!key)break;months.delete(key);partialMonths.delete(key);}}
  function ensureHistory(force=false){if(!active())return Promise.resolve();const needed=new Set([dateKey().slice(0,7),yesterday().slice(0,7)]);if(calendarOpen)needed.add(calendarMonth||dateKey().slice(0,7));return Promise.all([...needed].map(month=>loadMonth(month,force)));}
  function cacheDay(day){const month=day.date.slice(0,7);if(!months.has(month))partialMonths.add(month);const list=months.get(month)||[],rest=list.filter(v=>v.chainId!==day.chainId||v.date!==day.date);months.set(month,[...rest,day]);monthErrors.delete(month);historyFault='';}
- async function check(button){
-  if(busy||!historyReady())return;const id=button.dataset.routineCheck,eventId=button.dataset.eventId,date=button.dataset.eventDate,undo=button.dataset.routineAction==='uncheck';
+ function openMakeup(button){
+  if(busy||!historyReady())return;
+  const {routineMakeup:id,eventId,eventDate:date}=button.dataset,today=dateKey();
+  const plan=daySnapshot(id,date)||items().find(c=>c.id===id);
+  const event=plan?.events.find(item=>item.id===eventId);
+  if(!event||event.checkedAt!=null)return;
+  const dates=date===today?'':`<label>实际日期<select id="routine-actual-date"><option value="${date}">昨日 · ${date}</option><option value="${today}">今日 · ${today}</option></select></label>`;
+  e.editorFrame('补卡',`<form id="routine-makeup-form">
+   <p><strong>${esc(event.title)}</strong><span>计划 ${date} · ${event.time}</span></p>
+   ${dates}<label>实际打卡时间<input type="time" id="routine-actual-time" required value="${event.time}"></label>
+   <div id="routine-makeup-error" role="alert"></div>
+   <button type="submit" class="primary full">确认补卡</button></form>`);
+  const form=$('routine-makeup-form'),error=$('routine-makeup-error'),save=form.querySelector('button');
+  form.oninput=()=>{error.textContent='';};
+  form.onsubmit=async ev=>{
+   ev.preventDefault();
+   if(busy)return;
+   const actualDate=$('routine-actual-date')?.value||date,actualTime=$('routine-actual-time').value;
+   save.disabled=true;
+   try{
+    if(await check(button,{actualDate,actualTime})&&form.isConnected)await e.closeEditor();
+   }catch(err){error.textContent=err.message||'补卡失败，请重试';}
+   finally{save.disabled=false;}
+  };
+ }
+ async function check(button,makeup){
+  if(busy||!historyReady())return;
+  const id=button.dataset.routineCheck||button.dataset.routineMakeup,eventId=button.dataset.eventId,date=button.dataset.eventDate,undo=button.dataset.routineAction==='uncheck';
   if(!items().some(chain=>chain.id===id))return;
   if(undo&&!await e.confirm('取消这次打卡？','将移除此节点的实际打卡时间，保留当天计划。','取消打卡'))return;
   busy=true;revision++;const month=date.slice(0,7);monthVersions.set(month,(monthVersions.get(month)||0)+1);lock();
-  try{const result=await e.api('routineChains',{command:undo?'uncheck':'check',id,eventId,date});cacheDay(result.day);e.toast(undo?'已取消打卡':'已打卡');}
-  catch(err){historyFault=err.message||'打卡未完成，请重试';e.toast(historyFault);}
+  try{const result=await e.api('routineChains',{command:makeup?'makeup':undo?'uncheck':'check',id,eventId,date,...makeup});cacheDay(result.day);e.toast(undo?'已取消打卡':makeup?'已补卡':'已打卡');return true;}
+  catch(err){if(makeup)throw err;historyFault=err.message||'打卡未完成，请重试';e.toast(historyFault);}
   finally{busy=false;paint();lock();}
  }
- function bindChecks(){document.querySelectorAll('[data-routine-check]').forEach(button=>button.onclick=()=>e.safe(()=>check(button)));document.querySelectorAll('[data-routine-history-retry]').forEach(button=>button.onclick=()=>{historyFault='';ensureHistory(true);paint();});}
+ function bindChecks(){
+  document.querySelectorAll('[data-routine-check]').forEach(button=>button.onclick=()=>e.safe(()=>check(button)));
+  document.querySelectorAll('[data-routine-makeup]').forEach(button=>button.onclick=()=>openMakeup(button));
+  document.querySelectorAll('[data-routine-history-retry]').forEach(button=>button.onclick=()=>{historyFault='';ensureHistory(true);paint();});
+ }
  function bindCalendar(){
   if($('routine-calendar-toggle'))$('routine-calendar-toggle').onclick=()=>{calendarOpen=!calendarOpen;if(!calendarMonth)calendarMonth=dateKey().slice(0,7);if(!calendarDate)calendarDate=dateKey();paintHistory();ensureHistory();};
   if($('routine-history-month')){$('routine-history-month').onchange=event=>{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value))return;calendarMonth=event.target.value;calendarDate=calendarMonth===dateKey().slice(0,7)?dateKey():calendarMonth+'-01';historyFault='';paintHistory();ensureHistory();};$('routine-history-month').onblur=()=>paintHistory();}
@@ -165,7 +200,7 @@
   if(active?.isConnected&&document.activeElement!==active){active.focus({preventScroll:true});if(selection)active.setSelectionRange(...selection);}
  }
  function addEvent(){if(busy||!draft||draft.events.length>=96)return;syncInputs();const id=uid();draft.events.push({id,time:'',title:''});redraw();const input=document.querySelector(`[data-routine-time="${id}"]`);input?.scrollIntoView?.({block:'nearest',behavior:'auto'});input?.focus();}
- function lock(){const page=$('routine-page');if(page)page.querySelectorAll('button,input').forEach(node=>{node.disabled=busy||(node.id==='routine-add-event'&&draft?.events.length>=96)||(!!node.dataset.routineCheck&&!historyReady());});document.querySelectorAll('[data-routine-check]').forEach(node=>node.disabled=busy||!historyReady());if($('routine-save'))$('routine-save').textContent=busy?'保存中…':'';}
+ function lock(){const page=$('routine-page');if(page)page.querySelectorAll('button,input').forEach(node=>{node.disabled=busy||(node.id==='routine-add-event'&&draft?.events.length>=96);});for(const attr of ['check','makeup'])document.querySelectorAll('[data-routine-'+attr+']').forEach(node=>node.disabled=busy||!historyReady());if($('routine-save'))$('routine-save').textContent=busy?'保存中…':'';}
  function bindOpen(){
   document.querySelectorAll('[data-routine-open]').forEach(button=>button.onclick=()=>{
    if(items().length){if(!snapshot().defaultId)calendarOpen=false;e.go('routines');}else newDraft();

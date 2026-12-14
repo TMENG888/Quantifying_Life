@@ -1,6 +1,31 @@
 const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),R=require('../app/src/main/assets/routine-chain-domain.js');
 const chain=(id='routine')=>({id,name:'日常',events:[{id:'sleep',time:'22:00',title:'睡觉'},{id:'wake',time:'09:00',title:'起床'},{id:'work',time:'09:30',title:'工作'}],updatedAt:0});
 const local=(h,m=0,s=0)=>new Date(2026,11,10,h,m,s),state=(items=[],defaultId='')=>({schemaVersion:1,defaultId,items});
+test('makeup can precede the scheduled time, but only after the node becomes due',()=>{
+ const data={routineChains:state([chain()],'routine')},now=+local(11);
+ const req={command:'makeup',id:'routine',eventId:'work',date:'2026-12-10',actualDate:'2026-12-10',actualTime:'09:10'};
+ assert.throws(()=>R.execute(data,req,+local(9,29)),/计划/);
+ for(const bad of [{actualTime:'11:01'},{actualDate:'2026-12-09'},{actualTime:'24:00'},{actualTime:null},{actualTime:'09:10:30'}])assert.throws(()=>R.execute(data,{...req,...bad},now));
+ assert.equal(data.routineChains.days,undefined);
+ const mark=(payload)=>R.execute(data,{...req,...payload},now).day.events[1];
+ assert.deepEqual(mark({}),{...chain().events[2],checkedAt:+local(9,10)});
+ assert.equal(mark({actualTime:'10:15'}).checkedAt,+local(9,10));
+ const backup=R.execute(data,{command:'export'}),restored={};R.restore(restored,backup);
+ assert.equal(restored.routineChains.days[0].events[1].checkedAt,+local(9,10));
+ assert.equal(mark({command:'uncheck'}).checkedAt,null);
+ assert.equal(mark({command:'check'}).checkedAt,now);
+});
+test('an active overnight node can be made up on either side of midnight',()=>{
+ const req={command:'makeup',id:'routine',eventId:'sleep',date:'2026-12-09'};
+ const data=()=>({routineChains:state([chain()],'routine')});
+ for(const [actualDate,actualTime] of [['2026-12-09','21:45'],['2026-12-10','00:35']]){
+  const args={...req,actualDate,actualTime};
+  const {day}=R.execute(data(),args,+local(1));
+  assert.equal(day.date,req.date);
+  assert.equal(day.events[2].checkedAt,Date.parse(actualDate+'T'+actualTime));
+  assert.throws(()=>R.execute(data(),args,+local(9)));
+ }
+});
 test('validation returns a sorted independent clone without changing source',()=>{
  const source=chain(),before=JSON.stringify(source),result=R.validate(source);assert.equal(JSON.stringify(source),before);assert.deepEqual(result.events.map(e=>e.time),['09:00','09:30','22:00']);result.events[0].title='改变';assert.equal(source.events[1].title,'起床');
  for(const value of [null,{}, {...source,id:'bad id'},{...source,name:' '},{...source,name:'a'.repeat(41)},{...source,updatedAt:-1},{...source,events:[]},{...source,events:Array(97).fill(source.events[0])}])assert.throws(()=>R.validate(value));

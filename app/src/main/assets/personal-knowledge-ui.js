@@ -77,26 +77,28 @@
   function sopPage(sop, v) {
     const ver = sopActive(sop);
     const logs = sop.history.map((r, i) => ({ r, i })).filter(({ r }) => r.version === ver.number);
+    const snapshots = new Map((sop.sessions || []).map(s => [s.id, s.snapshot]));
     const history = logs.length
       ? '<details class="sop-history"><summary>历次反馈 · ' + logs.length + '</summary>' +
-        logs.reverse().map(({ r, i }) =>
-          row('<small>' + esc(r.when ? new Date(r.when).toLocaleString('zh-CN') : '历史反馈') +
-            '</small><span>' + esc(r.note || r.output || '实践反馈') + '</span>', 'sopHistory:' + i)
-        ).join('') + '</details>'
+        logs.reverse().map(({ r, i }) => {
+          const step = snapshots.get(r.sessionId)?.steps.find(s => s.id === r.stepId);
+          return row('<small>' + esc(step?.title || '整个流程') + ' · ' +
+            esc(r.when ? new Date(r.when).toLocaleString('zh-CN') : '历史反馈') +
+            '</small><span>' + esc(r.note || r.output || '实践反馈') + '</span>', 'sopHistory:' + i);
+        }).join('') + '</details>'
       : '';
     const steps = ver.steps.map((step, index) => {
       const open = v.openStep === step.id;
-      const last = index === ver.steps.length - 1;
       const detailsId = 'sop-step-details-' + index;
       const number = String(index + 1).padStart(2, '0');
       const fields = open ? sopFields.slice(1).filter(([key]) => step[key])
         .map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(step[key]) + '</dd></div>').join('') : '';
       const cards = open ? stepCards(step) : '';
-      const tools = open || last
+      const tools = open
         ? '<div class="sop-step-tools">' +
-          (last ? icon('feedback', '记录反馈', 'sopLog', '反馈') : '') +
-          (open ? icon('link', '关联知识卡', 'sopCards:' + index, '关联') +
-            icon('edit', '编辑环节', 'sopEdit:' + index, '编辑') : '') +
+          icon('feedback', '记录反馈', 'sopLog', '反馈') +
+          icon('link', '关联知识卡', 'sopCards:' + index, '关联') +
+          icon('edit', '编辑环节', 'sopEdit:' + index, '编辑') +
           '</div>'
         : '';
       return '<li class="step">' +
@@ -106,14 +108,13 @@
         (!open && step.product ? '<small>产物 · ' + esc(step.product) + '</small>' : '') + '</span></button>' +
         '<div id="' + detailsId + '"' + (open ? ' class="sop-spec">' : ' hidden>') +
         (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
-        (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') + '</div>' +
-        tools + (last ? history : '') + '</li>';
+        (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') + tools + '</div></li>';
     }).join('');
     return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') + '</div>' +
       (steps ? '<ol class="sop-route">' + steps + '</ol>' : '') +
       (ver.steps.length ? icon('add-circle','添加环节','sopAdd') : icon('add-circle','添加第一个环节','sopAdd')) +
-      (ver.steps.length ? '' : history);
+      history;
   }
   function sopDiff(a, bv) {
     const lines = [];
@@ -451,7 +452,8 @@
       '"></label>';
     if (cmd === 'sopLog' || cmd === 'sopFeedbackEdit') {
       const editing = cmd === 'sopFeedbackEdit';
-      if (!editing && !ver.steps.length) return;
+      if (!editing && !ver.steps.some(s => s.id === v.openStep)) return;
+      const selectedId = editing ? r.stepId : v.openStep;
       const snap = editing ? sop.sessions.find((x) => x.id === r.sessionId).snapshot : ver;
       sopForm(
         (editing ? '编辑反馈' : '记录反馈') + ' · V' + ver.number,
@@ -463,7 +465,7 @@
                 '<option value="' +
                 s.id +
                 '" ' +
-                (editing && s.id === r.stepId ? 'selected' : '') +
+                (s.id === selectedId ? 'selected' : '') +
                 '>' +
                 esc(s.title) +
                 '</option>',

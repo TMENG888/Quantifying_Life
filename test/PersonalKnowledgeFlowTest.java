@@ -72,8 +72,12 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
             "return rects.every((r,i)=>r.top===rects[0].top&&r.width>=48&&r.height>=48&&(!i||r.left>=rects[i-1].right));})()").equals("true"),
             "Feedback, link and edit share a single row with separate touch targets");
         action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
-        check(h.js("!!kq('.step:last-child [data-action=sopLog]')&&!kq('.step:first-child [data-action=sopLog]')&&!kq('[data-action=sopStart]')").equals("true"),"Only the final step has a feedback action");
+        check(h.js("!kq('.sop-step-tools')&&!kq('[data-action=sopLog]')").equals("true"),"Collapsed steps hide all actions");
+        action("sopStep:0");action("sopLog");
+        check(h.js("kq('select[name=stepId]').selectedIndex===1&&!!kq('.step:first-child .sop-step-tools')").equals("true"),"First step defaults to itself");
+        action("close");
         action("sopStep:1");action("sopLog");
+        check(h.js("kq('select[name=stepId]').selectedIndex===2").equals("true"),"Feedback follows the expanded step");
         fill("[name=output]","手写问候语");fill("[name=minutes]","32");submit();
         action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
         action("sopVersions");action("sopCompare");

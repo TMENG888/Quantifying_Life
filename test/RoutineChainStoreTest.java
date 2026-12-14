@@ -78,6 +78,14 @@ public final class RoutineChainStoreTest extends Instrumentation {
         save(db,daily());long morning=wall("2026-12-10T09:00:00"),late=wall("2026-12-10T11:12:34");
         JSONObject none=RoutineChainStore.execute(db,mark("uncheck","wake","2026-12-10"),morning).getJSONObject("day");check(none.getJSONArray("events").getJSONObject(0).isNull("checkedAt")&&history(db,"2026-12").getJSONArray("days").length()==0,"Cancelling a never-checked day returns a transient snapshot without storing history");
         rejects(db,()->RoutineChainStore.execute(db,mark("check","work","2026-12-10"),morning),"Future node cannot be checked early");
+        try(SQLiteDatabase sample=SQLiteDatabase.create(null)){
+            save(sample,daily());
+            JSONObject makeup=mark("makeup","work","2026-12-10").put("actualDate","2026-12-10").put("actualTime","09:10");
+            rejects(sample,()->RoutineChainStore.execute(sample,makeup,morning),"Makeup requires a due event");
+            rejects(sample,()->RoutineChainStore.execute(sample,new JSONObject(makeup.toString()).put("actualTime","11:13"),late),"Future makeup is rejected");
+            JSONObject work=RoutineChainStore.execute(sample,makeup,late).getJSONObject("day").getJSONArray("events").getJSONObject(1);
+            check(work.getString("time").equals("09:30")&&work.getLong("checkedAt")==wall("2026-12-10T09:10:00"),"Makeup records an early arrival without changing the plan");
+        }
         rejects(db,()->RoutineChainStore.execute(db,mark("check","wake","2026-12-11"),morning),"Future date cannot be checked");
         rejects(db,()->RoutineChainStore.execute(db,mark("check","wake","2026-12-08"),morning),"Older historical dates cannot be modified");
         JSONObject first=RoutineChainStore.execute(db,mark("check","wake","2026-12-10").put("checkedAt",1).put("now",1),late).getJSONObject("day");

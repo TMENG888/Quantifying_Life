@@ -68,7 +68,7 @@
    return {days:history.filter(day=>day.date.slice(0,7)===payload.month).sort((a,b)=>a.date.localeCompare(b.date)||a.chainId.localeCompare(b.chainId))};
   }
   const clock=Number(now);if(!Number.isSafeInteger(clock)||clock<0||!Number.isFinite(new Date(clock).getTime()))throw Error('当前时间无效');
-  if(command==='check'||command==='uncheck'){
+  if(command==='check'||command==='makeup'||command==='uncheck'){
    const id=identifier(payload.id),eventId=identifier(payload.eventId);dateParts(payload.date);const today=dateKey(new Date(clock)),index=history.findIndex(day=>day.chainId===id&&day.date===payload.date),chain=state.items.find(item=>item.id===id);
    if(index<0&&!chain)throw Error('方案不存在');
    const day=index>=0?history[index]:{chainId:id,chainName:chain.name,date:payload.date,events:chain.events.map(event=>({...event,checkedAt:null}))},event=day.events.find(item=>item.id===eventId);
@@ -78,8 +78,21 @@
    const pastCurrent=payload.date===dateKey(yesterday)&&event.id===day.events.at(-1).id&&clock<occurrence(payload.date,boundary,1);
    if(payload.date!==today&&!pastCurrent)throw Error('只能操作今天或昨晚仍在进行的节点');
    if(event.checkedAt===null&&clock<occurrence(payload.date,event.time))throw Error('尚未到计划时间');
-   if(command==='check'){if(event.checkedAt===null)event.checkedAt=clock;}else event.checkedAt=null;
-   if(index>=0)history[index]=day;else if(command==='check'){if(history.length>=50000)throw Error('作息打卡历史已达上限');history.push(day);}else return {day};
+   if(command==='uncheck')event.checkedAt=null;
+   else if(event.checkedAt===null){
+    let at=clock;
+    if(command==='makeup'){
+     const {actualDate,actualTime}=payload;
+     if(actualDate!==payload.date&&actualDate!==today)throw Error('请选择该节点所属的日期');
+     if(typeof actualTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(actualTime))throw Error('请选择实际打卡时间');
+     at=occurrence(actualDate,actualTime);
+     const local=new Date(at);
+     if(dateKey(local)!==actualDate||local.getHours()*60+local.getMinutes()!==Number(actualTime.slice(0,2))*60+Number(actualTime.slice(3)))throw Error('所选时间不存在');
+     if(at>clock)throw Error('补卡时间不能晚于现在');
+    }
+    event.checkedAt=at;
+   }
+   if(index>=0)history[index]=day;else if(command!=='uncheck'){if(history.length>=50000)throw Error('作息打卡历史已达上限');history.push(day);}else return {day};
    data.routineChains={...state,days:days(history)};return {day:days([day])[0]};
   }
   if(command==='save'){
