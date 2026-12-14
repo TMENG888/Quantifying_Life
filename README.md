@@ -10,13 +10,11 @@
 
 2.x 后续版本沿用这次的签名。Release 内含版本 APK、固定名称 APK、SHA256 校验和及源码提交信息。源码通过 `v<版本号>` 标签对应安装包，APK 不放入 Git 文件历史。
 
-在原签名电脑的项目根目录，用 PowerShell 7 运行以下命令。请先确认本地 `main` 分支没有未提交的改动，且 `%LOCALAPPDATA%\Zhishi\signing-v2` 下保留 2.x 的密钥库和当前用户加密的凭据。
+## 自动发布
 
-```powershell
-git pull --ff-only && ./tools/publish-update.ps1 -Version 2.0.0
-```
+推送到 `main` 会启动 [Zhishi Android](https://github.com/TMENG888/Quantifying_Life/actions/workflows/zhishi.yml)。普通提交和手动运行只做测试、构建和签名验证。发布时同步提高 package.json、package-lock.json、app/build.gradle、tools/build.ps1 和测试中的版本信息，增加 Android versionCode，补齐 `docs/releases/v<版本号>.md`。版本高于现有标签时自动发布，已有版本不会被覆盖。
 
-脚本运行测试，使用原签名构建 APK，再调用 `tools/publish-github.ps1` 校验证书和资源、上传草稿并核对附件后发布。若只需检查已构建的 APK，可使用 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile docs/releases/v2.0.0.md -CheckOnly`。
+构建与签名使用独立的临时机器。签名任务只在 `zhishi-signing` 环境读取 `ZHISHI_KEYSTORE_B64` 和 `ZHISHI_KEYSTORE_PASSWORD`，校验 2.0 证书后结束。发布任务验证源码和 APK 资源一致，先生成草稿，再核对附件哈希并公开。合并到 main 前请审查工作流改动。GitHub Secrets 无法导出，仍需保留离线密钥备份。
 
 ## 历史更新
 

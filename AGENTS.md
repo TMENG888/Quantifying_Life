@@ -10,10 +10,10 @@
 用户已要求：每次知时 App 更新完成后，将对应源码与 APK 发布到 GitHub，替代微信文件传输助手。后续无需重复询问是否发布；不再默认发送微信。
 
 - 仓库：`https://github.com/TMENG888/Quantifying_Life`，分支 `main`。
-- 更新版本号、说明和必要测试后，使用原有本地签名生成 APK，验证对应功能。
+- 更新版本号、说明和必要测试，验证对应功能。2.x 使用与 v2.0.0 一致的签名。
 - 检查发布源码，不纳入密钥、签名文件、用户记录、数据库、构建缓存或本机配置。
-- 将已核对源码提交后，调用 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile <版本说明> -OutputDirectory <E盘交付目录>`。该脚本要求工作区干净、验证 APK 版本/签名/资源后推送源码，并先上传草稿 Release，校验文件哈希再公开发布。
+- 将已核对源码推送到 main，跟进 Zhishi Android 工作流。提升版本号和 versionCode 后由 Actions 构建、签名并调用 tools/publish-github.ps1 校验版本、签名、资源及草稿附件，成功后公开发布。避免并发手动发布同一版本。
 - APK 作为 `v<版本号>` Release 的附件，不提交 APK 二进制到源码仓库。版本附件 `zhishi-<版本号>.apk` 与固定附件 `zhishi-latest.apk` 必须是同一个已测试文件。
 - 固定下载入口：`https://github.com/TMENG888/Quantifying_Life/releases/latest/download/zhishi-latest.apk`。
 - 验证 Release 对应源码提交、已公开、附件可下载；最终回复提供 Release 和固定下载链接。失败时如实说明并提供本地 APK，不声称已经发布；不得覆盖不同内容的已发布版本。
-- 保持本地签名，不上传签名私钥或模型 API Key 到 GitHub / Actions。
+- 2.x 签名仅使用受限的 zhishi-signing 环境 Secrets 或原有本地加密凭据。不得提交密钥或输出到日志、构建附件和 Release，不上传模型 API Key。

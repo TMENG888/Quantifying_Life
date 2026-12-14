@@ -21,9 +21,9 @@ if($LASTEXITCODE -ne 0 -or $origin -notin @("https://github.com/$repo.git","http
 if((& git branch --show-current).Trim() -ne 'main'){throw 'Publish the reviewed main branch only'}
 $head=(& git rev-parse HEAD).Trim()
 if(!$CheckOnly -and @(& git status --porcelain).Count){throw 'Commit the reviewed source before publishing; the release must identify a clean source snapshot'}
-$buildTools=(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'android/build-tools') -Directory | Select-Object -First 1).FullName
-$java=(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'android/jdk') -Directory | Select-Object -First 1).FullName
-$env:JAVA_HOME=$java
+. (Join-Path $PSScriptRoot 'android-paths.ps1')
+$buildTools=$tools
+$env:JAVA_HOME=$javaDir
 $badging=& (Join-Path $buildTools 'aapt2.exe') dump badging $apk
 if($LASTEXITCODE -ne 0 -or !($badging -match "package: name='com\.insight\.quantlife\.v2'.*versionName='$([regex]::Escape($version))'")){throw 'APK package/version does not match source'}
 $gradle=Get-Content -LiteralPath 'app/build.gradle' -Raw
@@ -60,10 +60,17 @@ $metadata=[ordered]@{version=$version;versionCode=[int]$code;sourceCommit=$head;
 
 # Use the existing Git credential manager in memory. Never print or save credentials.
 $env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='Never'
-$credentialLines="protocol=https`nhost=github.com`n`n" | & git credential fill
-if($LASTEXITCODE -ne 0){throw 'GitHub credentials unavailable'}
-$credential=@{};foreach($line in $credentialLines){$pair=$line -split '=',2;if($pair.Length -eq 2){$credential[$pair[0]]=$pair[1]}}
-if(!$credential.password){throw 'GitHub credential manager did not return a token'}
+$ci = $env:GITHUB_ACTIONS -eq 'true'
+if ($ci) {
+    if (!$env:GH_TOKEN -or $env:GITHUB_REPOSITORY -ne $repo -or $env:GITHUB_EVENT_NAME -ne 'push' -or
+        $env:GITHUB_REF -ne 'refs/heads/main' -or $head -ne $env:GITHUB_SHA) { throw 'Invalid release context' }
+    $credential = @{password=$env:GH_TOKEN}
+} else {
+    $credentialLines="protocol=https`nhost=github.com`n`n" | & git credential fill
+    if($LASTEXITCODE -ne 0){throw 'GitHub credentials unavailable'}
+    $credential=@{};foreach($line in $credentialLines){$pair=$line -split '=',2;if($pair.Length -eq 2){$credential[$pair[0]]=$pair[1]}}
+    if(!$credential.password){throw 'GitHub credential manager did not return a token'}
+}
 $headers=@{Authorization='Bearer '+$credential.password;Accept='application/vnd.github+json';'User-Agent'='Zhishi-Release';'X-GitHub-Api-Version'='2022-11-28'}
 $credential.Clear();$credentialLines=$null
 $api="https://api.github.com/repos/$repo"
@@ -77,12 +84,14 @@ function GitHub([string]$Path,[string]$Method='GET',$Body=$null){
 }
 try {
     $repository=GitHub ''
-    if(!$repository.permissions.push){throw 'GitHub repository is not writable'}
+    if(!$ci -and !$repository.permissions.push){throw 'GitHub repository is not writable'}
     $release=$null
     try{$release=GitHub "releases/tags/$tag"}catch{if([int]$_.Exception.Response.StatusCode -ne 404){throw}}
     if($release -and (!$release.draft -or $release.target_commitish -ne $head)){throw 'This version already exists or targets different source; do not overwrite a published release'}
-    & git push origin HEAD:main
-    if($LASTEXITCODE -ne 0){throw 'Source push failed; APK release was not published'}
+    if(!$ci){
+        & git push origin HEAD:main
+        if($LASTEXITCODE -ne 0){throw 'Source push failed; APK release was not published'}
+    }
     $remote=(& git ls-remote origin refs/heads/main) -split '\s+'
     if($remote[0] -ne $head){throw 'Remote source differs from release commit'}
     if(!$release){$release=GitHub 'releases' 'POST' @{tag_name=$tag;target_commitish=$head;name="知时 $version";body=$notes;draft=$true;prerelease=$false}}

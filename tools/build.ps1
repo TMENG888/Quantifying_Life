@@ -1,13 +1,11 @@
-param([string]$Output = '', [string]$BuildDir = 'E:\Codex\work\2026-11-20-chat-input-stress\build')
+param([string]$Output = '', [string]$BuildDir = 'E:\Codex\work\2026-11-20-chat-input-stress\build', [switch]$UnsignedOnly)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 & node (Join-Path $PSScriptRoot 'build-meihua-knowledge.cjs')
 if($LASTEXITCODE -ne 0){throw 'Meihua knowledge snapshot build failed'}
 $build = $BuildDir
-if(!(Test-Path 'E:\')){throw 'E drive is unavailable; build output was not redirected to C.'}
-$javaDir = (Get-ChildItem (Join-Path $PSScriptRoot 'android/jdk') -Directory | Select-Object -First 1).FullName
-$platform = (Get-ChildItem (Join-Path $PSScriptRoot 'android/platform') -Directory | Select-Object -First 1).FullName
-$tools = (Get-ChildItem (Join-Path $PSScriptRoot 'android/build-tools') -Directory | Select-Object -First 1).FullName
+if(!$UnsignedOnly -and !(Test-Path 'E:\')){throw 'E drive is unavailable; build output was not redirected to C.'}
+. (Join-Path $PSScriptRoot 'android-paths.ps1')
 $androidJar = Join-Path $platform 'android.jar'
 $mapJars = @(& (Join-Path $PSScriptRoot 'fetch-map-deps.ps1'))
 $env:JAVA_HOME = $javaDir
@@ -48,6 +46,7 @@ Invoke-Checked (Join-Path $javaDir 'bin/jar.exe') @('cf',(Join-Path $build 'clas
 Invoke-Checked (Join-Path $tools 'd8.bat') (@('--lib',$androidJar,'--min-api','26','--output',(Join-Path $build 'dex'),(Join-Path $build 'classes.jar')) + $mapJars)
 Invoke-Checked (Join-Path $javaDir 'bin/jar.exe') @('uf',(Join-Path $build 'unsigned.apk'),'-C',(Join-Path $build 'dex'),'classes.dex')
 Invoke-Checked (Join-Path $tools 'zipalign.exe') @('-f','-p','4',(Join-Path $build 'unsigned.apk'),(Join-Path $build 'aligned.apk'))
+if ($UnsignedOnly) { return }
 if (!$Output) { $Output = Join-Path $build 'quantlife-2.0.0.apk' }
 & (Join-Path $PSScriptRoot 'sign-apk.ps1') -BuildTools $tools -InputApk (Join-Path $build 'aligned.apk') -OutputApk $Output
 Invoke-Checked (Join-Path $tools 'apksigner.bat') @('verify','--verbose','--print-certs',$Output)

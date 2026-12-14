@@ -1,0 +1,127 @@
+name: Zhishi Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: zhishi-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'TMENG888/Quantifying_Life' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      digest: ${{ steps.apk.outputs.digest }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: version
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^2\.\d+\.\d+$') { throw 'Expected a 2.x release version' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          $latest = git tag --list 'v[0-9]*' --sort=-version:refname | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+          if (!$latest) { throw 'No previous release tag' }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and [version]$version -gt [version]$latest.Substring(1)) {
+            $previous = git show "${latest}:app/build.gradle" | Out-String
+            $old = [regex]::Match($previous,'versionCode\s+(\d+)')
+            $new = [regex]::Match((Get-Content app/build.gradle -Raw),'versionCode\s+(\d+)')
+            if (!$old.Success -or !$new.Success -or [int]$new.Groups[1].Value -le [int]$old.Groups[1].Value) { throw 'Increase versionCode' }
+            if (!(Test-Path "docs/releases/v$version.md")) { throw 'Missing release notes' }
+            "publish=yes" >> $env:GITHUB_OUTPUT
+          }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test --test-reporter=spec test/*.test.cjs
+      - id: apk
+        run: |
+          ./tools/build.ps1 -UnsignedOnly -BuildDir "$env:RUNNER_TEMP/apk"
+          git diff --exit-code
+          "digest=$((Get-FileHash "$env:RUNNER_TEMP/apk/aligned.apk").Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/apk/aligned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: zhishi-signing
+    steps:
+      # This job never checks out or runs project code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+      - name: Check unsigned APK
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          echo "$DIGEST  aligned.apk" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging aligned.apk > badging.txt
+          grep -F "package: name='com.insight.quantlife.v2'" badging.txt
+          grep -F "versionName='$VERSION'" badging.txt
+      - name: Sign with Zhishi 2 key
+        env:
+          KEYSTORE_B64: ${{ secrets.ZHISHI_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ZHISHI_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/zhishi.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias quantlife --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out signed.apk aligned.apk
+      - name: Verify release certificate
+        run: |
+          set -o pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c -p 4 signed.apk
+          "$tools/apksigner" verify --verbose --print-certs signed.apk | tee cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 2bb7e19b559673bf7fd180bde6323c0a59496ed18f2995e49b2571882bd814f1' cert.txt
+      - if: needs.build.outputs.publish == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    needs: [build, sign]
+    if: github.event_name == 'push' && needs.build.outputs.publish == 'yes'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed
+      - name: Check assets and publish verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          ./tools/publish-github.ps1 -BuiltApk "$env:RUNNER_TEMP/signed/signed.apk" -NotesFile "docs/releases/v$env:VERSION.md" -OutputDirectory "$env:RUNNER_TEMP/release"
