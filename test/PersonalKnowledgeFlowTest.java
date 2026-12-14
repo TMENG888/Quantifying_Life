@@ -66,6 +66,11 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("sopAdd");fill("[name=title]","制作简历");submit();
         action("sopAdd");fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
         check(h.js("kq('.step-toggle[aria-expanded=true]')?.dataset.action==='sopStep:1'&&!!kq('.sop-spec')").equals("true"),"Expanded SOP detail identifies the selected step");
+        check(h.js("(()=>{const buttons=kq('.step:last-child .sop-step-tools').querySelectorAll('button');"+
+            "if(Array.from(buttons,b=>b.dataset.action).join(',')!=='sopLog,sopCards:1,sopEdit:1')return false;"+
+            "const rects=Array.from(buttons,b=>b.getBoundingClientRect());"+
+            "return rects.every((r,i)=>r.top===rects[0].top&&r.width>=48&&r.height>=48&&(!i||r.left>=rects[i-1].right));})()").equals("true"),
+            "Feedback, link and edit share a single row with separate touch targets");
         action("sopStep:1");check(h.js("!kq('.step-toggle[aria-expanded=true]')&&!kq('.sop-spec')").equals("true"),"Second tap collapses the step");
         check(h.js("!!kq('.step:last-child [data-action=sopLog]')&&!kq('.step:first-child [data-action=sopLog]')&&!kq('[data-action=sopStart]')").equals("true"),"Only the final step has a feedback action");
         action("sopStep:1");action("sopLog");

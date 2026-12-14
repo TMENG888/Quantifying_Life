@@ -86,23 +86,28 @@
       : '';
     const steps = ver.steps.map((step, index) => {
       const open = v.openStep === step.id;
+      const last = index === ver.steps.length - 1;
       const detailsId = 'sop-step-details-' + index;
       const number = String(index + 1).padStart(2, '0');
       const fields = open ? sopFields.slice(1).filter(([key]) => step[key])
         .map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(step[key]) + '</dd></div>').join('') : '';
       const cards = open ? stepCards(step) : '';
+      const tools = open || last
+        ? '<div class="sop-step-tools">' +
+          (last ? icon('feedback', '记录反馈', 'sopLog', '反馈') : '') +
+          (open ? icon('link', '关联知识卡', 'sopCards:' + index, '关联') +
+            icon('edit', '编辑环节', 'sopEdit:' + index, '编辑') : '') +
+          '</div>'
+        : '';
       return '<li class="step">' +
         '<button class="step-toggle" type="button" data-action="sopStep:' + index + '" aria-expanded="' + open +
         '" aria-controls="' + detailsId + '"><span class="step-index">' + number + '</span>' +
         '<span class="step-caption"><strong>' + esc(step.title) + '</strong>' +
         (!open && step.product ? '<small>产物 · ' + esc(step.product) + '</small>' : '') + '</span></button>' +
         '<div id="' + detailsId + '"' + (open ? ' class="sop-spec">' : ' hidden>') +
-        (open ? (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
-          (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') +
-          '<div class="sop-step-tools">' + icon('link','关联知识卡','sopCards:' + index) +
-          icon('edit','编辑环节','sopEdit:' + index) + '</div>' : '') + '</div>' +
-        (index === ver.steps.length - 1 ? '<div class="sop-feedback">' + icon('feedback','记录反馈','sopLog') +
-          history + '</div>' : '') + '</li>';
+        (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
+        (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') + '</div>' +
+        tools + (last ? history : '') + '</li>';
     }).join('');
     return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
       (ver.goal ? '<p class="sop-goal">' + esc(ver.goal) + '</p>' : '') + '</div>' +
@@ -557,7 +562,7 @@
       '<div class="row"><strong id="knowledge-dialog-title">' + title + '</strong>' + icon('close', '关闭', 'close') + '</div>' + content;
     dialog.showModal();
   }
-  function icon(glyph, label, action) {
+  function icon(glyph, label, action, caption = '') {
     return (
       '<button type="button" class="icon" data-glyph="' + glyph + '" aria-label="' +
       esc(label) +
@@ -565,7 +570,7 @@
       esc(label) +
       '" data-action="' +
       esc(action) +
-      '"></button>'
+      '">' + esc(caption) + '</button>'
     );
   }
   function mountMind(theme, v) {

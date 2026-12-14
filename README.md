@@ -1,14 +1,20 @@
 # 知时 · 生活记录
 
-当前版本：**1.27.57**。源码与安装包通过 GitHub 同步发布。
+当前源码版本为 **1.27.84**。已签名的安装包见 GitHub Releases。
 
 - [下载最新版 APK](https://github.com/TMENG888/Quantifying_Life/releases/latest/download/zhishi-latest.apk)
 - [最新版本说明](https://github.com/TMENG888/Quantifying_Life/releases/latest) · [所有历史版本](https://github.com/TMENG888/Quantifying_Life/releases)
-- [1.27.57 更新内容](docs/releases/v1.27.57.md) · [使用说明](docs/用户使用说明.md)
+- [1.27.84 更新内容](docs/releases/v1.27.84.md) · [使用说明](docs/用户使用说明.md)
 
 每次版本使用同一签名；Release 内含版本 APK、固定名称 APK、SHA256 校验和及源码提交信息。源码通过 `v<版本号>` 标签对应安装包，APK 不放入 Git 文件历史。
 
-本地发布：完成相关测试与签名构建，核对并提交源码后，运行 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile docs/releases/v1.27.57.md -OutputDirectory <E盘交付目录>`。可先加 `-CheckOnly` 检查安装包；脚本使用本机 Git 凭据管理器，先上传草稿 Release，校验完成后再发布为最新版。
+在原签名电脑的项目根目录，用 PowerShell 7 运行以下命令。请先确认本地 `main` 分支没有未提交的改动，且 `tools` 下保留原签名文件。
+
+```powershell
+git pull --ff-only && ./tools/publish-update.ps1 -Version 1.27.84
+```
+
+脚本运行测试，使用原签名构建 APK，再调用 `tools/publish-github.ps1` 校验证书和资源、上传草稿并核对附件后发布。若只需检查已构建的 APK，可使用 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile docs/releases/v1.27.84.md -CheckOnly`。
 
 ## 历史更新
 
