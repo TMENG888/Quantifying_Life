@@ -13,7 +13,8 @@ $version=(Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).versi
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid release version'}
 $tag="v$version"
 $apk=(Resolve-Path -LiteralPath $BuiltApk).Path
-$notes=Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8
+# Windows PowerShell can serialize provider metadata attached by Get-Content.
+$notes=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $NotesFile).Path)
 if(!$notes.Trim()){throw 'Release notes must not be empty'}
 $origin=(& git remote get-url origin).Trim()
 if($LASTEXITCODE -ne 0 -or $origin -notin @("https://github.com/$repo.git","https://github.com/$repo","git@github.com:$repo.git")){throw 'Unexpected origin; do not publish to a different repository'}
@@ -68,7 +69,10 @@ $credential.Clear();$credentialLines=$null
 $api="https://api.github.com/repos/$repo"
 function GitHub([string]$Path,[string]$Method='GET',$Body=$null){
     $requestParams=@{Uri=("$api/$Path".TrimEnd('/'));Method=$Method;Headers=$headers}
-    if($null -ne $Body){$requestParams.ContentType='application/json; charset=utf-8';$requestParams.Body=($Body | ConvertTo-Json -Depth 10 -Compress)}
+    if($null -ne $Body){
+        $requestParams.ContentType='application/json; charset=utf-8'
+        $requestParams.Body=[Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 3 -Compress))
+    }
     Invoke-RestMethod @requestParams
 }
 try {
