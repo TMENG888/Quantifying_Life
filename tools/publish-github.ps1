@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 5.1
 param(
     [Parameter(Mandatory)][string]$BuiltApk,
     [Parameter(Mandatory)][string]$NotesFile,
@@ -13,7 +13,7 @@ $version=(Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).versi
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid release version'}
 $tag="v$version"
 $apk=(Resolve-Path -LiteralPath $BuiltApk).Path
-$notes=Get-Content -LiteralPath $NotesFile -Raw
+$notes=Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8
 if(!$notes.Trim()){throw 'Release notes must not be empty'}
 $origin=(& git remote get-url origin).Trim()
 if($LASTEXITCODE -ne 0 -or $origin -notin @("https://github.com/$repo.git","https://github.com/$repo","git@github.com:$repo.git")){throw 'Unexpected origin; do not publish to a different repository'}
@@ -24,22 +24,22 @@ $buildTools=(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'android/build-
 $java=(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'android/jdk') -Directory | Select-Object -First 1).FullName
 $env:JAVA_HOME=$java
 $badging=& (Join-Path $buildTools 'aapt2.exe') dump badging $apk
-if($LASTEXITCODE -ne 0 -or !($badging -match "package: name='com.insight.quantlife'.*versionName='$([regex]::Escape($version))'")){throw 'APK package/version does not match source'}
+if($LASTEXITCODE -ne 0 -or !($badging -match "package: name='com\.insight\.quantlife\.v2'.*versionName='$([regex]::Escape($version))'")){throw 'APK package/version does not match source'}
 $gradle=Get-Content -LiteralPath 'app/build.gradle' -Raw
 $code=[regex]::Match($gradle,'versionCode\s+(\d+)').Groups[1].Value
 if(!($badging -match "versionCode='$code'")){throw 'APK version code does not match source'}
 $signature=& (Join-Path $buildTools 'apksigner.bat') verify --verbose --print-certs $apk
-if($LASTEXITCODE -ne 0 -or !($signature -match '277cc3159e971ef8a097f86ae5c36447cb6e435f6b591621388d84cd13e79fa3')){throw 'APK must use the existing Zhishi release signing certificate'}
+if($LASTEXITCODE -ne 0 -or !($signature -match '2bb7e19b559673bf7fd180bde6323c0a59496ed18f2995e49b2571882bd814f1')){throw 'APK must use the Zhishi 2 release signing certificate'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::OpenRead($apk)
 try {
     $assetRoot=Join-Path $root 'app/src/main/assets'
     foreach($file in Get-ChildItem -LiteralPath $assetRoot -File -Recurse){
-        $relative=[IO.Path]::GetRelativePath($assetRoot,$file.FullName).Replace('\','/')
+        $relative=$file.FullName.Substring($assetRoot.Length + 1).Replace('\','/')
         $entry=$zip.GetEntry('assets/'+$relative)
         if(!$entry){throw "APK is missing source asset: $relative"}
         $stream=$entry.Open();$sha=[Security.Cryptography.SHA256]::Create()
-        try{$hash=[Convert]::ToHexString($sha.ComputeHash($stream))}finally{$stream.Dispose();$sha.Dispose()}
+        try{$hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}finally{$stream.Dispose();$sha.Dispose()}
         if($hash -ne (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash){throw "APK asset differs from source: $relative"}
     }
 } finally {$zip.Dispose()}
@@ -52,9 +52,10 @@ $versioned=Join-Path $outputRoot "zhishi-$version.apk"
 $stable=Join-Path $outputRoot 'zhishi-latest.apk'
 foreach($path in @($versioned,$stable)){if([IO.Path]::GetFullPath($apk) -ne [IO.Path]::GetFullPath($path)){Copy-Item -LiteralPath $apk -Destination $path}}
 $sums=Join-Path $outputRoot 'SHA256SUMS.txt'
-@("$apkHash  zhishi-$version.apk","$apkHash  zhishi-latest.apk") | Set-Content -LiteralPath $sums -Encoding utf8NoBOM
+[IO.File]::WriteAllLines($sums, [string[]]@("$apkHash  zhishi-$version.apk","$apkHash  zhishi-latest.apk"))
 $manifest=Join-Path $outputRoot 'release-manifest.json'
-[ordered]@{version=$version;versionCode=[int]$code;sourceCommit=$head;apkSha256=$apkHash;repository=$repo;tag=$tag} | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
+$metadata=[ordered]@{version=$version;versionCode=[int]$code;sourceCommit=$head;apkSha256=$apkHash;repository=$repo;tag=$tag} | ConvertTo-Json
+[IO.File]::WriteAllText($manifest, $metadata)
 
 # Use the existing Git credential manager in memory. Never print or save credentials.
 $env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='Never'
@@ -88,7 +89,7 @@ try {
         if($asset.digest){if($asset.digest -ne $expected){throw "Remote asset hash mismatch: $name"}}
         else {
             $download=Join-Path $outputRoot ('.verify-'+$name);$downloadHeaders=$headers.Clone();$downloadHeaders.Accept='application/octet-stream'
-            Invoke-WebRequest -Uri "$api/releases/assets/$($asset.id)" -Headers $downloadHeaders -OutFile $download
+            Invoke-WebRequest -UseBasicParsing -Uri "$api/releases/assets/$($asset.id)" -Headers $downloadHeaders -OutFile $download
             if('sha256:'+(Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw "Remote asset verification failed: $name"}
         }
     }

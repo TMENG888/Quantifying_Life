@@ -3,11 +3,11 @@ android {
     namespace 'com.insight.quantlife'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.insight.quantlife'
+        applicationId 'com.insight.quantlife.v2'
         minSdk 26
         targetSdk 35
-        versionCode 184
-        versionName '1.27.84'
+        versionCode 200
+        versionName '2.0.0'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

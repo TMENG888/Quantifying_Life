@@ -1,20 +1,22 @@
 # 知时 · 生活记录
 
-当前源码版本为 **1.27.84**。已签名的安装包见 GitHub Releases。
+当前源码版本为 **2.0.0**。已签名的安装包见 GitHub Releases。
 
 - [下载最新版 APK](https://github.com/TMENG888/Quantifying_Life/releases/latest/download/zhishi-latest.apk)
 - [最新版本说明](https://github.com/TMENG888/Quantifying_Life/releases/latest) · [所有历史版本](https://github.com/TMENG888/Quantifying_Life/releases)
-- [1.27.84 更新内容](docs/releases/v1.27.84.md) · [使用说明](docs/用户使用说明.md)
+- [2.0.0 更新内容](docs/releases/v2.0.0.md) · [使用说明](docs/用户使用说明.md)
 
-每次版本使用同一签名；Release 内含版本 APK、固定名称 APK、SHA256 校验和及源码提交信息。源码通过 `v<版本号>` 标签对应安装包，APK 不放入 Git 文件历史。
+知时 2.0 使用独立包名 com.insight.quantlife.v2 和新签名，能与 1.x 共存。请保留旧版，先在旧版「记录与备份」中导出，再到新版恢复并核对。对话、Wiki 缓存、模型配置和轨迹不会随恢复迁入。
 
-在原签名电脑的项目根目录，用 PowerShell 7 运行以下命令。请先确认本地 `main` 分支没有未提交的改动，且 `tools` 下保留原签名文件。
+2.x 后续版本沿用这次的签名。Release 内含版本 APK、固定名称 APK、SHA256 校验和及源码提交信息。源码通过 `v<版本号>` 标签对应安装包，APK 不放入 Git 文件历史。
+
+在原签名电脑的项目根目录，用 PowerShell 7 运行以下命令。请先确认本地 `main` 分支没有未提交的改动，且 `%LOCALAPPDATA%\Zhishi\signing-v2` 下保留 2.x 的密钥库和当前用户加密的凭据。
 
 ```powershell
-git pull --ff-only && ./tools/publish-update.ps1 -Version 1.27.84
+git pull --ff-only && ./tools/publish-update.ps1 -Version 2.0.0
 ```
 
-脚本运行测试，使用原签名构建 APK，再调用 `tools/publish-github.ps1` 校验证书和资源、上传草稿并核对附件后发布。若只需检查已构建的 APK，可使用 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile docs/releases/v1.27.84.md -CheckOnly`。
+脚本运行测试，使用原签名构建 APK，再调用 `tools/publish-github.ps1` 校验证书和资源、上传草稿并核对附件后发布。若只需检查已构建的 APK，可使用 `tools/publish-github.ps1 -BuiltApk <已测试APK> -NotesFile docs/releases/v2.0.0.md -CheckOnly`。
 
 ## 历史更新
 
@@ -399,7 +401,7 @@ setup 从官方 Azul / Google 下载任务本地JDK17、API35平台和build-tool
 
 更新 PDF 资源：`npm.cmd ci` 后运行 `tools/refresh-pdf.ps1`；脚本重新下载官方 npm 发布的 legacy资源并用 `tools/transpile-pdf.cjs` 转译。PDF第三方许可见 `app/src/main/assets/vendor/LICENSE`。
 
-首次构建会创建 `tools/quantlife-release.jks` 与 `tools/signing-secret.xml`。**源码压缩包不含已发布APK的签名密钥**，解压后重新构建会生成新签名，不能覆盖安装已发布APK。本机原项目保留了原签名文件，以后同签名更新必须使用它们；密码文件使用 Windows DPAPI，仅原Windows用户可解密。备份前注意密钥及密码的独立可恢复性，不要提交到公共仓库。
+2.x 使用本机用户目录下的 zhishi-v2.p12 和 signing-secret.xml。后者由 Windows DPAPI 加密，仅原系统用户可解密。请将密钥库和可独立恢复的口令分开离线备份。源码不包含私钥，缺少签名文件时构建会停止。不要提交密钥或密码。
 
 ## 测试
 

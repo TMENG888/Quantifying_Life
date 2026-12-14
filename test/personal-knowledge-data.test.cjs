@@ -35,6 +35,13 @@ const source = () => ({
   ],
   sops: [sop],
 });
+test('a clean 2.x install restores 1.x SOP feedback, snapshots and linked knowledge cards once', () => {
+  const backup = JSON.parse(JSON.stringify(source()));
+  backup.sops[0].versions[1].steps[0].cardIds = ['a'];
+  const restored = K.merge(K.empty(), backup);
+  assert.deepEqual(restored, backup);
+  assert.deepEqual(K.merge(restored, backup), backup);
+});
 test('restore remaps references by identity and is idempotent', () => {
   const previous = { ...K.empty(), cards: [{ ...card('a'), body: '保留我的修订' }] },
     a = source(),
