@@ -17,9 +17,20 @@ public final class GoalDaily {
         SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);f.setLenient(false);ParsePosition pos=new ParsePosition(0);Date d=f.parse(s,pos);
         if(d==null||pos.getIndex()!=s.length()||!f.format(d).equals(s))throw new Exception("每日任务日期无效");return s;
     }
+    // Resolve the current hierarchy without overwriting the child's own preference.
+    private static boolean effective(JSONObject item,Map<String,JSONObject> byId){
+        Set<String> seen=new HashSet<>();
+        while(item!=null&&seen.add(item.optString("id"))){
+            if(item.optBoolean("repeatDaily"))return true;
+            item=byId.get(item.optString("parentId"));
+        }
+        return false;
+    }
     public static Set<String> prepare(List<JSONObject> rows,long now)throws Exception{
         Set<String> changed=new HashSet<>();String today=day(now);
-        for(JSONObject r:rows){boolean enabled=r.optBoolean("repeatDaily"),was=r.optBoolean("dailyEffective");if(!enabled&&!was&&!r.has("dailyEffective"))continue;String before=r.toString();
+        Map<String,JSONObject> byId=new HashMap<>();
+        for(JSONObject r:rows)byId.put(r.getString("id"),r);
+        for(JSONObject r:rows){boolean enabled=effective(r,byId),was=r.optBoolean("dailyEffective");if(!enabled&&!was&&!r.has("dailyEffective"))continue;String before=r.toString();
             boolean legacyInherited=!r.optBoolean("routineIndependent")&&was&&!enabled&&!r.optString("parentId").isEmpty();
             if(enabled&&was)raiseTarget(r,rows,today);
             r.put("routineIndependent",true);

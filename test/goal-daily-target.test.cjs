@@ -21,7 +21,7 @@ test('late opening across month/year retains the next-day effective date and nev
  const next=get(d,'routine',jan);a.equal(next.targetAmount,9);a.equal(next.routineTargets.at(-1).date,'2027-01-01');
  progress(d,'routine',8,jan);a.equal(get(d,'routine',at('2027-01-05T00:00:00')).targetAmount,9);
 });
-test('only same-unit child progress contributes to daily parent target, ordinary child remains independent',()=>{
+test('only same-unit child progress contributes to daily parent target, child keeps its own repeat preference',()=>{
  const d={};save(d,row('parent'),evening);save(d,row('child',20,false,'parent'),evening);save(d,{...row('other',20,false,'parent'),targetUnit:'页'},evening);
  progress(d,'child',9,evening);progress(d,'other',12,evening);
  a.equal(get(d,'parent',midnight).targetAmount,9);a.equal(get(d,'child',midnight).targetAmount,20);a.equal(get(d,'child',midnight).repeatDaily,false);

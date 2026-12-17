@@ -2,10 +2,19 @@
  'use strict';
  const date=value=>{const d=new Date(value);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
  const fields=['dailyEffective','routineIndependent','routineDate','routineSeenDay','routinePeriods','routineStoppedOn','routineTargets','routineCompletions'];
- function effective(item){return item?.repeatDaily===true;}
+ // Keep the task's own preference intact when its parent changes.
+ function effective(item,items=[]){
+  const byId=items instanceof Map?items:new Map(items.map(t=>[t.id,t]));
+  const seen=new Set();
+  while(item&&!seen.has(item.id)){
+   if(item.repeatDaily===true)return true;
+   seen.add(item.id);item=byId.get(item.parentId);
+  }
+  return false;
+ }
  function prepare(items,now=Date.now()){
-  const today=date(now);
-  for(const t of items){const active=effective(t,items),was=t.dailyEffective===true;let changed=false;
+  const today=date(now),byId=new Map(items.map(t=>[t.id,t]));
+  for(const t of items){const active=effective(t,byId),was=t.dailyEffective===true;let changed=false;
    if(!active&&!was&&!t.routinePeriods?.length)continue;
    const legacyInherited=!t.routineIndependent&&was&&!active&&!!t.parentId;
    if(active&&was&&raiseTarget(t,items,today))changed=true;

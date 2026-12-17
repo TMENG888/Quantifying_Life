@@ -19,8 +19,8 @@ test('completed daily quantity reopens and a stale midnight submission cannot la
 test('ordinary parent accumulates daily child across resets and stopping recurrence',()=>{
  const d={};save(d,row('root-goal',{repeatDaily:false,targetAmount:100}));save(d,row('child-task',{parentId:'root-goal'}));progress(d,7,'child-task');assert.equal(get(d,'root-goal',next).actualAmount,7);progress(d,3,'child-task','entry-two',next);assert.equal(get(d,'root-goal',next).actualAmount,10);save(d,{...get(d,'child-task',next),repeatDaily:false},next);assert.equal(get(d,'root-goal',next).actualAmount,10);assert.equal(get(d,'child-task',next).actualAmount,3);
 });
-test('daily parent does not reset ordinary children and only counts today contributions',()=>{
- const d={};save(d,row('root-goal'));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false}));progress(d,7,'child-task');assert.equal(get(d,'root-goal').actualAmount,7);assert.ok(!get(d,'child-task').dailyEffective);assert.equal(get(d,'child-task',next).actualAmount,7);assert.equal(get(d,'root-goal',next).actualAmount,0);progress(d,2,'child-task','entry-two',next);assert.equal(get(d,'root-goal',next).actualAmount,2);assert.equal(Daily.days(get(d,'root-goal',next),G.execute(d,{},next).items,14,next)[1].amount,7);
+test('daily parent resets inherited quantities and only counts today contributions',()=>{
+ const d={};save(d,row('root-goal'));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false}));progress(d,7,'child-task');assert.equal(get(d,'root-goal').actualAmount,7);assert.ok(get(d,'child-task').dailyEffective);assert.equal(get(d,'child-task',next).actualAmount,0);assert.equal(get(d,'root-goal',next).actualAmount,0);progress(d,2,'child-task','entry-two',next);assert.equal(get(d,'root-goal',next).actualAmount,2);assert.equal(Daily.days(get(d,'root-goal',next),G.execute(d,{},next).items,14,next)[1].amount,7);
 });
 test('multiple missed days show zero quantities and reopening does not create task copies',()=>{
  const d={};save(d,row());progress(d,7);const later=at('2026-12-04T09:00:00'),t=get(d,'daily-task',later),days=Daily.days(t,[t],14,later);assert.equal(days.length,5);assert.deepEqual(days.map(v=>v.amount),[0,0,0,0,7]);assert.equal(d.goalTasks.length,1);
@@ -43,25 +43,47 @@ test('invalid recurrence data is rejected instead of corrupting backup history',
 
 test('unquantified completion made while disabled survives re-enabling on the same day',()=>{const d={};save(d,row('daily-task',{targetAmount:0,targetUnit:''}));save(d,{...get(d),repeatDaily:false});act(d,'complete');const t=save(d,{...get(d),repeatDaily:true});assert.equal(t.status,'completed');assert.equal(Daily.days(t,[t],14,first)[0].completed,true);});
 
-test('ordinary child keeps completion across midnight and parent toggles',()=>{
- const d={};save(d,row('root-goal'));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false,targetAmount:1}));progress(d,1,'child-task');
- assert.equal(get(d,'child-task',next).status,'completed');assert.equal(get(d,'root-goal',next).actualAmount,0);
- save(d,{...get(d,'root-goal',next),repeatDaily:false},next);save(d,{...get(d,'root-goal',next),repeatDaily:true},next);
- assert.equal(get(d,'child-task',next).actualAmount,1);assert.ok(!get(d,'child-task',next).dailyEffective);
- save(d,{...get(d,'child-task',next),repeatDaily:true},next);assert.equal(get(d,'child-task',next).actualAmount,0);
- save(d,{...get(d,'child-task',next),repeatDaily:false},next);assert.ok(!get(d,'child-task',next).dailyEffective);
+test('turning daily repetition on and off affects every child, preserving individual preferences',()=>{
+ const d={};save(d,row('root-goal',{repeatDaily:false}));
+ for(const id of ['independent','inherited'])save(d,row(id,{parentId:'root-goal',repeatDaily:id==='independent',targetAmount:1}));
+ progress(d,1,'inherited');save(d,{...get(d,'root-goal'),repeatDaily:true});
+ assert.equal(get(d,'inherited').status,'completed');
+ for(const id of ['independent','inherited']){
+  const child=get(d,id,next);assert.equal(child.dailyEffective,true);assert.equal(child.actualAmount,0);assert.equal(child.status,'active');
+ }
+ save(d,{...get(d,'root-goal',next),repeatDaily:false},next);
+ assert.equal(get(d,'inherited',next).dailyEffective,false);assert.equal(get(d,'independent',next).dailyEffective,true);
+ assert.equal(get(d,'inherited',next).entries.length,1);
 });
-test('legacy inherited children migrate to lifetime completion without losing or duplicating history',()=>{
- const d={};save(d,row('root-goal'));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false,targetAmount:1}));progress(d,1,'child-task');
- const raw=d.goalTasks.find(t=>t.id==='child-task');Object.assign(raw,{dailyEffective:true,routinePeriods:[{start:'2026-11-30',end:''}],routineDate:'2026-11-30'});delete raw.routineIndependent;
- const child=get(d,'child-task',next);assert.equal(child.actualAmount,1);assert.equal(child.status,'completed');assert.equal(child.dailyEffective,false);assert.ok(!child.routineStoppedOn);assert.equal(child.entries.length,1);
- assert.equal(Daily.days(child,d.goalTasks,14,next).find(d=>d.date==='2026-11-30').amount,1);
- const later=get(d,'child-task',next+86400000);assert.equal(later.actualAmount,1);assert.equal(later.updatedAt,child.updatedAt);
- const backup=G.backup(G.execute(d,{},next).items,next),restored={};G.restore(restored,backup);assert.equal(get(restored,'child-task',next).actualAmount,1);
+test('move an existing task between parents, detach and keep its identity and progress',()=>{
+ const d={};save(d,row('child-task',{repeatDaily:false}));progress(d,7,'child-task');
+ save(d,row('daily-root'));save(d,row('ordinary-root',{repeatDaily:false}));
+ const move=parentId=>save(d,{...get(d,'child-task'),parentId});
+ const child=move('daily-root');assert.equal(child.repeatDaily,false);assert.equal(child.dailyEffective,true);
+ assert.equal(get(d,'daily-root').actualAmount,7);
+ assert.throws(()=>save(d,{...get(d,'daily-root'),parentId:'ordinary-root'}),/已有子任务/);
+ assert.throws(()=>save(d,{...get(d,'ordinary-root'),parentId:'child-task'}),/不能再创建/);
+ assert.equal(move('ordinary-root').dailyEffective,false);assert.equal(get(d,'daily-root').actualAmount,0);
+ assert.equal(get(d,'ordinary-root').actualAmount,7);
+ assert.equal(move('').entries[0].id,'entry-one');assert.equal(get(d,'ordinary-root').actualAmount,0);
+ assert.equal(get(d,'child-task',next).actualAmount,7);assert.equal(d.goalTasks.length,3);
 });
-test('unquantified ordinary child remains completed while daily parent reopens',()=>{
- const d={};save(d,row('root-goal',{targetAmount:0,targetUnit:''}));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false,targetAmount:0,targetUnit:''}));act(d,'complete','child-task');
- assert.equal(get(d,'root-goal').status,'completed');assert.equal(get(d,'root-goal',next).status,'active');assert.equal(get(d,'child-task',next).status,'completed');
- const raw=d.goalTasks.find(t=>t.id==='child-task');delete raw.routineIndependent;Object.assign(raw,{dailyEffective:true,routinePeriods:[{start:'2026-11-30',end:''}],routineCompletions:['2026-11-30']});delete raw.manualCompleted;
- assert.equal(get(d,'child-task',next).status,'completed');assert.equal(get(d,'root-goal',next).status,'active');
+test('legacy inherited children retain dated evidence after upgrade and backup restore',()=>{
+ const d={};save(d,row('root-goal'));save(d,row('child-task',{parentId:'root-goal',repeatDaily:false,targetAmount:1}));progress(d,1,'child-task');
+ delete d.goalTasks.find(t=>t.id==='child-task').routineIndependent;
+ const child=get(d,'child-task',next);assert.equal(child.actualAmount,0);assert.equal(child.status,'active');assert.equal(child.dailyEffective,true);assert.equal(child.entries.length,1);
+ assert.equal(Daily.days(child,d.goalTasks,14,next)[1].amount,1);
+ const restored={};G.restore(restored,G.backup(G.execute(d,{},next).items,next));
+ assert.equal(get(restored,'child-task',next).ownLifetimeAmount,1);assert.equal(get(restored,'child-task',next).actualAmount,0);
+});
+test('manual checkmarks reset on every child while daily history survives',()=>{
+ const d={};save(d,row('root-goal',{targetAmount:0,targetUnit:''}));
+ for(const id of ['manual-one','manual-two']){
+  save(d,row(id,{parentId:'root-goal',repeatDaily:false,targetAmount:0,targetUnit:''}));act(d,'complete',id);
+ }
+ assert.equal(get(d,'root-goal').status,'completed');
+ for(const id of ['root-goal','manual-one','manual-two']){
+  const task=get(d,id,next);assert.equal(task.status,'active');
+  assert.deepEqual(Daily.days(task,d.goalTasks,2,next).map(v=>v.completed),[false,true]);
+ }
 });
