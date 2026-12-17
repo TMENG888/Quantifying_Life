@@ -11,9 +11,30 @@ test('worker serializes/deduplicates and only new or changed descriptions call D
 test('in-flight stale/deleted/completed tasks never persist late labels',async()=>{for(const change of ['title','note','delete','complete']){const h=harness();h.w.kick();await h.tick();if(change==='delete')h.tasks=[];else if(change==='complete')h.tasks[0].status='completed';else h.tasks[0][change]='改了';h.pending.shift().resolve({shortLabel:'旧报告'});await flush();assert.equal(h.writes.length,0,change);h.w.dispose();}});
 test('offline retries are bounded and manual retry recovers',async()=>{const h=harness();h.w.kick();await h.tick();h.pending.shift().reject(Error('断网'));await flush();await h.tick();assert.equal(h.calls.length,1);await h.tick();assert.equal(h.calls.length,2);h.pending.shift().reject(Error('断网'));await flush();await h.tick();assert.equal(h.timers.length,0);assert.equal(h.w.status().errors[0].message,'断网');h.w.retry();await h.tick();h.pending.shift().resolve({shortLabel:'核对报告'});await flush();assert(P.fresh(h.tasks[0]));assert.equal(h.w.status().errors.length,0);h.w.dispose();});
 test('completed or fresh tasks are not sent and labels have unicode length bounds',async()=>{const h=harness();h.tasks[0].status='completed';h.w.kick();await h.tick();assert.equal(h.calls.length,0);h.w.dispose();assert.equal(P.label('读书📚'),'读书📚');assert.throws(()=>P.label('一'.repeat(19)),/18/);assert.equal(P.payload(row('task')).tool.name,'summarize_goal_label');});
-test('large matrix limits rendered points, keeps all counts and never inserts label HTML',()=>{
- const fs=require('node:fs'),vm=require('node:vm'),window={GoalPriority:P},tasks=Array.from({length:1000},(_,i)=>row('task-'+i,{priority:'P0',status:'active',title:'<img onerror=bad>'}));
+function matrix(tasks,priority=P){
+ const fs=require('node:fs'),vm=require('node:vm'),window={GoalPriority:priority};
  vm.runInNewContext(fs.readFileSync('app/src/main/assets/goal-matrix.js','utf8'),{window,document:{addEventListener(){}},setTimeout,clearTimeout});
  window.GoalMatrix.init({state:{goalTasks:tasks,goalTasksLoaded:false},esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')});
- const html=window.GoalMatrix.page();assert.equal((html.match(/data-goal-open=/g)||[]).length,20);assert(html.includes('更多 980 项'));assert(html.includes('<small>1000</small>'));assert(!html.includes('<img'));assert(html.includes('&lt;img'));
+ return window.GoalMatrix;
+}
+test('matrix hides children in every quadrant and unset group, including label requests and counts',()=>{
+ let read;
+ const tasks=[row('parent',{priority:'P1'}),row('independent',{priority:'P3'}),row('done',{priority:'P0',status:'completed'})];
+ for(const priority of [...Object.keys(P.levels),''])tasks.push(row('child-'+priority,{parentId:'parent',priority}));
+ const view=matrix(tasks,{...P,worker:options=>{read=options.read;return P.worker(options);}});
+ const points=()=>Array.from(view.page().matchAll(/data-goal-open="([^"]+)"/g),m=>m[1]);
+ assert.deepEqual(points(),['parent','independent']);
+ assert.deepEqual(read().filter(t=>t.parentId),[]);
+ assert(!view.page().includes('goal-unset'));
+ assert.deepEqual(Array.from(view.page().matchAll(/<small>(\d+)<\/small>/g),m=>Number(m[1])),[1,0,1,0]);
+ tasks[1].parentId='parent';tasks.at(-1).parentId='';
+ assert.deepEqual(points(),['parent','child-']);
+ assert(view.page().includes('未设置优先级 <small>1</small>'));
+ tasks[3].parentId='';
+ assert.deepEqual(points(),['parent','child-P0','child-']);
+});
+test('large matrix limits rendered points, keeps all counts and never inserts label HTML',()=>{
+ const tasks=Array.from({length:1000},(_,i)=>row('task-'+i,{priority:'P0',status:'active',title:'<img onerror=bad>'}));
+ tasks.unshift(row('hidden',{priority:'P0',parentId:'task-1'}));
+ const html=matrix(tasks).page();assert.equal((html.match(/data-goal-open=/g)||[]).length,20);assert(html.includes('更多 980 项'));assert(html.includes('<small>1000</small>'));assert(!html.includes('<img'));assert(html.includes('&lt;img'));
 });
