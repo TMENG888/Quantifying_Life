@@ -97,6 +97,7 @@
       case 'getIllustrationJobs':return [];
       case 'saveRecordImage':throw Error('保存到手机相册请使用安卓安装版');
       case 'saveImageSettings':case 'createIllustration':case 'refreshIllustration':case 'ackIllustration':throw Error('笔记生图请使用安卓安装版，浏览器预览不保存密钥');
+      case 'openCredentialVault':throw Error('账号库需要在安卓安装版中打开');
       case 'ask':throw Error('浏览器用于界面预览；请在安卓 App 中配置密钥后使用 AI');
       default:throw Error('未知操作');
     }
@@ -156,9 +157,9 @@
   function chatPage(){return ChatUI.page();}
   function settingsPage(){return ModelConfig.page();}
 
-  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。恢复可合并记录、知识卡、SOP、任务、作息、禅定和考核。对话与 Wiki 仅供导出，轨迹需单独导出，模型密钥需重新填写。</p><div class="actions"><button class="secondary" id="record-export" title="导出备份" data-glyph="export"><span class="action-caption">导出备份</span></button><button class="secondary" id="record-import" title="恢复记录" data-glyph="import"><span class="action-caption">恢复记录</span></button></div><p class="hint">版本 2.0.3 · 从 1.x 迁移时，先在旧版导出备份，再在这里选择「恢复记录」。请保留旧版并核对数据。</p><button class="text-button" id="open-source-notices" title="开源许可" data-glyph="document"><span class="action-caption">开源许可</span></button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
+  function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。恢复可合并记录、知识卡、SOP、任务、作息、禅定和考核。对话与 Wiki 仅供导出，轨迹需单独导出，模型密钥需重新填写。</p><div class="actions"><button class="secondary" id="record-export" title="导出备份" data-glyph="export"><span class="action-caption">导出备份</span></button><button class="secondary" id="record-import" title="恢复记录" data-glyph="import"><span class="action-caption">恢复记录</span></button></div><p class="hint">版本 2.0.4 · 从 1.x 迁移时，先在旧版导出备份，再在这里选择「恢复记录」。请保留旧版并核对数据。</p><button class="text-button" id="open-source-notices" title="开源许可" data-glyph="document"><span class="action-caption">开源许可</span></button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
   function recordTabs(){return '<div class="record-tabs" role="tablist" aria-label="记录分类">'+[['notes','笔记'],['work','工作'],['thoughts','随笔'],['learning','学习'],['xinyi','心易']].map(([v,l])=>`<button role="tab" aria-selected="${state.recordTab===v}" class="${state.recordTab===v?'active':''}" data-record-tab="${v}" data-glyph="${({notes:'document',work:'work',thoughts:'edit',learning:'book',xinyi:'xinyi'})[v]}" aria-label="${l}" title="${l}"><span class="action-caption">${l}</span></button>`).join('')+'</div>';}
-  function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'</div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
+  function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'<button type="button" class="text-button record-vault-entry" data-action="open-credential-vault" title="账号库" aria-label="账号库" data-glyph="vault"><span class="action-caption">账号库</span></button></div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
   function todayMeditationPage(){return todayPage();}
   function viewKey(){return state.page==='tasks'?'tasks:'+GoalTasksUI.viewKey():state.page==='records'?'records:'+state.recordTab+':'+'list':state.page;}
   function render(options={}){
@@ -243,6 +244,7 @@
   function normalizedDatetime(s){return s&&s.length===16?s+':00':s;}
   function editRecord(record=null,candidateIndex=null){if(record?.type==='work')return WorkAttendance.edit(record,candidateIndex);if(record?.type==='work_note')return WorkNotes.edit(record,candidateIndex);if(record&&D.isThought(record))return ThoughtsUI.edit(record,candidateIndex);return RecordEditor.open(record,candidateIndex,record?.type||'learning');}
   async function action(name){
+    if(name==='open-credential-vault')return api('openCredentialVault');
     if(name==='quick-add')return quickAdd();if(name==='record-tools')return recordTools();
     if(name==='user-guide'){
       const response=await fetch('user-guide.html');
@@ -291,6 +293,11 @@
   async function retrySend(id){const message=state.messages.find(m=>m.id===id&&m.delivery==='failed');if(message)await send(message);}
   async function send(retryMessage=null){
     if(state.busy)return;const text=retryMessage?retryMessage.promptText:$('chat-input').value.trim(),attachment=retryMessage?failedSendAttachments.get(retryMessage.id):state.attachment,requestedNow=retryMessage?new Date(retryMessage.createdAt):new Date();if(!text&&!attachment)return;
+    // Catch explicit credential disclosures before creating a message or calling a model.
+    const mayContainCredential=/(?:密码|验证码|\bPIN\b|\bpassword\b)\s*(?:[:：=]|是\s*(?!\s*(?:什么|多少|啥|哪个|几位|不是|否)))\s*[^\s？?]/iu;
+    if(mayContainCredential.test(text)||mayContainCredential.test(attachment?.text||'')){
+      toast('请在「记录 → 账号库」手动保存账号和密码。此消息尚未发送。');return;
+    }
     const priorCandidates=state.candidates.slice();
     if(state.changes.length&&!(await confirm('还有待确认的记录','继续对话将保留已保存的记录，但替换当前尚未确认的候选条目。','继续')))return;
     const p=profile();
@@ -304,7 +311,11 @@
     let usageFailed=false,financeActive=false;try{
       await ChatUI.compact();
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),api,progress});
-      const routeReply=async text=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
+      const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
+      if(decision.action==='credential_vault'){
+        await routeReply('请在账号库选择对应条目。查看和管理账号需要在本机完成。',{credentialVault:{search:decision.credentialSearch}});
+        return;
+      }
       if(decision.action==='clarify'){await routeReply(decision.clarification);return;}
       if(decision.action==='candidate_revision'){
         const revision=await CandidateRevision.run({candidates:priorCandidates,text,messages:state.messages.filter(m=>m.sessionId===state.chatSession.id&&m.id!==user.id),api,progress});

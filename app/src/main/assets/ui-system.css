@@ -261,3 +261,7 @@ body.chat-mode { background:var(--surface); }
 /* Give knowledge detail pages the full space above bottom navigation. */
 .app:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding-bottom:0}
 #main:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding:0}
+
+.record-navigation .record-vault-entry { flex:none; min-width:48px; min-height:48px; }
+.chat-vault-link { margin-top:8px; }
+.chat-vault-link button { min-height:48px; }

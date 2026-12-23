@@ -413,6 +413,19 @@ public class MainActivity extends Activity {
     }
     private Object execute(String action,JSONObject p) throws Exception {
         switch(action) {
+            case "openCredentialVault": {
+                if (p.has("search") && !(p.opt("search") instanceof String)) throw new Exception("账号库搜索词无效");
+                String search = p.optString("search", "").trim();
+                if (p.length() > (p.has("search") ? 1 : 0) || search.length() > CredentialVault.LABEL_LIMIT
+                        || search.codePoints().anyMatch(Character::isISOControl))
+                    throw new Exception("账号库搜索词无效");
+                main.post(() -> {
+                    if (!activityResumed || isFinishing() || isDestroyed()) return;
+                    startActivity(new Intent(this, CredentialVaultActivity.class)
+                            .putExtra(CredentialVaultActivity.SEARCH, search));
+                });
+                return true;
+            }
             case "readingPositions": return StudyBooks.positions(this);
             case "saveReadingPosition": if(store.record(p.getString("recordId"))==null)throw new Exception("记录不存在");return StudyBooks.save(this,p.getString("recordId"),p.getJSONObject("position"));
             case "copyText": {String text=p.getString("text");main.post(()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("知时消息",text)));return true;}

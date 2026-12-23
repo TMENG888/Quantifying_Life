@@ -138,3 +138,12 @@ test('genuinely missing past occurrence time can return a clarification instead 
  }});
  assert.equal(calls,2);assert.equal(result.parsed.records.length,0);assert.match(result.parsed.answer,/几点/);
 });
+
+test('credentials intent may only use a literal current-message search term',()=>{
+ const options={text:'我在哪里看 QQ 个人的密码？'};
+ const validate=credentialSearch=>A.validate(choice('credential_vault',{credentialSearch}),options);
+ assert.equal(validate('QQ 个人').credentialSearch,'QQ 个人');
+ for(const term of ['other-account','<b>QQ</b>','QQ\n个人',true,'QQ'.repeat(31)]){
+  assert.equal(validate(term).credentialSearch,'');
+ }
+});
