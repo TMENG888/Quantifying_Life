@@ -728,3 +728,25 @@ button.mind-card-mark[data-glyph]::before {width:15px;height:15px}
 .mind-width-grip.selected::after,.mind-width-grip:focus-visible::after {opacity:1;box-shadow:0 0 0 1px white}
 .mind-node.mind-inline[aria-pressed] {color:var(--ink);background:white;padding-right:12px}
 .mind-node.mind-inline.sized {width:max(120px,var(--node-width))}
+
+
+.mind-header-actions {display:flex;align-items:center;flex:none}
+.mind-header-actions button:disabled {opacity:.36}
+.mind-tools [data-action=mapDelete] {color:var(--danger,#a73038)}
+.mind-tools.is-editing {
+  grid-area:2 / 1;justify-self:stretch;justify-content:space-between;
+  max-width:none;margin:0;border:0;border-top:1px solid var(--line);
+  border-radius:0;padding:4px 12px;box-shadow:none;
+}
+.mind-tools.is-editing button[data-action^=map][data-glyph] {width:auto;gap:6px;padding:0 8px}
+.mind-tools.is-editing button[data-action=mapDelete] {width:48px;margin-left:auto}
+.mind-page:has(.mind-tools.is-editing) {grid-template-rows:minmax(0,1fr) auto auto}
+.mind-page:has(.mind-tools.is-editing) .mind-additional {grid-area:3 / 1}
+:host([data-mind-keyboard]) main:has(.mind-page) {
+  height:var(--mind-viewport-height,100dvh);min-height:0;
+}
+:host([data-mind-keyboard]) .mind-board {min-height:0}
+:host([data-mind-keyboard]) .mind-additional {display:none}
+@media (max-width:360px) {
+  main:has(.mind-page) header {gap:4px;padding-inline:6px}
+}

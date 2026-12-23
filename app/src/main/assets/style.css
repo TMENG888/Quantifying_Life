@@ -190,3 +190,6 @@ dialog.chat-drawer[open]{display:flex;flex-direction:column;animation:drawer-in 
 .track-day-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs);margin:var(--space-sm) 0 var(--space-md)}
 .track-day-tools button{min-height:48px;padding:var(--space-sm) var(--space-xs);font-size:14px;overflow-wrap:anywhere}
 .track-road-controls{display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm);margin:var(--space-xs) 0 0}.track-road-controls .checkbox{margin:0}.track-road-controls .text-button{white-space:nowrap}
+
+.mind-keyboard .bottom-nav {display:none}
+.mind-keyboard .app {padding-bottom:0}

@@ -99,6 +99,7 @@
     if (theme.rootSides) theme.rootSides = keep.map(i => theme.rootSides[i] ?? null);
     delete theme.branchOffsets;
     Object.assign(theme,{branches:keep.map(i => theme.branches[i]), links:keep.map(i => theme.links[i]), parents, branchOrder:order});
+    return ids;
   }
   function validate(m) {
     if (!obj(m) || m.schemaVersion !== 1 || !ids(m.cards) || !ids(m.themes) || !ids(m.sops) || !list(m.edges))

@@ -50,6 +50,19 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         tapMap("mapNode:-1");until("!kq('.mind-tools').hidden");
         action("mapChild");fill("[name=title]","怎么核验证据？");submit();
         action("mapSibling");fill("[name=title]","怎样迁移应用？");submit();
+        action("mapChild");fill("[name=title]","连续新增子分支");
+        h.js("window.firstBranchInput=kq('.mind-inline input')");
+        action("mapSibling");
+        check(h.js("kq('.mind-inline input')===firstBranchInput&&firstBranchInput.getRootNode().activeElement===firstBranchInput").equals("true"),
+            "Adding the next sibling preserves the focused editor for the keyboard");
+        fill("[name=title]","同级分支");submit();
+        action("mapNode:1");action("mapDelete");
+        check(h.js("!kq('[data-action=\"mapNode:1\"]')").equals("true"),"Delete removes the branch and its children immediately");
+        action("mapUndo");until("!!kq('[data-action=\"mapNode:3\"]')");
+        action("mapRedo");until("!kq('[data-action=\"mapNode:1\"]')");
+        action("mapUndo");action("mapUndo");action("mapUndo");
+        until("!!kq('[data-action=\"mapNode:1\"]')&&!kq('[data-action=\"mapNode:2\"]')");
+
         h.js("kq(\u0027.map-fit\u0027).click()");tapMap("mapBranchFold:-1");Thread.sleep(300);check(h.js("!kq('[data-action=\\\"mapNode:0\\\"]')").equals("true"),"Branch handle collapses descendants");
         tapMap("mapBranchFold:-1");Thread.sleep(300);tapMap("mapNode:0");tapMap("mapNode:0");until("!!kq(\u0027form input[name=title]\u0027)");check(h.js("kq('.mind-inline input').selectionStart===kq('.mind-inline input').value.length&&!kq('dialog').open").equals("true"),"Rename focuses the end of the inline title");submit();action("mapNode:0");action("new");
         check(h.js("!!kq('#name')&&!!kq('#body')").equals("true"),"A leaf opens the first card editor in one tap");
