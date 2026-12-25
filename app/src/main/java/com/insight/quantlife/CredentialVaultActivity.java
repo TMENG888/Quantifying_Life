@@ -38,7 +38,8 @@ import java.util.Locale;
 import javax.crypto.Cipher;
 
 public final class CredentialVaultActivity extends Activity {
-    static final String SEARCH = "credentialSearch";
+    static final String OPEN_LABEL = "credentialOpenLabel";
+    static final String AUTO_REVEAL = "credentialAutoReveal";
     private static final int ACCENT = Color.rgb(32, 89, 58);
     private static final int INK = Color.rgb(22, 39, 32);
     private static final int MUTED = Color.rgb(77, 94, 85);
@@ -49,7 +50,12 @@ public final class CredentialVaultActivity extends Activity {
     private enum Page { LIST, EDIT, REVEAL }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable hideReveal = () -> showList();
+    private boolean directReveal;
+    private String initialOpenLabel;
+    private final Runnable hideReveal = () -> {
+        if (directReveal) finish();
+        else showList();
+    };
     private CredentialVault vault;
     private LinearLayout body;
     private Page page = Page.LIST;
@@ -81,8 +87,9 @@ public final class CredentialVaultActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 31) getWindow().setHideOverlayWindows(true);
 
         vault = new CredentialVault(this);
-        String initialSearch = getIntent().getStringExtra(SEARCH);
-        if (initialSearch != null && initialSearch.length() <= CredentialVault.LABEL_LIMIT) query = initialSearch;
+        String initialLabel = getIntent().getStringExtra(OPEN_LABEL);
+        directReveal = getIntent().getBooleanExtra(AUTO_REVEAL, false);
+        if (initialLabel != null && initialLabel.length() <= CredentialVault.LABEL_LIMIT) initialOpenLabel = initialLabel.trim();
         showList();
     }
 
@@ -148,38 +155,59 @@ public final class CredentialVaultActivity extends Activity {
         if (entries.isEmpty()) {
             heading("还没有账号");
             hint("手动添加平台名称、账号和密码。账号库仅保存在此设备上，换机或卸载前请保留其他安全副本。");
+            if (initialOpenLabel != null) {
+                notifyUser("账号库中没有找到「" + initialOpenLabel + "」");
+                initialOpenLabel = null;
+                directReveal = false;
+            }
             return;
         }
 
-        TextView searchLabel = label(body, "搜索平台或别名");
-        EditText search = input("例如 QQ", false, CredentialVault.LABEL_LIMIT);
-        searchLabel.setLabelFor(search.getId());
-        body.addView(search);
-        search.setText(query);
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         body.addView(rows);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                query = s.toString();
-                renderRows(rows, entries);
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        });
         renderRows(rows, entries);
+        if (initialOpenLabel != null) {
+            String requested = initialOpenLabel;
+            initialOpenLabel = null;
+            CredentialVault.Entry match = null;
+            String normalized = requested.toLowerCase(Locale.ROOT);
+            for (CredentialVault.Entry entry : entries) {
+                if (entry.label.equalsIgnoreCase(requested)) {
+                    match = entry;
+                    break;
+                }
+            }
+            if (match == null) {
+                for (CredentialVault.Entry entry : entries) {
+                    String label = entry.label.toLowerCase(Locale.ROOT);
+                    if (label.startsWith(normalized + " ") || label.startsWith(normalized + "·") || label.startsWith(normalized + " ·")) {
+                        if (match != null) {
+                            match = null;
+                            break;
+                        }
+                        match = entry;
+                    }
+                }
+            }
+            if (match == null) {
+                directReveal = false;
+                notifyUser("账号库中没有唯一匹配的「" + requested + "」，请从账号库手动选择");
+            } else {
+                CredentialVault.Entry selected = match;
+                handler.post(() -> authenticateRead(selected, false));
+            }
+        }
     }
 
     private void renderRows(LinearLayout rows, List<CredentialVault.Entry> entries) {
         rows.removeAllViews();
-        String term = query.trim().toLowerCase(Locale.ROOT);
         for (CredentialVault.Entry entry : entries) {
-            if (!entry.label.toLowerCase(Locale.ROOT).contains(term)) continue;
             Button item = button(rows, entry.label, false, () -> accountOptions(entry));
             item.setAllCaps(false);
             item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         }
-        if (rows.getChildCount() == 0) label(rows, "没有匹配的账号");
+        if (rows.getChildCount() == 0) label(rows, "还没有账号");
     }
 
     private void accountOptions(CredentialVault.Entry entry) {
@@ -441,7 +469,6 @@ public final class CredentialVaultActivity extends Activity {
         }
         setContentView(scroll);
         scroll.requestApplyInsets();
-        button(body, "返回", false, this::onBackPressed);
         heading(title);
         body.requestFocus();
     }

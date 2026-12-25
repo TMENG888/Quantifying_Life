@@ -313,7 +313,8 @@
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),api,progress});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       if(decision.action==='credential_vault'){
-        await routeReply('请在账号库选择对应条目。查看和管理账号需要在本机完成。',{credentialVault:{search:decision.credentialSearch}});
+        const label=String(decision.credentialSearch||'').trim();
+        await routeReply(label?'已找到账号库中的「'+label+'」，点击查看后进行指纹、人脸或锁屏验证。':'请在账号库手动选择要查看的平台，查看前需要完成身份验证。',{credentialVault:{label}});
         return;
       }
       if(decision.action==='clarify'){await routeReply(decision.clarification);return;}

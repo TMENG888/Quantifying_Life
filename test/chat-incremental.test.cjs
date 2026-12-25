@@ -31,7 +31,7 @@ test('password lookup provides a vault link without launching it from a model re
  h.resolve();
  await result;
  assert.deepEqual(h.requests,['saveMessage','ask','saveMessage','getChat']);
- assert.equal(h.writes[1].credentialVault.search,'QQ');
+ assert.equal(h.writes[1].credentialVault.label,'QQ');
  assert.equal(h.writes[1].role,'assistant');
  assert.equal(h.state.busy,false);
 });

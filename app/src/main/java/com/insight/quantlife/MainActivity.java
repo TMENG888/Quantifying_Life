@@ -414,15 +414,19 @@ public class MainActivity extends Activity {
     private Object execute(String action,JSONObject p) throws Exception {
         switch(action) {
             case "openCredentialVault": {
-                if (p.has("search") && !(p.opt("search") instanceof String)) throw new Exception("账号库搜索词无效");
-                String search = p.optString("search", "").trim();
-                if (p.length() > (p.has("search") ? 1 : 0) || search.length() > CredentialVault.LABEL_LIMIT
-                        || search.codePoints().anyMatch(Character::isISOControl))
-                    throw new Exception("账号库搜索词无效");
+                if (p.has("label") && !(p.opt("label") instanceof String)) throw new Exception("账号平台无效");
+                String label = p.optString("label", "").trim();
+                boolean direct = p.optBoolean("direct", false);
+                if (p.length() > (p.has("label") ? (p.has("direct") ? 2 : 1) : (p.has("direct") ? 1 : 0))
+                        || label.length() > CredentialVault.LABEL_LIMIT
+                        || label.codePoints().anyMatch(Character::isISOControl))
+                    throw new Exception("账号平台无效");
                 main.post(() -> {
                     if (!activityResumed || isFinishing() || isDestroyed()) return;
-                    startActivity(new Intent(this, CredentialVaultActivity.class)
-                            .putExtra(CredentialVaultActivity.SEARCH, search));
+                    Intent intent = new Intent(this, CredentialVaultActivity.class);
+                    if (!label.isEmpty()) intent.putExtra(CredentialVaultActivity.OPEN_LABEL, label);
+                    intent.putExtra(CredentialVaultActivity.AUTO_REVEAL, direct && !label.isEmpty());
+                    startActivity(intent);
                 });
                 return true;
             }
