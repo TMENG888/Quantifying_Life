@@ -16,7 +16,7 @@ function Invoke-Checked([string]$Program,[string[]]$Arguments) {
   if ($LASTEXITCODE -ne 0) { throw "Failed: $Program (exit $LASTEXITCODE)" }
 }
 Invoke-Checked (Join-Path $tools 'aapt2.exe') @('compile','--dir',(Join-Path $root 'app/src/main/res'),'-o',(Join-Path $build 'resources.zip'))
-Invoke-Checked (Join-Path $tools 'aapt2.exe') @('link','-o',(Join-Path $build 'unsigned.apk'),'-I',$androidJar,'--manifest',(Join-Path $root 'app/src/main/AndroidManifest.xml'),'--rename-manifest-package','com.insight.quantlife.v2','--rename-resources-package','com.insight.quantlife.v2','--min-sdk-version','26','--target-sdk-version','35','--version-code','211','--version-name','2.0.11','-A',(Join-Path $root 'app/src/main/assets'),'--java',(Join-Path $build 'generated'),(Join-Path $build 'resources.zip'))
+Invoke-Checked (Join-Path $tools 'aapt2.exe') @('link','-o',(Join-Path $build 'unsigned.apk'),'-I',$androidJar,'--manifest',(Join-Path $root 'app/src/main/AndroidManifest.xml'),'--rename-manifest-package','com.insight.quantlife.v2','--rename-resources-package','com.insight.quantlife.v2','--min-sdk-version','26','--target-sdk-version','35','--version-code','212','--version-name','2.0.12','-A',(Join-Path $root 'app/src/main/assets'),'--java',(Join-Path $build 'generated'),(Join-Path $build 'resources.zip'))
 # Windows aapt2 may use backslashes for nested assets; Android AssetManager expects slash paths.
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -47,7 +47,7 @@ Invoke-Checked (Join-Path $tools 'd8.bat') (@('--lib',$androidJar,'--min-api','2
 Invoke-Checked (Join-Path $javaDir 'bin/jar.exe') @('uf',(Join-Path $build 'unsigned.apk'),'-C',(Join-Path $build 'dex'),'classes.dex')
 Invoke-Checked (Join-Path $tools 'zipalign.exe') @('-f','-p','4',(Join-Path $build 'unsigned.apk'),(Join-Path $build 'aligned.apk'))
 if ($UnsignedOnly) { return }
-if (!$Output) { $Output = Join-Path $build 'quantlife-2.0.11.apk' }
+if (!$Output) { $Output = Join-Path $build 'quantlife-2.0.12.apk' }
 & (Join-Path $PSScriptRoot 'sign-apk.ps1') -BuildTools $tools -InputApk (Join-Path $build 'aligned.apk') -OutputApk $Output
 Invoke-Checked (Join-Path $tools 'apksigner.bat') @('verify','--verbose','--print-certs',$Output)
 Invoke-Checked (Join-Path $tools 'aapt2.exe') @('dump','badging',$Output)

@@ -12,24 +12,44 @@ final class ChatStore {
  static JSONArray search(SQLiteDatabase db,String query)throws Exception{
   query=query.trim().toLowerCase(Locale.ROOT);if(query.length()>160)throw new Exception("搜索词最多160字");JSONArray all=sessions(db);if(query.isEmpty())return all;
   Map<String,String> matches=new HashMap<>();String pattern="%"+query.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
-  try(Cursor c=db.rawQuery("SELECT session,payload FROM messages WHERE payload LIKE ? ESCAPE '\\' ORDER BY created DESC",new String[]{pattern})){while(c.moveToNext()){String text=new JSONObject(c.getString(1)).optString("text"),lower=text.toLowerCase(Locale.ROOT);int at=lower.indexOf(query);if(at>=0&&!matches.containsKey(c.getString(0)))matches.put(c.getString(0),text.substring(Math.max(0,at-16),Math.min(text.length(),at+query.length()+45)).replaceAll("\\s+"," "));}}
+  try(Cursor c=db.rawQuery("SELECT session,payload FROM messages WHERE payload LIKE ? ESCAPE '\\' ORDER BY created DESC",new String[]{pattern})){while(c.moveToNext()){JSONObject message=new JSONObject(c.getString(1));cleanRouteMessage(message,false);String text=message.optString("text"),lower=text.toLowerCase(Locale.ROOT);int at=lower.indexOf(query);if(at>=0&&!matches.containsKey(c.getString(0)))matches.put(c.getString(0),text.substring(Math.max(0,at-16),Math.min(text.length(),at+query.length()+45)).replaceAll("\\s+"," "));}}
   JSONArray result=new JSONArray();for(int i=0;i<all.length();i++){JSONObject s=all.getJSONObject(i);if(s.optString("title").toLowerCase(Locale.ROOT).contains(query)||matches.containsKey(s.getString("id"))){if(matches.containsKey(s.getString("id")))s.put("matchPreview",matches.get(s.getString("id")));result.put(s);}}return result;
  }
- static JSONArray messages(SQLiteDatabase db,String id)throws Exception{JSONArray a=new JSONArray();String sql="SELECT payload,session FROM messages"+(id==null?"":" WHERE session=?")+" ORDER BY created,rowid";try(Cursor c=db.rawQuery(sql,id==null?null:new String[]{id})){while(c.moveToNext()){JSONObject m=new JSONObject(c.getString(0));m.put("sessionId",c.getString(1));a.put(m);}}return a;}
+ static JSONArray messages(SQLiteDatabase db,String id)throws Exception{JSONArray a=new JSONArray();String sql="SELECT payload,session FROM messages"+(id==null?"":" WHERE session=?")+" ORDER BY created,rowid";try(Cursor c=db.rawQuery(sql,id==null?null:new String[]{id})){while(c.moveToNext()){JSONObject m=new JSONObject(c.getString(0));m.put("sessionId",c.getString(1));cleanRouteMessage(m,false);a.put(m);}}return a;}
  static JSONArray backupMessages(SQLiteDatabase db)throws Exception{
   JSONArray messages=messages(db,null);
-  for(int i=0;i<messages.length();i++){
-   JSONObject map=messages.getJSONObject(i).optJSONObject("mapResult");
-   if(map==null)continue;
-   map.remove("geometry");
-   JSONArray routes=map.optJSONArray("routes");
-   if(routes==null)continue;
-   for(int j=0;j<routes.length();j++){
-    JSONObject route=routes.optJSONObject(j);
-    if(route!=null)route.remove("geometry");
-   }
-  }
+  for(int i=0;i<messages.length();i++)cleanRouteMessage(messages.getJSONObject(i),true);
   return messages;
+ }
+ static void cleanRouteMessage(JSONObject message,boolean backup)throws Exception{
+  JSONObject map=message.optJSONObject("mapResult");
+  if(!"assistant".equals(message.optString("role"))||map==null||!map.optString("operation").matches("route|route_options"))return;
+  JSONObject place=map.optJSONObject("place");
+  String name=place==null?"":place.optString("name").trim();
+  if(name.isEmpty())name=map.optString("destination","目的地");
+  message.put("text",map.optBoolean("needsOrigin")?"已找到「"+name+"」。请告诉我从哪里出发。":"前往"+name+"的路线");
+  message.remove("contextText");
+  cleanRouteFields(map,backup);
+  JSONArray routes=map.optJSONArray("routes");
+  if(routes!=null)for(int i=0;i<routes.length();i++)cleanRouteFields(routes.optJSONObject(i),backup);
+ }
+ private static void cleanRouteFields(JSONObject route,boolean backup){
+  if(route==null)return;
+  route.remove("directions");
+  route.remove("taxiCost");
+  route.remove("taxi_cost");
+  route.remove("cost");
+  if(backup)route.remove("geometry");
+  JSONArray alternatives=route.optJSONArray("alternatives");
+  if(alternatives!=null)for(int i=0;i<alternatives.length();i++){
+   JSONObject alternative=alternatives.optJSONObject(i);
+   if(alternative==null)continue;
+   alternative.remove("directions");
+   alternative.remove("cost");
+   alternative.remove("taxiCost");
+   alternative.remove("taxi_cost");
+   if(backup)alternative.remove("geometry");
+  }
  }
  static JSONObject get(SQLiteDatabase db,Context ctx,String id)throws Exception{if(id==null||id.isEmpty())id=active(db,ctx);JSONObject s=session(db,id);ctx.getSharedPreferences("chat-ui",0).edit().putString("active",id).commit();return new JSONObject().put("session",s).put("messages",messages(db,id)).put("sessions",sessions(db));}
  static JSONObject newSession(SQLiteDatabase db,Context ctx)throws Exception{JSONObject s=new JSONObject().put("id",UUID.randomUUID().toString()).put("title","新对话").put("createdAt",System.currentTimeMillis()).put("revision",0);save(db,s);return get(db,ctx,s.getString("id"));}

@@ -43,8 +43,8 @@ test('wanting to go to Guangzhou East dispatches one map request and saves its c
  const original=h.context.api;
  const map={operation:'route_options',destination:'广州东站',city:'广州'};
  const result={operation:'route_options',place:{name:'广州东站',location:'113.324964,23.150588'},
-  routes:[{mode:'walking',distance:'963',directions:['沿林和西路步行'],geometry:['synthetic-geometry']},{mode:'bicycling',distance:'1015'},{mode:'driving',distance:'1570'},{mode:'transit',distance:'1990'}]};
- let lookup=0;
+  routes:[{mode:'walking',alternatives:[{distance:'963',geometry:['synthetic-geometry']},{distance:'983'}]},{mode:'bicycling',alternatives:[{distance:'1015'}]},{mode:'driving',alternatives:[{distance:'1570'}]},{mode:'transit',alternatives:[{distance:'1990'}]}]};
+ let lookup=0,summaryCalls=0;
  h.context.api=async(name,payload)=>{
   if(name==='ask'&&payload.purpose==='assistant-intent'){
    assert.match(payload.messages[0].content,/我想去广州东站/);
@@ -52,8 +52,8 @@ test('wanting to go to Guangzhou East dispatches one map request and saves its c
   }
   if(name==='amapRequest'){lookup++;assert.equal(payload.destination,'广州东站');return result;}
   if(name==='ask'&&payload.purpose==='assistant-map'){
-   assert.doesNotMatch(payload.messages[1].content,/沿林和西路|synthetic-geometry/);
-   throw Error('模拟模型暂不可用');
+   summaryCalls++;
+   return {text:'公交16元，打车13元。'};
   }
   return original(name,payload);
  };
@@ -61,7 +61,26 @@ test('wanting to go to Guangzhou East dispatches one map request and saves its c
  h.resolve();
  await turn;
  assert.equal(lookup,1);
+ assert.equal(summaryCalls,0);
  assert.equal(h.writes.length,2);
  assert.equal(h.writes[1].mapResult,result);
- assert.match(h.writes[1].text,/高德地图查询结果/);
+ assert.equal(h.writes[1].text,'前往广州东站的路线');
+});
+
+test('an explicit fare question stops after intent routing without a quote or directions request',async()=>{
+ const h=sending();
+ h.input.value='去体育馆打车多少钱';
+ const original=h.context.api,calls=[];
+ h.context.api=async(name,payload)=>{
+  calls.push(name);
+  if(name==='ask'&&payload.purpose==='assistant-intent'){
+   return {model:'synthetic',text:JSON.stringify({action:'map',destination:'',clarification:'',urls:[],map:{operation:'fare'}})};
+  }
+  return original(name,payload);
+ };
+ const turn=h.context.send();
+ h.resolve();
+ await turn;
+ assert.deepEqual(calls,['saveMessage','credentialVaultMetadata','ask','saveMessage','getChat']);
+ assert.equal(h.writes[1].text,'目前没有接入可核实的公交票价或打车报价。');
 });

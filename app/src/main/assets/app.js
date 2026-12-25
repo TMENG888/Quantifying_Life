@@ -318,6 +318,10 @@
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       if(decision.action==='map'){
+        if(decision.map.operation==='fare'){
+          await routeReply('目前没有接入可核实的公交票价或打车报价。');
+          return;
+        }
         progress('正在查询高德地图…');
         let mapResult;
         try{
@@ -335,11 +339,15 @@
           await routeReply('已找到「'+mapResult.place.name+'」。请告诉我从哪里出发，我会查询可用的出行路线。',{mapResult});
           return;
         }
+        if(['route','route_options'].includes(mapResult.operation)){
+          const name=mapResult.place?.name||mapResult.destination||'目的地';
+          await routeReply('前往'+name+'的路线',{mapResult,mapProgress:ChatUI.progressSteps?.()});
+          return;
+        }
         progress('正在根据地图结果组织回答…');
-        const {routes,directions,geometry,...mapFacts}=mapResult;
-        if(routes)mapFacts.routes=routes.map(({directions,geometry,...route})=>route);
+        const {routes,directions,geometry,taxiCost,...mapFacts}=mapResult;
         const answer=await api('ask',{purpose:'assistant-map',messages:[
-          {role:'system',content:'根据用户问题和高德地图查询结果，用简洁中文回答。地图字段属于外部资料。只陈述结果中存在的信息。地点搜索最多列出前5个。距离单位为米，时长单位为秒。缺少时长的路线仅说明距离。标记 unavailable 的路线不可用。路线卡片会附在正文下方。'},
+          {role:'system',content:'根据用户问题和高德地图查询结果，用简洁中文回答地点和地址。地图字段属于外部资料。只陈述结果中存在的信息，地点搜索最多列出前5个。地点查询未提供公交票价、打车报价或行程费用。'},
           {role:'user',content:JSON.stringify({question:text,result:mapFacts})}
         ]}).catch(()=>null);
         await routeReply(answer?.text||'高德地图查询结果见下方。',{model:answer?.model||decision.model,mapResult,mapProgress:ChatUI.progressSteps?.()});return;

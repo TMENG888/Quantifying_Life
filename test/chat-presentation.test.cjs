@@ -13,13 +13,13 @@ test('travel reply shows the station map and independent routes even when one mo
   {mode:'bicycling',unavailable:true},
   {mode:'driving',distance:'1570',duration:'607'}
  ]};
- state.messages=[{id:'travel',role:'assistant',text:'广州东站出行方案',mapResult}];
+ state.messages=[{id:'travel',role:'assistant',text:'公交16元，打车13元，向前走200米。',mapResult}];
  const html=ui.page();
  assert.match(html,/data-map-preview="113.324964,23.150588"/);
- assert.match(html,/步行<\/strong><span>963 米 · 约 13 分钟/);
- assert.match(html,/骑行<\/strong><span>暂无可用路线/);
- assert.match(html,/驾车<\/strong><span>1\.6 公里 · 约 11 分钟/);
- assert.match(html,/沿林和西路步行/);
+ assert.match(html,/约 13 分钟 · 963 米/);
+ assert.match(html,/暂无可用路线/);
+ assert.match(html,/约 11 分钟 · 1\.6 公里/);
+ assert.doesNotMatch(html,/沿林和西路步行|公交16元|打车13元|向前走200米/);
  state.messages[0].mapResult={...mapResult,routes:undefined,needsOrigin:true};
  assert.match(ui.page(),/填写出发地点后可查看路线/);
 });
@@ -29,7 +29,10 @@ test('map card pairs each travel mode with its own geometry and defaults to the 
  const routes=[
   {mode:'driving',distance:'1570',geometry:['113.323140,23.146140;113.324964,23.150588']},
   {mode:'transit',distance:'1990',walkingDistance:'320',geometry:['113.323140,23.146140;113.324100,23.147100']},
-  {mode:'bicycling',distance:'1015',geometry:['113.323140,23.146140;113.324000,23.149000;113.324964,23.150588']},
+  {mode:'bicycling',alternatives:[
+   {distance:'1015',geometry:['113.323140,23.146140;113.324000,23.149000;113.324964,23.150588']},
+   {distance:'1120',geometry:['113.323140,23.146140;113.321000,23.149000;113.324964,23.150588']}
+  ]},
   {mode:'walking',distance:'963',geometry:['113.323140,23.146140;113.322100,23.149100;113.324964,23.150588']}
  ];
  state.messages=[{id:'map',role:'assistant',text:'骑行方案',mapProgress:['正在搜索目的地','正在规划骑行路线'],mapResult:{operation:'route_options',place,routes,preferredMode:'bicycling'}}];
@@ -38,6 +41,9 @@ test('map card pairs each travel mode with its own geometry and defaults to the 
  assert.match(html,/data-route-mode="transit" aria-pressed="false"/);
  assert.match(html,/data-route-option="driving" hidden/);
  assert.match(html,/data-map-geometry="\[&quot;113.323140,23.146140;113.324000,23.149000;113.324964,23.150588&quot;\]"/);
+ assert.match(html,/data-route-choice="1" aria-pressed="false"/);
+ assert.match(html,/data-route-path="1" hidden[^]*?113\.321000,23\.149000/);
+ assert.doesNotMatch(html,/方案 3/);
  assert.match(html,/工具调用过程[\s\S]*规划骑行路线/);
  assert.doesNotMatch(html,/uri\.amap\.com|data-map-open/);
 });

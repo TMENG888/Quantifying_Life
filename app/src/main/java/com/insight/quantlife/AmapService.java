@@ -165,6 +165,7 @@ public final class AmapService {
             path = "/v3/direction/transit/integrated";
         } else {
             query.appendQueryParameter("show_fields", "cost,polyline");
+            if (mode.equals("walking") || mode.equals("bicycling")) query.appendQueryParameter("alternative_route", "3");
             path = "/v5/direction/" + mode;
         }
         return compact("route", json(path, query)).put("mode", mode);
@@ -252,62 +253,50 @@ public final class AmapService {
                     .put("township", component.optString("township")));
         } else {
             JSONObject route = response.optJSONObject("route");
-            out.put("taxiCost", route == null ? "" : route.optString("taxi_cost"));
-            JSONArray paths = route == null ? null : route.optJSONArray("paths");
-            if (paths != null && paths.length() > 0) {
-                JSONObject first = paths.getJSONObject(0);
-                JSONObject cost = first.optJSONObject("cost");
-                out.put("distance", first.optString("distance")).put("duration", first.optString("duration", cost == null ? "" : cost.optString("duration")));
-                JSONArray steps = first.optJSONArray("steps"), directions = new JSONArray();
-                if (steps != null) for (int i = 0; i < Math.min(20, steps.length()); i++) {
-                    JSONObject step = steps.optJSONObject(i);
-                    if (step != null && step.opt("instruction") instanceof String) directions.put(step.getString("instruction"));
+            JSONArray alternatives = new JSONArray();
+            if (route != null) {
+                JSONArray paths = route.optJSONArray("paths"), transits = route.optJSONArray("transits");
+                if (paths != null) for (int i = 0; i < paths.length() && alternatives.length() < 3; i++) {
+                    JSONObject path = paths.optJSONObject(i);
+                    if (path == null) continue;
+                    AmapRouteGeometry geometry = new AmapRouteGeometry();
+                    geometry.addSteps(path.optJSONArray("steps"));
+                    alternatives.put(routeAlternative(path, geometry));
                 }
-                out.put("directions", directions);
-                AmapRouteGeometry geometry = new AmapRouteGeometry();
-                geometry.addSteps(steps);
-                out.put("geometry", geometry.compact());
-            } else {
-                JSONArray transits = route == null ? null : route.optJSONArray("transits");
-                if (transits != null && transits.length() > 0) {
-                    JSONObject first = transits.getJSONObject(0);
-                    addTransit(out, first);
+                if (transits != null) for (int i = 0; i < transits.length() && alternatives.length() < 3; i++) {
+                    JSONObject trip = transits.optJSONObject(i);
+                    if (trip != null) alternatives.put(transitAlternative(trip));
                 }
             }
+            out.put("alternatives", alternatives);
         }
         return out;
     }
 
-    private static void addTransit(JSONObject result, JSONObject trip) throws Exception {
-        result.put("distance", trip.optString("distance")).put("duration", trip.optString("duration"))
-                .put("walkingDistance", trip.optString("walking_distance"));
-        JSONArray segments = trip.optJSONArray("segments"), directions = new JSONArray();
+    private static JSONObject routeAlternative(JSONObject path, AmapRouteGeometry geometry) throws Exception {
+        JSONObject timing = path.optJSONObject("cost");
+        return new JSONObject().put("distance", path.optString("distance"))
+                .put("duration", path.optString("duration", timing == null ? "" : timing.optString("duration")))
+                .put("geometry", geometry.compact());
+    }
+
+    private static JSONObject transitAlternative(JSONObject trip) throws Exception {
+        JSONArray segments = trip.optJSONArray("segments");
         AmapRouteGeometry geometry = new AmapRouteGeometry();
         if (segments != null) for (int i = 0; i < Math.min(20, segments.length()); i++) {
             JSONObject segment = segments.getJSONObject(i);
             JSONObject walking = segment.optJSONObject("walking");
             if (walking != null) {
                 geometry.addSteps(walking.optJSONArray("steps"));
-                int meters = walking.optInt("distance");
-                if (meters > 0) directions.put("步行 " + meters + " 米");
             }
             JSONObject bus = segment.optJSONObject("bus");
             JSONArray lines = bus == null ? null : bus.optJSONArray("buslines");
             JSONObject line = lines == null ? null : lines.optJSONObject(0);
             if (line != null) {
                 geometry.addLine(line.optString("polyline"));
-                directions.put(line.optString("name") + stopText(line.optJSONObject("departure_stop"), line.optJSONObject("arrival_stop")));
-            }
-            JSONObject railway = segment.optJSONObject("railway");
-            if (railway != null && railway.opt("name") instanceof String) {
-                directions.put(railway.getString("name") + stopText(railway.optJSONObject("departure_stop"), railway.optJSONObject("arrival_stop")));
             }
         }
-        result.put("directions", directions).put("geometry", geometry.compact());
-    }
-
-    private static String stopText(JSONObject departure, JSONObject arrival) {
-        return departure == null || arrival == null ? "" : " · " + departure.optString("name") + " → " + arrival.optString("name");
+        return routeAlternative(trip, geometry).put("walkingDistance", trip.optString("walking_distance"));
     }
 
     private static JSONObject requirePlace(String key, String name, String city) throws Exception {
