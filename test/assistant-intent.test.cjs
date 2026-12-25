@@ -146,3 +146,12 @@ test('credentials intent selects an allowed metadata id instead of free-form pla
  assert.throws(()=>A.validate(choice('credential_vault',{credentialId:'other-account'}),options),/选项/);
  assert.deepEqual(A.routedSchema(options).properties.credentialId.enum,['','qq-personal','wechat-main']);
 });
+test('map intent validates a structured operation and rejects missing native parameters',()=>{
+ const base={action:'map',destination:'',urls:[],clarification:''};
+ const search={...base,map:{operation:'search_poi',query:'图书馆',city:'北京',address:'',location:'',origin:'',destination:'',mode:''}};
+ assert.equal(A.validate(search,{}).map.operation,'search_poi');
+ const route={...base,map:{operation:'route',query:'',city:'北京',address:'',location:'',origin:'116.397,39.908',destination:'116.407,39.914',mode:'walking'}};
+ assert.equal(A.validate(route,{}).map.mode,'walking');
+ assert.throws(()=>A.validate({...base,map:{...route.map,origin:''}},{}),/缺少origin/);
+ assert.throws(()=>A.validate({...base,map:{...search.map,operation:'route'}},{}),/缺少origin/);
+});

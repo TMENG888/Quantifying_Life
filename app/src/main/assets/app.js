@@ -15,7 +15,7 @@
   function recordSummary(r){const out={...r,note:String(r.note||'').slice(0,220),bodyCharacters:String(r.note||'').length,_summary:true,_wikiFingerprint:W.fingerprint(r)};for(const key of ['images','informationUnits','linkEvidence','feishuSource','feishuCopy'])delete out[key];if(out.meihuaSnapshot)out.meihuaSnapshot={question:out.meihuaSnapshot.question,time:out.meihuaSnapshot.time,method:out.meihuaSnapshot.method};return out;}
   async function api(action,payload={}){try{const result=await transportApi(action,payload);try{UsageTelemetry.result(action,payload,true);}catch{}return result;}catch(error){try{UsageTelemetry.result(action,payload,false);}catch{}throw error;}}
   async function transportApi(action,payload={}){
-    if(native)return new Promise((resolve,reject)=>{const id=String(++request);const timer=setTimeout(()=>{pending.delete(id);reject(Error(action==='createIllustration'?'提交结果未确认，请查询配图任务，不要重复生成':'操作超时，请稍后重试'));},action==='readerExplain'?400000:['ask','readLinks','articleRead','articleReader','articleStage','feishuRead','refreshIllustration','trackPhotos','analysisExportStart','wikiDiagnosticExportStart'].includes(action)?160000:action==='createIllustration'?60000:30000);pending.set(id,{resolve,reject,timer});LifeNative.call(action,JSON.stringify(payload),id);}).then(data=>{if(['saveRecord','saveDocument','feishuCommit','deleteRecord','import','applyRecordAction','saveSettings'].includes(action))AutoWiki.resume();return data;});
+    if(native)return new Promise((resolve,reject)=>{const id=String(++request);const timer=setTimeout(()=>{pending.delete(id);reject(Error(action==='createIllustration'?'提交结果未确认，请查询配图任务，不要重复生成':'操作超时，请稍后重试'));},action==='readerExplain'?400000:['ask','amapRequest','readLinks','articleRead','articleReader','articleStage','feishuRead','refreshIllustration','trackPhotos','analysisExportStart','wikiDiagnosticExportStart'].includes(action)?160000:action==='createIllustration'?60000:30000);pending.set(id,{resolve,reject,timer});LifeNative.call(action,JSON.stringify(payload),id);}).then(data=>{if(['saveRecord','saveDocument','feishuCommit','deleteRecord','import','applyRecordAction','saveSettings','saveAmapSettings'].includes(action))AutoWiki.resume();return data;});
     const data=JSON.parse(localStorage.getItem('quantlife-preview')||'{"records":[],"messages":[],"settings":{}}');
     data.records=(data.records||[]).map(RecordCollections.normalize);
     data.documentDrafts=(data.documentDrafts||[]).map(d=>({...d,record:RecordCollections.normalize(d.record)}));
@@ -79,7 +79,7 @@
       case 'trackRoadMatch':return {routes:[],state:'no_network'};
       case 'trackImportRoads':throw Error('导入离线路网请使用安卓安装版');
       case 'trackFeedbackStatus':return {};
-      case 'trackExportAll':case 'trackDiagnostics':case 'trackImportMap':case 'trackStart':case 'trackStop':case 'trackSaveMap':case 'trackBackgroundPermission':case 'trackConfig':case 'trackExport':case 'trackDeleteDay':case 'trackAppSettings':case 'trackBatterySettings':case 'trackLocationSettings':case 'trackTile':throw Error('定位与地图请使用安卓安装版');
+      case 'trackExportAll':case 'trackDiagnostics':case 'trackImportMap':case 'trackStart':case 'trackStop':case 'trackSaveMap':case 'trackBackgroundPermission':case 'trackConfig':case 'trackExport':case 'trackDeleteDay':case 'trackAppSettings':case 'trackBatterySettings':case 'trackLocationSettings':case 'trackTile':case 'amapRequest':case 'saveAmapSettings':throw Error('定位与高德地图 AI 工具请使用安卓安装版');
       case 'saveRecord':if(!payload.allowDuplicate&&D.duplicate(payload.record,data.records))throw Error('检测到重复记录');data.records=data.records.filter(r=>r.id!==payload.record.id);data.records.unshift(payload.record);result=payload.record;break;
       case 'deleteRecord':data.studyExams=(data.studyExams||[]).filter(e=>e.recordId!==payload.id);data.records=data.records.filter(r=>r.id!==payload.id);break;
       case 'saveWiki':data.wikiPages=(data.wikiPages||[]).filter(p=>p.id!==payload.page.id);data.wikiPages.unshift(payload.page);result=payload.page;break;
@@ -315,6 +315,17 @@
       try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
+      if(decision.action==='map'){
+        progress('正在查询高德地图…');
+        const mapResult=await api('amapRequest',decision.map);
+        progress('正在整理地图结果…');
+        const answer=await api('ask',{purpose:'assistant-map',messages:[
+          {role:'system',content:'你是知时 AI 助手的地图回答模块。根据用户原问题和高德地图工具返回的结构化结果，用简洁中文回答。只陈述结果中存在的信息，不编造距离、时间、营业状态或路线细节。地点搜索最多列出前5个结果，路线距离和时长按原始单位说明。没有结果时明确说没有找到。不要提及 API Key、工具、内部字段或隐私。'},
+          {role:'user',content:JSON.stringify({question:text,result:mapResult})}
+        ]});
+        const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text:answer.text,model:answer.model,mapResult:mapResult,createdAt:Date.now()};
+        await api('saveMessage',{message:reply});state.messages.push(reply);return;
+      }
       if(decision.action==='credential_vault'){
         const selected=credentialOptions.find(item=>item.id===decision.credentialId);
         const label=selected?.label||'';

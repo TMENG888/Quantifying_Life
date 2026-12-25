@@ -404,7 +404,7 @@ public class MainActivity extends Activity {
             try{(action.equals("readerExplain")?readerTasks:(action.equals("meditation")||action.equals("studyTimer"))?timerTasks:action.equals("trackPhotos")?photoTasks:action.equals("trackRoadMatch")?roadTasks:action.equals("trackTile")?mapTasks:action.equals("wikiDiagnosticExportStart")?wikiExportTasks:networkAction(action)?networkTasks:tasks).execute(()->{boolean foregroundNetwork=networkAction(action)||action.equals("readerExplain");if(foregroundNetwork)WikiWorkPolicy.network(true);try{deliver(id,execute(action,new JSONObject(input)),null);}catch(Exception e){deliver(id,null,cleanError(e));}finally{if(foregroundNetwork)WikiWorkPolicy.network(false);}});}catch(java.util.concurrent.RejectedExecutionException busy){deliver(id,null,"请求较多，请稍后重试；本地保存仍可使用");}
         }
     }
-    static boolean networkAction(String action){return java.util.Arrays.asList("ask","retrieveWikiEvidence","readLinks","feishuRead","articleRead","articleReader","articleStage","createIllustration","refreshIllustration").contains(action);}
+    static boolean networkAction(String action){return java.util.Arrays.asList("ask","amapRequest","retrieveWikiEvidence","readLinks","feishuRead","articleRead","articleReader","articleStage","createIllustration","refreshIllustration").contains(action);}
     private String cleanError(Exception e) {
         String m=e.getMessage(); if(m==null)return "操作失败，请稍后重试";
         if(m.contains("Unable to resolve host"))return "无法连接模型服务，请检查网络和 API 地址";
@@ -441,6 +441,20 @@ public class MainActivity extends Activity {
                     metadata.put(new JSONObject().put("id", entry.id).put("label", entry.label));
                 }
                 return metadata;
+            }
+            case "amapRequest": {
+                JSONObject request = new JSONObject(p.toString());
+                request.remove("key");
+                return AmapService.request(privateSettings().optString("amapWebKey"), request);
+            }
+            case "saveAmapSettings": {
+                String key = p.optString("key", "").trim();
+                if (key.length() > 300 || key.codePoints().anyMatch(Character::isISOControl)) throw new Exception("高德 Web 服务 Key 无效");
+                JSONObject settings = privateSettings();
+                if (p.optBoolean("clearKey")) settings.remove("amapWebKey");
+                else if (!key.isEmpty()) settings.put("amapWebKey", key);
+                encryptSettings(settings);
+                return publicSettings();
             }
             case "readingPositions": return StudyBooks.positions(this);
             case "saveReadingPosition": if(store.record(p.getString("recordId"))==null)throw new Exception("记录不存在");return StudyBooks.save(this,p.getString("recordId"),p.getJSONObject("position"));
@@ -837,7 +851,7 @@ public class MainActivity extends Activity {
         JSONObject progress=WikiPipelineProgress.snapshot(db,out,embedding,WikiWorkPolicy.paused(this),WikiWorkPolicy.reason(this),getSharedPreferences("wiki-pipeline",0).getString("message",""),modelConfigured);
         return out.put("embedding",embedding).put("paused",WikiWorkPolicy.paused(this)).put("wikiRevision",WikiReadStore.revision(db)).put("progress",progress).put("message",progress.getString("message"));
     }
-    private JSONObject publicSettings()throws Exception{JSONObject s=privateSettings();JSONObject vectorConfig=WikiEmbedding.publicConfig(s);s.put("imageGeneration",ImageGeneration.publicConfig(s.optJSONObject("imageGeneration")));s.put("wikiAutomation",WikiAutomation.settings(this));s.put("wikiEmbedding",vectorConfig);s.remove("mapTileKey");JSONObject search=DeepSeekTools.settings(s);search.put("keyConfigured",!search.optString("apiKey").isEmpty());search.remove("apiKey");s.put("linkSearch",search);JSONObject profiles=s.optJSONObject("profiles");if(profiles!=null){java.util.Iterator<String> it=profiles.keys();while(it.hasNext()){JSONObject p=profiles.getJSONObject(it.next());p.put("keyConfigured",!p.optString("apiKey").isEmpty());p.remove("apiKey");}}return s;}
+    private JSONObject publicSettings()throws Exception{JSONObject s=privateSettings();JSONObject vectorConfig=WikiEmbedding.publicConfig(s);s.put("imageGeneration",ImageGeneration.publicConfig(s.optJSONObject("imageGeneration")));s.put("wikiAutomation",WikiAutomation.settings(this));s.put("wikiEmbedding",vectorConfig);s.put("amap",new JSONObject().put("keyConfigured",!s.optString("amapWebKey").isEmpty()));s.remove("mapTileKey");s.remove("amapWebKey");JSONObject search=DeepSeekTools.settings(s);search.put("keyConfigured",!search.optString("apiKey").isEmpty());search.remove("apiKey");s.put("linkSearch",search);JSONObject profiles=s.optJSONObject("profiles");if(profiles!=null){java.util.Iterator<String> it=profiles.keys();while(it.hasNext()){JSONObject p=profiles.getJSONObject(it.next());p.put("keyConfigured",!p.optString("apiKey").isEmpty());p.remove("apiKey");}}return s;}
 
     private JSONObject ask(JSONObject p)throws Exception{return ModelRequests.ask(this,p);}
     private static byte[] readBytes(InputStream input,int max)throws Exception{try(InputStream in=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(out.size()+n>max)throw new Exception("文件超过大小限制");out.write(buffer,0,n);}return out.toByteArray();}}
