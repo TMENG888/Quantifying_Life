@@ -414,21 +414,33 @@ public class MainActivity extends Activity {
     private Object execute(String action,JSONObject p) throws Exception {
         switch(action) {
             case "openCredentialVault": {
+                if (p.has("id") && !(p.opt("id") instanceof String)) throw new Exception("账号编号无效");
+                String id = p.optString("id", "").trim();
                 if (p.has("label") && !(p.opt("label") instanceof String)) throw new Exception("账号平台无效");
                 String label = p.optString("label", "").trim();
                 boolean direct = p.optBoolean("direct", false);
-                if (p.length() > (p.has("label") ? (p.has("direct") ? 2 : 1) : (p.has("direct") ? 1 : 0))
+                if (p.length() > (p.has("id") ? 1 : 0) + (p.has("label") ? 1 : 0) + (p.has("direct") ? 1 : 0)
+                        || (id.isEmpty() && label.isEmpty())
+                        || (!id.isEmpty() && !id.matches("[A-Za-z0-9_-]{8,100}"))
                         || label.length() > CredentialVault.LABEL_LIMIT
                         || label.codePoints().anyMatch(Character::isISOControl))
                     throw new Exception("账号平台无效");
                 main.post(() -> {
                     if (!activityResumed || isFinishing() || isDestroyed()) return;
                     Intent intent = new Intent(this, CredentialVaultActivity.class);
+                    if (!id.isEmpty()) intent.putExtra(CredentialVaultActivity.OPEN_ID, id);
                     if (!label.isEmpty()) intent.putExtra(CredentialVaultActivity.OPEN_LABEL, label);
-                    intent.putExtra(CredentialVaultActivity.AUTO_REVEAL, direct && !label.isEmpty());
+                    intent.putExtra(CredentialVaultActivity.AUTO_REVEAL, direct && (!id.isEmpty() || !label.isEmpty()));
                     startActivity(intent);
                 });
                 return true;
+            }
+            case "credentialVaultMetadata": {
+                JSONArray metadata = new JSONArray();
+                for (CredentialVault.Entry entry : new CredentialVault(this).list()) {
+                    metadata.put(new JSONObject().put("id", entry.id).put("label", entry.label));
+                }
+                return metadata;
             }
             case "readingPositions": return StudyBooks.positions(this);
             case "saveReadingPosition": if(store.record(p.getString("recordId"))==null)throw new Exception("记录不存在");return StudyBooks.save(this,p.getString("recordId"),p.getJSONObject("position"));

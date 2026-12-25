@@ -39,6 +39,7 @@ import javax.crypto.Cipher;
 
 public final class CredentialVaultActivity extends Activity {
     static final String OPEN_LABEL = "credentialOpenLabel";
+    static final String OPEN_ID = "credentialOpenId";
     static final String AUTO_REVEAL = "credentialAutoReveal";
     private static final int ACCENT = Color.rgb(32, 89, 58);
     private static final int INK = Color.rgb(22, 39, 32);
@@ -52,6 +53,7 @@ public final class CredentialVaultActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean directReveal;
     private String initialOpenLabel;
+    private String initialOpenId;
     private final Runnable hideReveal = () -> {
         if (directReveal) finish();
         else showList();
@@ -88,6 +90,7 @@ public final class CredentialVaultActivity extends Activity {
 
         vault = new CredentialVault(this);
         String initialLabel = getIntent().getStringExtra(OPEN_LABEL);
+        initialOpenId = getIntent().getStringExtra(OPEN_ID);
         directReveal = getIntent().getBooleanExtra(AUTO_REVEAL, false);
         if (initialLabel != null && initialLabel.length() <= CredentialVault.LABEL_LIMIT) initialOpenLabel = initialLabel.trim();
         showList();
@@ -167,18 +170,24 @@ public final class CredentialVaultActivity extends Activity {
         rows.setOrientation(LinearLayout.VERTICAL);
         body.addView(rows);
         renderRows(rows, entries);
-        if (initialOpenLabel != null) {
+        if (initialOpenId != null || initialOpenLabel != null) {
+            String requestedId = initialOpenId;
             String requested = initialOpenLabel;
+            initialOpenId = null;
             initialOpenLabel = null;
             CredentialVault.Entry match = null;
-            String normalized = requested.toLowerCase(Locale.ROOT);
             for (CredentialVault.Entry entry : entries) {
-                if (entry.label.equalsIgnoreCase(requested)) {
+                if (requestedId != null && entry.id.equals(requestedId)) {
+                    match = entry;
+                    break;
+                }
+                if (requestedId == null && entry.label.equalsIgnoreCase(requested)) {
                     match = entry;
                     break;
                 }
             }
-            if (match == null) {
+            if (match == null && requestedId == null) {
+                String normalized = requested.toLowerCase(Locale.ROOT);
                 for (CredentialVault.Entry entry : entries) {
                     String label = entry.label.toLowerCase(Locale.ROOT);
                     if (label.startsWith(normalized + " ") || label.startsWith(normalized + "·") || label.startsWith(normalized + " ·")) {
@@ -192,7 +201,7 @@ public final class CredentialVaultActivity extends Activity {
             }
             if (match == null) {
                 directReveal = false;
-                notifyUser("账号库中没有唯一匹配的「" + requested + "」，请从账号库手动选择");
+                notifyUser("账号库中没有找到指定账号，请从账号库手动选择");
             } else {
                 CredentialVault.Entry selected = match;
                 handler.post(() -> authenticateRead(selected, false));

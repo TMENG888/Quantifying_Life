@@ -98,6 +98,7 @@
       case 'saveRecordImage':throw Error('保存到手机相册请使用安卓安装版');
       case 'saveImageSettings':case 'createIllustration':case 'refreshIllustration':case 'ackIllustration':throw Error('笔记生图请使用安卓安装版，浏览器预览不保存密钥');
       case 'openCredentialVault':throw Error('账号库需要在安卓安装版中打开');
+      case 'credentialVaultMetadata':return [];
       case 'ask':throw Error('浏览器用于界面预览；请在安卓 App 中配置密钥后使用 AI');
       default:throw Error('未知操作');
     }
@@ -310,11 +311,14 @@
     catch(error){user.delivery='failed';user.deliveryError=error.message||'消息未保存';if(attachment)failedSendAttachments.set(user.id,attachment);state.candidates=priorCandidates;state.changes=priorChanges;state.busy=false;render();return;}
     let usageFailed=false,financeActive=false;try{
       await ChatUI.compact();
-      const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),api,progress});
+      let credentialOptions=[];
+      try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
+      const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       if(decision.action==='credential_vault'){
-        const label=String(decision.credentialSearch||'').trim();
-        await routeReply(label?'已找到账号库中的「'+label+'」，点击查看后进行指纹、人脸或锁屏验证。':'请在账号库手动选择要查看的平台，查看前需要完成身份验证。',{credentialVault:{label}});
+        const selected=credentialOptions.find(item=>item.id===decision.credentialId);
+        const label=selected?.label||'';
+        await routeReply(label?'已找到账号库中的「'+label+'」，点击查看后进行指纹、人脸或锁屏验证。':'没有匹配到唯一账号，请从账号库手动选择平台。',{credentialVault:selected?{id:selected.id,label:selected.label}:{}});
         return;
       }
       if(decision.action==='clarify'){await routeReply(decision.clarification);return;}

@@ -139,11 +139,10 @@ test('genuinely missing past occurrence time can return a clarification instead 
  assert.equal(calls,2);assert.equal(result.parsed.records.length,0);assert.match(result.parsed.answer,/几点/);
 });
 
-test('credentials intent may only use a literal current-message search term',()=>{
- const options={text:'我在哪里看 QQ 个人的密码？'};
- const validate=credentialSearch=>A.validate(choice('credential_vault',{credentialSearch}),options);
- assert.equal(validate('QQ 个人').credentialSearch,'QQ 个人');
- for(const term of ['other-account','<b>QQ</b>','QQ\n个人',true,'QQ'.repeat(31)]){
-  assert.equal(validate(term).credentialSearch,'');
- }
+test('credentials intent selects an allowed metadata id instead of free-form platform text',()=>{
+ const options={text:'我在哪里看 QQ 个人的密码？',credentialOptions:[{id:'qq-personal',label:'QQ 个人'},{id:'wechat-main',label:'微信'}]};
+ const valid=A.validate(choice('credential_vault',{credentialId:'qq-personal'}),options);
+ assert.equal(valid.credentialId,'qq-personal');
+ assert.throws(()=>A.validate(choice('credential_vault',{credentialId:'other-account'}),options),/选项/);
+ assert.deepEqual(A.routedSchema(options).properties.credentialId.enum,['','qq-personal','wechat-main']);
 });
