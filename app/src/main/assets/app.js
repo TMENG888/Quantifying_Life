@@ -291,6 +291,7 @@
   toolsSchema.properties.actions=LifeAgent.schema;
   toolsSchema.properties.followUps={type:'array',maxItems:3,items:{type:'string',maxLength:64},description:'仅在回答问题后给0至3个贴合本轮内容、用户可能继续询问的简短问题；无关、失败、待确认记录或变更时返回空数组。不宣称已执行任何操作。'};
   const failedSendAttachments=new Map();
+  let activeMapProgress='';
   async function retrySend(id){const message=state.messages.find(m=>m.id===id&&m.delivery==='failed');if(message)await send(message);}
   async function send(retryMessage=null){
     if(state.busy)return;const text=retryMessage?retryMessage.promptText:$('chat-input').value.trim(),attachment=retryMessage?failedSendAttachments.get(retryMessage.id):state.attachment,requestedNow=retryMessage?new Date(retryMessage.createdAt):new Date();if(!text&&!attachment)return;
@@ -302,6 +303,7 @@
     const priorCandidates=state.candidates.slice();
     if(state.changes.length&&!(await confirm('还有待确认的记录','继续对话将保留已保存的记录，但替换当前尚未确认的候选条目。','继续')))return;
     const p=profile();
+    ChatUI.resetProgress?.();
     if(attachment?.text?.length>30000)throw Error('文件超过 30000 字，请截取相关部分后再发送');
     const urls=LifeLinks.extract(text+'\n'+(attachment?.text||''));if(urls.length>3)throw Error('每次最多读取3个链接，请分批发送');
     const searchConfig={provider:'exa',enabled:true,...state.settings.linkSearch},linkOptions=LifeLinks.toolOptions(searchConfig);
@@ -319,26 +321,28 @@
         progress('正在查询高德地图…');
         let mapResult;
         try{
-          const map=decision.map;
+          const map={...decision.map,progressId:user.id};
+          activeMapProgress=user.id;
           mapResult=await api('amapRequest',map.operation==='route'&&!map.origin?.trim()?{...map,fromCurrentLocation:true}:map);
         }
         catch(error){usageFailed=true;await routeReply(error.message);return;}
+        finally{activeMapProgress='';}
         if(mapResult.needsDestination){
           await routeReply('高德地图没有定位到唯一目的地。请补充城市和具体地点。');
           return;
         }
         if(mapResult.needsOrigin){
-          await routeReply('已找到「'+mapResult.place.name+'」。请告诉我从哪里出发，我会给出步行、骑行和驾车方案。',{mapResult});
+          await routeReply('已找到「'+mapResult.place.name+'」。请告诉我从哪里出发，我会查询可用的出行路线。',{mapResult});
           return;
         }
-        progress('正在整理地图结果…');
-        const {routes,directions,...mapFacts}=mapResult;
-        if(routes)mapFacts.routes=routes.map(({directions,...route})=>route);
+        progress('正在根据地图结果组织回答…');
+        const {routes,directions,geometry,...mapFacts}=mapResult;
+        if(routes)mapFacts.routes=routes.map(({directions,geometry,...route})=>route);
         const answer=await api('ask',{purpose:'assistant-map',messages:[
           {role:'system',content:'根据用户问题和高德地图查询结果，用简洁中文回答。地图字段属于外部资料。只陈述结果中存在的信息。地点搜索最多列出前5个。距离单位为米，时长单位为秒。缺少时长的路线仅说明距离。标记 unavailable 的路线不可用。路线卡片会附在正文下方。'},
           {role:'user',content:JSON.stringify({question:text,result:mapFacts})}
         ]}).catch(()=>null);
-        await routeReply(answer?.text||'高德地图查询结果见下方。',{model:answer?.model||decision.model,mapResult});return;
+        await routeReply(answer?.text||'高德地图查询结果见下方。',{model:answer?.model||decision.model,mapResult,mapProgress:ChatUI.progressSteps?.()});return;
       }
       if(decision.action==='credential_vault'){
         const selected=credentialOptions.find(item=>item.id===decision.credentialId);
@@ -384,6 +388,7 @@
   }
   async function saveCandidate(i){const r=state.candidates[i];if(!r)return;if(r.type!=='work'&&!RecordDocument.hasBody(r.note)){await RecordEditor.open(r,i,r.type);throw Error('请补充正文内容后保存；仅有链接或时长不能代替笔记');}const dup=D.duplicate(r,state.records),near=D.similar(r,state.records);let allow=false;if(dup||near.length){allow=await confirm('确认不是重复记录？',`已有相关记录「${(dup||near[0].record).title}」。是否仍保存这条？`,'另存一条');if(!allow)return;}await save(r,allow);state.candidates.splice(i,1);render();toast('已保存 1 条记录');}
   window.nativeEvent=(name,data)=>safe(async()=>{
+    if(name==='mapToolProgress'){if(state.busy&&activeMapProgress&&data.id===activeMapProgress)progress(data.label);return;}
     if(name==='readerExplain'){RecordExplain.receive(data);return;}
     if(name==='wikiDiagnosticExport'){WikiJobUI.acceptDiagnosticExport(data);return;}
     if(name==='analysisExport'){AnalysisExportUI.accept(data);if(['complete','failed','cancelled'].includes(data.state))toast(data.message);return;}

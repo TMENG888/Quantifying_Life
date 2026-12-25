@@ -23,6 +23,24 @@ test('travel reply shows the station map and independent routes even when one mo
  state.messages[0].mapResult={...mapResult,routes:undefined,needsOrigin:true};
  assert.match(ui.page(),/填写出发地点后可查看路线/);
 });
+test('map card pairs each travel mode with its own geometry and defaults to the requested mode',()=>{
+ const {state,ui}=fixture();
+ const place={name:'广州东站',location:'113.324964,23.150588'};
+ const routes=[
+  {mode:'driving',distance:'1570',geometry:['113.323140,23.146140;113.324964,23.150588']},
+  {mode:'transit',distance:'1990',walkingDistance:'320',geometry:['113.323140,23.146140;113.324100,23.147100']},
+  {mode:'bicycling',distance:'1015',geometry:['113.323140,23.146140;113.324000,23.149000;113.324964,23.150588']},
+  {mode:'walking',distance:'963',geometry:['113.323140,23.146140;113.322100,23.149100;113.324964,23.150588']}
+ ];
+ state.messages=[{id:'map',role:'assistant',text:'骑行方案',mapProgress:['正在搜索目的地','正在规划骑行路线'],mapResult:{operation:'route_options',place,routes,preferredMode:'bicycling'}}];
+ const html=ui.page();
+ assert.match(html,/data-route-mode="bicycling" aria-pressed="true"/);
+ assert.match(html,/data-route-mode="transit" aria-pressed="false"/);
+ assert.match(html,/data-route-option="driving" hidden/);
+ assert.match(html,/data-map-geometry="\[&quot;113.323140,23.146140;113.324000,23.149000;113.324964,23.150588&quot;\]"/);
+ assert.match(html,/工具调用过程[\s\S]*规划骑行路线/);
+ assert.doesNotMatch(html,/uri\.amap\.com|data-map-open/);
+});
 test('suggestions are optional, bounded plain text and hidden while busy, attaching or awaiting confirmation',()=>{const {state,ui}=fixture();assert.equal(ui.followUps(['相同问题如何处理？','相同问题如何处理？',null,'短','x'.repeat(65)]).length,1);state.messages=[{id:'a',role:'assistant',text:'回答',followUps:['<img src=x onerror=evil()>']}];assert.match(ui.page(),/data-followup="&lt;img/);state.busy=true;assert.ok(!ui.page().includes('data-followup='));state.busy=false;state.attachment={kind:'text',name:'attachment.txt'};assert.ok(!ui.page().includes('data-followup='));state.attachment=null;state.candidates=[{}];state.candidates.map=()=>[];assert.ok(!ui.page().includes('data-followup='));});
 test('progress reports actual stages without replacing the input or fabricating percent progress',()=>{const {state,nodes,ui}=fixture();nodes['[data-chat-stage]']={};nodes['[data-chat-progress]']={};ui.progress('正在读取链接内容');assert.equal(nodes['[data-chat-stage]'].textContent,'查阅相关资料');assert.equal(nodes['[data-chat-progress]'].textContent,'正在读取链接内容');state.busy=true;state.busyLabel='正在压缩旧会话';assert.match(ui.page(),/整理对话上下文/);});
 test('follow-up fields survive structured parsing but cannot bypass record validation',()=>{const r=D.parseAI(JSON.stringify({answer:'回答',records:[],citations:[],followUps:['下一步如何实践？',{}]}),false);assert.deepEqual(r.followUps,['下一步如何实践？']);assert.throws(()=>D.parseAI(JSON.stringify({answer:'a',records:[{type:'invalid'}],citations:[],followUps:['继续呢？']})));});

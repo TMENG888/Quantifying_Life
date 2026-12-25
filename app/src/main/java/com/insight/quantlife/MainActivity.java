@@ -466,13 +466,19 @@ public class MainActivity extends Activity {
                 JSONObject request = new JSONObject(p.toString());
                 request.remove("key");
                 String key = privateSettings().optString("amapWebKey");
+                String progressId = request.optString("progressId");
+                java.util.function.Consumer<String> progress = label -> {
+                    if (!progressId.matches("[A-Za-z0-9_-]{1,100}")) return;
+                    try { event("mapToolProgress", new JSONObject().put("id", progressId).put("label", label)); }
+                    catch (org.json.JSONException ignored) {}
+                };
                 if ("route_options".equals(request.optString("operation"))) {
                     JSONObject point = request.optString("origin").trim().isEmpty() ? recentRoutePoint() : null;
-                    return AmapService.routeOptions(key, request, point);
+                    return AmapService.routeOptions(key, request, point, progress);
                 }
                 if ("route".equals(request.optString("operation")) && request.optBoolean("fromCurrentLocation")) {
                     JSONObject point = recentRoutePoint();
-                    if (point == null) return AmapService.routeOptions(key, request, null);
+                    if (point == null) return AmapService.routeOptions(key, request, null, progress);
                     request.put("origin", AmapService.fromGps(key, point));
                 }
                 return AmapService.request(key, request);
@@ -688,7 +694,7 @@ public class MainActivity extends Activity {
             }
             case "export": {
                 exportLabel="备份已保存（不包含 API Key；轨迹需在轨迹页单独导出）";
-                JSONObject backup=new JSONObject();backup.put("format","quantlife");backup.put("version",1);backup.put("exportedAt",System.currentTimeMillis());backup.put("records",store.records());backup.put("messages",store.messages());backup.put("wikiPages",store.wikiPages());backup.put("wikiInsights",WikiInsightStore.get(store.getWritableDatabase()));
+                JSONObject backup=new JSONObject();backup.put("format","quantlife");backup.put("version",1);backup.put("exportedAt",System.currentTimeMillis());backup.put("records",store.records());backup.put("messages",ChatStore.backupMessages(store.getReadableDatabase()));backup.put("wikiPages",store.wikiPages());backup.put("wikiInsights",WikiInsightStore.get(store.getWritableDatabase()));
                 backup.put("recordMedia",RecordMedia.exportImages(this,backup.getJSONArray("records")));
                 backup.put("meditationSessions",MeditationStore.export(store.getWritableDatabase()));
                 backup.put("studyExams",StudyAssessmentStore.export(store.getWritableDatabase()));
@@ -861,7 +867,6 @@ public class MainActivity extends Activity {
         synchronized int backfillWiki()throws Exception{return WikiAutomation.backfill(getWritableDatabase());}
         synchronized boolean deleteRecord(String id)throws Exception{SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{JSONObject before=record(id);if(before!=null){StudyAssessmentStore.delete(db,id);ReaderChatStore.delete(db,id);db.delete("records","id=?",new String[]{id});db.delete("quant_label_jobs","id=?",new String[]{id});InformationUnits.delete(db,id);invalidateWikiJobs(db,id);if(!before.optString("type").equals("creation")&&!before.optString("type").equals("xinyi"))WikiAutomation.enqueue(db,id,Math.max(System.currentTimeMillis(),before.optLong("updatedAt")+1),"delete");else db.delete("wiki_queue","id=?",new String[]{id});}if(own)db.setTransactionSuccessful();WikiBackgroundService.schedule(MainActivity.this);return true;}finally{if(own)db.endTransaction();}}
         synchronized Object applyAction(JSONObject action)throws Exception{SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{String id=action.getString("recordId"),kind=action.getString("kind");JSONObject current=record(id);if(current==null||current.optLong("updatedAt")!=action.getLong("expectedVersion"))throw new Exception("记录已被修改或删除，请重新检索并确认，未覆盖新数据");Object result;if(kind.equals("delete"))result=deleteRecord(id);else if(kind.equals("update")){JSONObject incoming=action.optJSONObject("patch");if(incoming==null){incoming=action.getJSONObject("record");if(!id.equals(incoming.getString("id"))||!current.getString("type").equals(incoming.getString("type")))throw new Exception("更新不能更换记录编号或类型");}JSONArray clear=action.optJSONArray("clearFields");for(String k:new String[]{"title","date","platform","contentType","tags","note","url","durationMinutes","occurredAt","workStart","workEnd","breaks"})if(incoming.has(k)){boolean explicit=false;if(clear!=null)for(int i=0;i<clear.length();i++)if(k.equals(clear.optString(i)))explicit=true;if(k.equals("note")&&!current.optString(k).isEmpty()&&(incoming.isNull(k)||incoming.optString(k).isEmpty())&&!explicit)continue;current.put(k,incoming.get(k));}result=save(current,false);}else throw new Exception("不允许的记录操作");db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
-        synchronized JSONArray messages()throws Exception{return ChatStore.messages(getReadableDatabase(),null);}
         synchronized void saveMessage(JSONObject m)throws Exception{ChatStore.message(getWritableDatabase(),MainActivity.this,m);}
     }
     private static String norm(String x){return java.text.Normalizer.normalize(x,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{P}\\p{S}]", "");}

@@ -16,6 +16,21 @@ final class ChatStore {
   JSONArray result=new JSONArray();for(int i=0;i<all.length();i++){JSONObject s=all.getJSONObject(i);if(s.optString("title").toLowerCase(Locale.ROOT).contains(query)||matches.containsKey(s.getString("id"))){if(matches.containsKey(s.getString("id")))s.put("matchPreview",matches.get(s.getString("id")));result.put(s);}}return result;
  }
  static JSONArray messages(SQLiteDatabase db,String id)throws Exception{JSONArray a=new JSONArray();String sql="SELECT payload,session FROM messages"+(id==null?"":" WHERE session=?")+" ORDER BY created,rowid";try(Cursor c=db.rawQuery(sql,id==null?null:new String[]{id})){while(c.moveToNext()){JSONObject m=new JSONObject(c.getString(0));m.put("sessionId",c.getString(1));a.put(m);}}return a;}
+ static JSONArray backupMessages(SQLiteDatabase db)throws Exception{
+  JSONArray messages=messages(db,null);
+  for(int i=0;i<messages.length();i++){
+   JSONObject map=messages.getJSONObject(i).optJSONObject("mapResult");
+   if(map==null)continue;
+   map.remove("geometry");
+   JSONArray routes=map.optJSONArray("routes");
+   if(routes==null)continue;
+   for(int j=0;j<routes.length();j++){
+    JSONObject route=routes.optJSONObject(j);
+    if(route!=null)route.remove("geometry");
+   }
+  }
+  return messages;
+ }
  static JSONObject get(SQLiteDatabase db,Context ctx,String id)throws Exception{if(id==null||id.isEmpty())id=active(db,ctx);JSONObject s=session(db,id);ctx.getSharedPreferences("chat-ui",0).edit().putString("active",id).commit();return new JSONObject().put("session",s).put("messages",messages(db,id)).put("sessions",sessions(db));}
  static JSONObject newSession(SQLiteDatabase db,Context ctx)throws Exception{JSONObject s=new JSONObject().put("id",UUID.randomUUID().toString()).put("title","新对话").put("createdAt",System.currentTimeMillis()).put("revision",0);save(db,s);return get(db,ctx,s.getString("id"));}
  static void message(SQLiteDatabase db,Context ctx,JSONObject m)throws Exception{String sid=m.optString("sessionId",active(db,ctx)),role=m.getString("role");JSONObject s=session(db,sid);if(!role.matches("user|assistant")||m.getString("text").length()>100000||m.optString("contextText").length()>100000||m.getString("id").length()>160)throw new Exception("对话格式无效");try(Cursor c=db.rawQuery("SELECT session FROM messages WHERE id=?",new String[]{m.getString("id")})){if(c.moveToFirst()&&!c.getString(0).equals(sid))throw new Exception("不能覆盖其他会话的消息");}m.put("sessionId",sid);ContentValues v=new ContentValues();v.put("id",m.getString("id"));v.put("created",m.getLong("createdAt"));v.put("session",sid);v.put("payload",m.toString());if(db.insertWithOnConflict("messages",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new Exception("消息保存失败");if(role.equals("user")&&(s.optString("title").equals("新对话")||s.optString("title").equals("之前的对话"))){s.put("title",m.getString("text").replaceAll("\\s+"," ").substring(0,Math.min(28,m.getString("text").replaceAll("\\s+"," ").length())));save(db,s);}}

@@ -43,7 +43,7 @@ test('wanting to go to Guangzhou East dispatches one map request and saves its c
  const original=h.context.api;
  const map={operation:'route_options',destination:'广州东站',city:'广州'};
  const result={operation:'route_options',place:{name:'广州东站',location:'113.324964,23.150588'},
-  routes:[{mode:'walking',distance:'963',directions:['沿林和西路步行']},{mode:'bicycling',distance:'1015'},{mode:'driving',distance:'1570'}]};
+  routes:[{mode:'walking',distance:'963',directions:['沿林和西路步行'],geometry:['synthetic-geometry']},{mode:'bicycling',distance:'1015'},{mode:'driving',distance:'1570'},{mode:'transit',distance:'1990'}]};
  let lookup=0;
  h.context.api=async(name,payload)=>{
   if(name==='ask'&&payload.purpose==='assistant-intent'){
@@ -52,7 +52,7 @@ test('wanting to go to Guangzhou East dispatches one map request and saves its c
   }
   if(name==='amapRequest'){lookup++;assert.equal(payload.destination,'广州东站');return result;}
   if(name==='ask'&&payload.purpose==='assistant-map'){
-   assert.doesNotMatch(payload.messages[1].content,/沿林和西路/);
+   assert.doesNotMatch(payload.messages[1].content,/沿林和西路|synthetic-geometry/);
    throw Error('模拟模型暂不可用');
   }
   return original(name,payload);

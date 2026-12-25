@@ -29,7 +29,7 @@
  function timeLabel(value){const date=new Date(Number(value));return Number(value)>0&&Number.isFinite(date.getTime())?{iso:date.toISOString(),text:date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}:null;}
  function cachedMessage(m){
   const key=e.state.chatSession?.id||'';if(cacheSession!==key){messageCache.clear();cacheSession=key;}
-  const sig=[m.role,m.text,m.createdAt,m.delivery,m.deliveryError,m.divination?root.XinyiUI?.confirmation(m):'',m.recordUpdate?root.RecordMountUI?.renderKey?.(m):'',JSON.stringify([m.chatImage,m.divination,m.recordUpdate,m.recordUpdateError,m.linkDiagnostics,m.citations,m.knowledgeCitations,m.workStatistics,m.financeAgent,m.credentialVault,m.mapResult]),(m.citations||[]).map(id=>e.state.records.find(r=>r.id===id)?.title||'').join('\n')],old=messageCache.get(m.id);
+  const sig=[m.role,m.text,m.createdAt,m.delivery,m.deliveryError,m.divination?root.XinyiUI?.confirmation(m):'',m.recordUpdate?root.RecordMountUI?.renderKey?.(m):'',JSON.stringify([m.chatImage,m.divination,m.recordUpdate,m.recordUpdateError,m.linkDiagnostics,m.citations,m.knowledgeCitations,m.workStatistics,m.financeAgent,m.credentialVault,m.mapResult,m.mapProgress]),(m.citations||[]).map(id=>e.state.records.find(r=>r.id===id)?.title||'').join('\n')],old=messageCache.get(m.id);
   if(old&&sig.every((x,i)=>x===old.sig[i]))return old;
   const next={sig,html:messageHTML(m)};messageCache.set(m.id,next);return next;
  }
@@ -42,24 +42,35 @@
   for(const [id,node] of nodes)if(!keep.has(id)){node.remove();changed=true;}
   for(const id of messageCache.keys())if(!keep.has(id))messageCache.delete(id);return changed;
  }
- function mapModes(){return [['walking','步行'],['bicycling','骑行'],['driving','驾车']];}
- function mapLocationURL(location,name){return 'https://uri.amap.com/marker?position='+encodeURIComponent(location)+'&name='+encodeURIComponent(name||'目的地');}
- function mapPlaceHTML(place){const name=String(place.name||place.formattedAddress||'地点'),location=String(place.location||'');if(!location)return '<div class="chat-map-place"><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||'')+'</span></div>';return '<div class="chat-map-place"><div><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||place.level||location)+'</span></div><div class="chat-map-actions"><button type="button" data-map-open="'+e.esc(mapLocationURL(location,name))+'">打开地图</button>'+mapModes().map(([mode,label])=>'<button type="button" data-map-route="'+e.esc(location)+'" data-map-label="'+e.esc(name)+'" data-map-mode="'+mode+'">'+label+'</button>').join('')+'</div></div>';}
+ const mapModes=[['driving','驾车'],['transit','公交'],['bicycling','骑行'],['walking','步行']];
+ function mapPlaceHTML(place){const name=String(place.name||place.formattedAddress||'地点'),location=String(place.location||'');if(!location)return '<div class="chat-map-place"><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||'')+'</span></div>';return '<div class="chat-map-place"><div><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||place.level||location)+'</span></div><div class="chat-map-actions"><button type="button" data-map-place="'+e.esc(location)+'" data-map-title="'+e.esc(name)+'">打开地图</button>'+mapModes.filter(([mode])=>mode!=='transit').map(([mode,label])=>'<button type="button" data-map-route="'+e.esc(location)+'" data-map-label="'+e.esc(name)+'" data-map-mode="'+mode+'">'+label+'</button>').join('')+'</div></div>';}
  function routeSummary(route){
-  const label=mapModes().find(([mode])=>mode===route.mode)?.[1]||(route.mode==='transit'?'公交':'路线');
-  const distance=Number(route.distance),seconds=Number(route.duration);
+  const label=mapModes.find(([mode])=>mode===route.mode)?.[1]||'路线';
+  const distance=Number(route.distance),seconds=Number(route.duration),walking=Number(route.walkingDistance);
   const metrics=route.distance!==''&&Number.isFinite(distance)&&distance>=0
-   ?(distance<1000?distance+' 米':(distance/1000).toFixed(1)+' 公里')+(seconds>0?' · 约 '+Math.ceil(seconds/60)+' 分钟':'')
+   ?(distance<1000?distance+' 米':(distance/1000).toFixed(1)+' 公里')+(seconds>0?' · 约 '+Math.ceil(seconds/60)+' 分钟':'')+(walking>0?' · 步行 '+walking+' 米':'')
    :'暂无可用路线';
   const summary='<strong>'+e.esc(label)+'</strong><span>'+e.esc(metrics)+'</span>';
   const steps=Array.isArray(route.directions)?route.directions.slice(0,20):[];
   if(!steps.length)return '<div class="chat-map-route">'+summary+'</div>';
   return '<details class="chat-map-route"><summary>'+summary+'</summary><ol>'+steps.map(step=>'<li>'+e.esc(step)+'</li>').join('')+'</ol></details>';
  }
- function mapPreview(place){
+ function mapPreview(place,geometry=[]){
   if(typeof place?.location!=='string'||!/^[-\d.]+,[-\d.]+$/.test(place.location))return '';
   const name=place.name||place.formattedAddress||'目的地';
-  return '<button class="chat-map-preview" type="button" data-map-open="'+e.esc(mapLocationURL(place.location,name))+'" aria-label="在高德打开'+e.esc(name)+'"><img hidden alt="" data-map-preview="'+e.esc(place.location)+'"><span>在高德查看地图</span></button>';
+  return '<button class="chat-map-preview" type="button" data-map-title="'+e.esc(name)+'" data-map-preview="'+e.esc(place.location)+'" data-map-geometry="'+e.esc(JSON.stringify(geometry||[]))+'" aria-label="放大地图 '+e.esc(name)+'"><img hidden alt="'+e.esc(geometry?.length?'路线与起终点':'目的地位置')+'"><span class="chat-map-load" aria-live="polite">加载地图…</span></button>';
+ }
+ function routeOptions(place,routes,preferredMode){
+  const available=routes.filter(r=>mapModes.some(([mode])=>r.mode===mode));
+  if(!available.length)return mapPreview(place);
+  const selected=available.find(r=>r.mode===preferredMode)||available.find(r=>r.distance)||available[0];
+  const option=(r,body)=>'<div data-route-option="'+e.esc(r.mode)+'" '+(r===selected?'':'hidden')+'>'+body+'</div>';
+  const maps=available.map(r=>option(r,mapPreview(place,r.geometry)+(r.geometry?.length?'':'<p class="chat-map-note">地图显示目的地位置</p>'))).join('');
+  const tabs='<div class="chat-map-modes" role="group" aria-label="出行方式">'+mapModes.map(([mode,label])=>{
+   if(!available.some(r=>r.mode===mode))return '';
+   return '<button type="button" data-route-mode="'+mode+'" aria-pressed="'+(selected.mode===mode)+'">'+label+'</button>';
+  }).join('')+'</div>';
+  return maps+tabs+available.map(r=>option(r,routeSummary(r))).join('');
  }
  function mapHTML(m){
   const r=m.mapResult;
@@ -67,11 +78,10 @@
   let title,content;
   if(r.operation==='route_options'&&r.place){
    title='前往'+(r.place.name||r.destination||'目的地');
-   content=mapPreview(r.place)+(r.place.address?'<p>'+e.esc(r.place.address)+'</p>':'');
-   if(Array.isArray(r.routes))content+=r.routes.map(routeSummary).join('');
+   content=routeOptions(r.place,Array.isArray(r.routes)?r.routes:[],r.preferredMode)+(r.place.address?'<p>'+e.esc(r.place.address)+'</p>':'');
    if(r.needsOrigin)content+='<p>填写出发地点后可查看路线</p>';
   }else if(r.operation==='route'){
-   title='路线结果';content=mapPreview(r.place)+routeSummary(r);
+   title=r.place?.name?'前往'+r.place.name:'路线结果';content=routeOptions(r.place,[r],r.mode);
   }else if(r.operation==='regeocode'){
    title='坐标位置';content=mapPreview(r)+'<p>'+e.esc(r.formattedAddress||'未识别地址')+'</p>';
   }else if(['search_poi','geocode'].includes(r.operation)){
@@ -84,11 +94,24 @@
  function messageHTML(m){
   const s=e.state,isUser=m.role==='user',time=isUser&&timeLabel(m.createdAt);
   const markdown=isUser?'':ChatMarkdown.render(['needs_input','answered','cancelled'].includes(m.divination?.status)?'':m.text),body=root.ChatCitations?.decorate(markdown,m)||markdown;
-  return `<article class="chat-message ${isUser?'user':''}" data-message-id="${e.esc(m.id)}">${time?`<div class="chat-turn-time sr-only"><time datetime="${e.esc(time.iso)}">${e.esc(time.text)}</time></div>`:''}<div class="message-role">${isUser?'我':'<span class="assistant-mark" aria-hidden="true">知</span><span class="assistant-caption">知时</span>'}</div><div class="message-content ${isUser?'plain':'markdown'}">${!isUser&&m.divination?Meihua.card(m.divination):''}${isUser&&m.chatImage?root.RecordMountUI?.imageHTML(m.chatImage)||'':''}${isUser?e.esc(m.text):body}${!isUser&&m.divination?root.XinyiUI?.confirmation(m)||'':''}${!isUser?root.RecordMountUI?.card(m)||'':''}${!isUser?(root.FinanceAgent?.details(m,e.esc)||root.WorkStatistics?.details(m,e.esc))||'':''}</div>${!isUser?mapHTML(m):''}${!isUser&&m.credentialVault&&m.credentialVault.id?'<div class="chat-vault-link"><p>已定位账号：<strong>'+e.esc(m.credentialVault.label||'指定平台')+'</strong></p><button type="button" class="primary" data-vault-id="'+e.esc(m.credentialVault.id)+'" data-vault-label="'+e.esc(m.credentialVault.label||'')+'">查看账号和密码</button></div>':''}${m.linkDiagnostics?.length?e.linkDiagnosticsHTML(m.linkDiagnostics):''}${!Array.isArray(m.knowledgeCitations)&&m.citations?.length?'<footer>'+m.citations.filter(id=>s.records.some(r=>r.id===id)).map(id=>`<button class="citation" data-record="${e.esc(id)}">↗ ${e.esc(s.records.find(r=>r.id===id).title)}</button>`).join('')+'</footer>':''}${m.delivery?`<div class="chat-delivery ${m.delivery==='failed'?'is-failed':''}" role="status">${m.delivery==='failed'?`<span>发送未完成：${e.esc(m.deliveryError||'消息未保存')}</span><button type="button" data-send-retry="${e.esc(m.id)}" title="重试" data-glyph="reload"><span class="action-caption">重试</span></button>`:'发送中…'}</div>`:''}</article>`;
+  return `<article class="chat-message ${isUser?'user':''}" data-message-id="${e.esc(m.id)}">${time?`<div class="chat-turn-time sr-only"><time datetime="${e.esc(time.iso)}">${e.esc(time.text)}</time></div>`:''}<div class="message-role">${isUser?'我':'<span class="assistant-mark" aria-hidden="true">知</span><span class="assistant-caption">知时</span>'}</div><div class="message-content ${isUser?'plain':'markdown'}">${!isUser&&m.divination?Meihua.card(m.divination):''}${isUser&&m.chatImage?root.RecordMountUI?.imageHTML(m.chatImage)||'':''}${isUser?e.esc(m.text):body}${!isUser&&m.divination?root.XinyiUI?.confirmation(m)||'':''}${!isUser?root.RecordMountUI?.card(m)||'':''}${!isUser?(root.FinanceAgent?.details(m,e.esc)||root.WorkStatistics?.details(m,e.esc))||'':''}</div>${!isUser?finishedTools(m)+mapHTML(m):''}${!isUser&&m.credentialVault&&m.credentialVault.id?'<div class="chat-vault-link"><p>已定位账号：<strong>'+e.esc(m.credentialVault.label||'指定平台')+'</strong></p><button type="button" class="primary" data-vault-id="'+e.esc(m.credentialVault.id)+'" data-vault-label="'+e.esc(m.credentialVault.label||'')+'">查看账号和密码</button></div>':''}${m.linkDiagnostics?.length?e.linkDiagnosticsHTML(m.linkDiagnostics):''}${!Array.isArray(m.knowledgeCitations)&&m.citations?.length?'<footer>'+m.citations.filter(id=>s.records.some(r=>r.id===id)).map(id=>`<button class="citation" data-record="${e.esc(id)}">↗ ${e.esc(s.records.find(r=>r.id===id).title)}</button>`).join('')+'</footer>':''}${m.delivery?`<div class="chat-delivery ${m.delivery==='failed'?'is-failed':''}" role="status">${m.delivery==='failed'?`<span>发送未完成：${e.esc(m.deliveryError||'消息未保存')}</span><button type="button" data-send-retry="${e.esc(m.id)}" title="重试" data-glyph="reload"><span class="action-caption">重试</span></button>`:'发送中…'}</div>`:''}</article>`;
  }
- function stage(label){return /读取|链接|搜索|检索|查找/.test(label)?'查阅相关资料':/压缩|上下文/.test(label)?'整理对话上下文':/准备|确认|保存|更新/.test(label)?'准备记录内容':'组织回答';}
- function progress(label){const heading=document.querySelector('[data-chat-stage]'),detail=document.querySelector('[data-chat-progress]');if(heading)heading.textContent=stage(label);if(detail)detail.textContent=label;}
- function processing(){return `<div class="loading chat-processing" role="status" aria-live="polite"><span class="assistant-mark is-working" aria-hidden="true">知</span><div><strong data-chat-stage>${e.esc(stage(e.state.busyLabel||''))}</strong><p data-chat-progress>${e.esc(e.state.busyLabel||'正在处理你的消息…')}</p></div></div>`;}
+ function stage(label){return /高德|路线|目的地|起点坐标|出发地点/.test(label)?'调用高德地图':/理解意图|理解你的消息/.test(label)?'理解你的问题':/读取|链接|搜索|检索|查找/.test(label)?'查阅相关资料':/压缩|上下文/.test(label)?'整理对话上下文':/准备|确认|保存|更新/.test(label)?'准备记录内容':'组织回答';}
+ let progressEntries=[];
+ function progressList(labels){return labels.map(label=>'<li>'+e.esc(label)+'</li>').join('');}
+ function finishedTools(m){
+  if(!Array.isArray(m.mapProgress)||!m.mapProgress.length)return '';
+  const labels=m.mapProgress.filter(step=>typeof step==='string').slice(0,12).map(step=>step.replace(/^正在/,'').replace(/…$/,''));
+  return '<details class="chat-tool-progress completed"><summary>工具调用过程</summary><ol>'+progressList(labels)+'</ol></details>';
+ }
+ function progress(label){
+  if(label&&progressEntries.at(-1)!==label)progressEntries=[...progressEntries.slice(-11),label];
+  const heading=document.querySelector('[data-chat-stage]'),detail=document.querySelector('[data-chat-progress]'),list=document.querySelector('[data-tool-progress]');
+  if(heading)heading.textContent=stage(label);
+  if(detail)detail.textContent=label;
+  if(list)list.innerHTML=progressList(progressEntries);
+ }
+ function processing(){return `<div class="loading chat-processing"><span class="assistant-mark is-working" aria-hidden="true">知</span><details class="chat-tool-progress"><summary><strong data-chat-stage>${e.esc(stage(e.state.busyLabel||''))}</strong></summary><ol data-tool-progress>${progressList(progressEntries)}</ol></details><p role="status" aria-live="polite" data-chat-progress>${e.esc(e.state.busyLabel||'正在处理你的消息…')}</p></div>`;}
  function suggestions(){const s=e.state,last=s.messages[s.messages.length-1],values=!s.busy&&!s.attachment&&!s.candidates.length&&!s.changes.length&&last?.role==='assistant'?followUps(last.followUps):[];return values.length?`<section class="chat-followups" aria-label="继续提问"><p>继续提问</p><div>${values.map(text=>`<button type="button" data-followup="${e.esc(text)}"><span>${e.esc(text)}</span></button>`).join('')}</div></section>`:'';}
  function bindSuggestions(){document.querySelectorAll('[data-followup]').forEach(button=>button.onclick=()=>e.safe(async()=>{
   if(e.state.busy||followUpPending||e.state.attachment)return;
@@ -106,32 +129,70 @@
  }));}
  const previewCache=new Map();
  let previewObserver;
- function loadMapPreview(img){
-  const point=img.dataset.mapPreview;
-  let pending=previewCache.get(point);
+ function mapImage(point,geometry){
+  const key=point+'|'+JSON.stringify(geometry);
+  let pending=previewCache.get(key);
   if(!pending){
-   pending=e.api('amapPreview',{location:point}).catch(()=>{previewCache.delete(point);return '';});
-   previewCache.set(point,pending);
+   pending=e.api('amapPreview',{location:point,geometry}).then(data=>{
+    if(!/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(data))throw Error('地图图片暂不可用');
+    return data;
+   }).catch(error=>{previewCache.delete(key);throw error;});
+   previewCache.set(key,pending);
    if(previewCache.size>16)previewCache.delete(previewCache.keys().next().value);
   }
-  pending.then(data=>{
-   if(img.isConnected&&/^data:image\/(png|jpeg);base64,/.test(data)){img.src=data;img.hidden=false;}
+  return pending;
+ }
+ async function loadMapPreview(button){
+  const img=button.querySelector('img'),status=button.querySelector('.chat-map-load');
+  if(!img.hidden||button.dataset.loading)return;
+  button.dataset.loading='true';
+  status.textContent='加载地图…';
+  try{
+   img.src=await mapImage(button.dataset.mapPreview,JSON.parse(button.dataset.mapGeometry));
+   img.hidden=false;
+   status.hidden=true;
+  }catch{
+   status.textContent='地图加载失败，点按重试';
+  }finally{delete button.dataset.loading;}
+ }
+ async function openMapPreview(button){
+  const session=e.state.chatSession?.id;
+  const location=button.dataset.mapPreview||button.dataset.mapPlace;
+  const data=await mapImage(location,JSON.parse(button.dataset.mapGeometry||'[]'));
+  if(!button.isConnected||e.state.chatSession?.id!==session)return;
+  e.editorFrame(button.dataset.mapTitle||'高德地图',`<div class="chat-map-viewer" id="chat-map-viewer" tabindex="0" aria-label="高德地图预览"><img src="${e.esc(data)}" alt="高德地图"></div><button type="button" id="chat-map-zoom" class="secondary" aria-pressed="false">放大</button>`);
+  const zoom=$('chat-map-zoom'),viewer=$('chat-map-viewer');
+  zoom.onclick=()=>{
+   const expanded=viewer.classList.toggle('zoomed');
+   zoom.setAttribute('aria-pressed',String(expanded));
+   zoom.textContent=expanded?'缩小':'放大';
+  };
+ }
+ function selectRoute(button){
+  const card=button.closest('.chat-map-card'),mode=button.dataset.routeMode;
+  card.querySelectorAll('[data-route-mode]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab===button)));
+  card.querySelectorAll('[data-route-option]').forEach(panel=>{
+   panel.hidden=panel.dataset.routeOption!==mode;
+   const preview=panel.querySelector('[data-map-preview]');
+   if(!panel.hidden&&preview)loadMapPreview(preview);
   });
  }
  function bindMapRoutes(){
-  document.querySelectorAll('[data-map-open]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('openUrl',{url:button.dataset.mapOpen})));
+  document.querySelectorAll('[data-map-preview],[data-map-place]').forEach(button=>button.onclick=()=>e.safe(()=>openMapPreview(button)));
+  document.querySelectorAll('[data-route-mode]').forEach(button=>button.onclick=()=>selectRoute(button));
   if(root.IntersectionObserver){
    previewObserver?.disconnect();
-   previewObserver=new root.IntersectionObserver(entries=>{
+   previewObserver=new root.IntersectionObserver((entries,observer)=>{
     for(const {target,isIntersecting} of entries)if(isIntersecting){
-     previewObserver.unobserve(target);
-     loadMapPreview(target.querySelector('[data-map-preview]'));
+     observer.unobserve(target);
+     loadMapPreview(target);
     }
    },{root:$('chat-scroll')});
-   document.querySelectorAll('.chat-map-preview').forEach(button=>{
-    if(button.querySelector('[data-map-preview]').hidden)previewObserver.observe(button);
-   });
   }
+  document.querySelectorAll('[data-map-preview]').forEach(button=>{
+   if(button.closest('[hidden]')||!button.querySelector('img').hidden)return;
+   if(previewObserver)previewObserver.observe(button);else loadMapPreview(button);
+  });
   document.querySelectorAll('[data-map-route]').forEach(button=>button.onclick=()=>e.safe(async()=>{
    if(button.disabled||e.state.busy)return;
    const session=e.state.chatSession.id,location=button.dataset.mapRoute,name=button.dataset.mapLabel;
@@ -303,5 +364,5 @@
  }
  async function outcome(kind,record){if(!e.state.chatSession||e.state.page!=='chat')return;const m={id:LifeDomain.uid(),sessionId:e.state.chatSession.id,role:'assistant',recordEvent:{kind,recordId:record.id,version:record.updatedAt||0},text:(kind==='deleted'?'已确认删除':'已确认保存')+'「'+record.title+'」。',contextText:'应用实际执行回执（用户确认后成功执行）：'+JSON.stringify({kind,recordId:record.id,date:record.date,title:record.title,durationMinutes:record.durationMinutes,note:record.note?.slice(0,6000),updatedAt:record.updatedAt}),createdAt:Date.now()};try{await e.api('saveMessage',{message:m});e.state.messages.push(m);}catch{e.toast('记录操作已完成，但聊天回执未保存；请在记录页核对');}}
  function sent(){collapseComposer();const previous=followUpDraft;followUpDraft=null;root.ChatMessageActions?.sent();draft=previous?.session===sessionId?previous.text:'';const input=$('chat-input');if(input){input.value=draft;if(previous&&draft)input.setSelectionRange(previous.start,previous.end);else{input.setSelectionRange(0,0);input.scrollTop=0;}}resize();bottom();tail=true;settleLayout();}
- root.ChatUI={init:env=>{e=env;document.addEventListener?.('scroll',pinChrome,true);window.addEventListener('resize',viewport);window.addEventListener('scroll',viewport,{passive:true});window.addEventListener('lifeviewportchange',viewport);window.addEventListener('pageshow',viewport);document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)viewport();});document.addEventListener?.('focusin',viewport);if(root.MutationObserver){let active=false;new root.MutationObserver(()=>{const next=document.body.classList.contains('chat-mode')&&!document.body.classList.contains('document-open');if(next!==active){active=next;viewport();}}).observe(document.body,{attributes:true,attributeFilter:['class']});}root.visualViewport?.addEventListener('resize',viewport);root.visualViewport?.addEventListener('scroll',viewport);},page,bind,refresh,progress,followUps,timeLabel,stage,remember,restoreCitationPosition,bottom,history,tools,outcome,greeting,groupLabel,historyRows,closeHistory,collapseComposer,leave,newChat:()=>switchTo(null),sent,compact:()=>ChatMemory.compact(e)};
+ root.ChatUI={init:env=>{e=env;document.addEventListener?.('scroll',pinChrome,true);window.addEventListener('resize',viewport);window.addEventListener('scroll',viewport,{passive:true});window.addEventListener('lifeviewportchange',viewport);window.addEventListener('pageshow',viewport);document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)viewport();});document.addEventListener?.('focusin',viewport);if(root.MutationObserver){let active=false;new root.MutationObserver(()=>{const next=document.body.classList.contains('chat-mode')&&!document.body.classList.contains('document-open');if(next!==active){active=next;viewport();}}).observe(document.body,{attributes:true,attributeFilter:['class']});}root.visualViewport?.addEventListener('resize',viewport);root.visualViewport?.addEventListener('scroll',viewport);},page,bind,refresh,progress,resetProgress:()=>{progressEntries=[];},progressSteps:()=>progressEntries.slice(),followUps,timeLabel,stage,remember,restoreCitationPosition,bottom,history,tools,outcome,greeting,groupLabel,historyRows,closeHistory,collapseComposer,leave,newChat:()=>switchTo(null),sent,compact:()=>ChatMemory.compact(e)};
 })(window);
