@@ -472,6 +472,7 @@ public class MainActivity extends Activity {
                     try { event("mapToolProgress", new JSONObject().put("id", progressId).put("label", label)); }
                     catch (org.json.JSONException ignored) {}
                 };
+                if ("trip_places".equals(request.optString("operation"))) return AmapService.tripPlaces(key, request, recentRoutePoint());
                 if ("route_options".equals(request.optString("operation"))) {
                     JSONObject point = request.optString("origin").trim().isEmpty() ? recentRoutePoint() : null;
                     return AmapService.routeOptions(key, request, point, progress);

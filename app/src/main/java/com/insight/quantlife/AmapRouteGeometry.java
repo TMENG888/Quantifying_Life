@@ -28,7 +28,9 @@ final class AmapRouteGeometry {
     }
 
     private void add(List<String> points) {
-        if (points.size() >= 2 && lines.size() < MAX_LINES) lines.add(points);
+        if (points.size() < 2) return;
+        if (lines.size() < MAX_LINES) lines.add(points);
+        else lines.set(MAX_LINES - 1, points);
     }
 
     private static void append(List<String> points, String polyline) {

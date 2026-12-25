@@ -79,7 +79,9 @@ public final class ModelRequests {
         JSONObject settings=settings(context),profiles=settings.optJSONObject("profiles");String active=settings.optString("activeProfile");
         boolean assistantIntent="assistant-intent".equals(p.optString("purpose")),assistantRecord="assistant-record".equals(p.optString("purpose"));
         if(assistantIntent&&(p.optJSONObject("tool")==null||!"route_assistant_intent".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("意图识别请求无效");
-        if(assistantIntent||assistantRecord){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，AI 助手使用 DeepSeek 理解意图");}}
+        boolean tripChoice="assistant-trip-choice".equals(p.optString("purpose"));
+        if(tripChoice&&(p.optJSONObject("tool")==null||!"select_trip_option".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("出行选项请求无效");
+        if(assistantIntent||assistantRecord||tripChoice){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，AI 助手使用 DeepSeek 理解意图");}}
         boolean finance="finance-agent".equals(p.optString("purpose")),knowledgeNavigator="knowledge-navigator".equals(p.optString("purpose")),knowledgeAnswer="knowledge-answer".equals(p.optString("purpose")),knowledgeVerifier="knowledge-verifier".equals(p.optString("purpose"));
         boolean multiTool=finance||knowledgeNavigator;
         if(knowledgeAnswer&&(p.optJSONObject("tool")==null||!"answer_from_wiki".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("知识回答请求无效");
@@ -94,7 +96,7 @@ public final class ModelRequests {
         if(goalLabel){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，任务简称会在配置后重试生成");}}
         if(assessment){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，文章考核使用 DeepSeek 生成与评阅");}}
         if(finance){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，出勤与工资统计需要模型调用工具");}}
-        JSONObject profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||assistantIntent||assistantRecord||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
+        JSONObject profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||assistantIntent||assistantRecord||tripChoice||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
         String endpoint=profile.getString("baseUrl"),protocol=profile.optString("protocol","chat");
         if(multiTool&&!protocol.equals("chat"))throw new Exception("工具智能体需要 DeepSeek 的 Chat Completions 兼容接口");
         URL url=new URL(endpoint+(protocol.equals("responses")?"/responses":"/chat/completions"));

@@ -42,8 +42,13 @@
   for(const [id,node] of nodes)if(!keep.has(id)){node.remove();changed=true;}
   for(const id of messageCache.keys())if(!keep.has(id))messageCache.delete(id);return changed;
  }
- const mapModes=[['driving','驾车'],['transit','公交'],['bicycling','骑行'],['walking','步行']];
- function mapPlaceHTML(place){const name=String(place.name||place.formattedAddress||'地点'),location=String(place.location||'');if(!location)return '<div class="chat-map-place"><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||'')+'</span></div>';return '<div class="chat-map-place"><div><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||place.level||location)+'</span></div><div class="chat-map-actions"><button type="button" data-map-place="'+e.esc(location)+'" data-map-title="'+e.esc(name)+'">打开地图</button>'+mapModes.filter(([mode])=>mode!=='transit').map(([mode,label])=>'<button type="button" data-map-route="'+e.esc(location)+'" data-map-label="'+e.esc(name)+'" data-map-mode="'+mode+'">'+label+'</button>').join('')+'</div></div>';}
+ const mapModes=[['driving','驾车'],['transit','公交'],['bicycling','骑行'],['walking','步行'],['taxi','打车'],['mixed','组合']];
+ const modeLabel=mode=>mapModes.find(([key])=>key===mode)?.[1]||'接驳';
+ function mapPlaceHTML(place,index){
+  const name=place.name||place.formattedAddress||'地点',address=place.address||place.level||'';
+  return '<div class="chat-map-place"><div><strong>'+e.esc(name)+'</strong><span>'+e.esc(address)+'</span></div>'
+   +(place.location?'<button type="button" class="secondary" data-map-select-place="'+index+'">规划路线</button>':'')+'</div>';
+ }
  const hasDistance=route=>route?.distance!==undefined&&route.distance!==null&&route.distance!==''&&Number.isFinite(Number(route.distance))&&Number(route.distance)>=0;
  function routeMetrics(route){
   const distance=Number(route.distance),seconds=Number(route.duration),walking=Number(route.walkingDistance);
@@ -60,29 +65,40 @@
  function mapPreview(place,geometry=[]){
   if(typeof place?.location!=='string'||!/^[-\d.]+,[-\d.]+$/.test(place.location))return '';
   const name=place.name||place.formattedAddress||'目的地';
-  return '<button class="chat-map-preview" type="button" data-map-title="'+e.esc(name)+'" data-map-preview="'+e.esc(place.location)+'" data-map-geometry="'+e.esc(JSON.stringify(geometry||[]))+'" aria-label="打开地图 '+e.esc(name)+'"><img hidden draggable="false" alt="'+e.esc(geometry?.length?'路线与起终点':'目的地位置')+'"><span class="chat-map-load" aria-live="polite">加载地图…</span></button>';
+  return '<div class="chat-map-preview" data-map-preview="'+e.esc(place.location)+'" data-map-geometry="'+e.esc(JSON.stringify(geometry||[]))+'" aria-label="地图 '+e.esc(name)+'"><img hidden draggable="false" alt="'+e.esc(geometry?.length?'路线与起终点':'目的地位置')+'"><button class="chat-map-load text-button" type="button" disabled>加载地图…</button></div>';
+ }
+ function legChips(path){
+  if(!Array.isArray(path.legs)||!path.legs.length)return '';
+  return '<ol class="chat-trip-legs" aria-label="行程分段">'+path.legs.map(leg=>'<li>'+e.esc(leg.line||modeLabel(leg.mode))+'</li>').join('')+'</ol>';
  }
  function routeOptions(place,routes,preferredMode){
   const available=routes.filter(r=>mapModes.some(([mode])=>r.mode===mode));
   if(!available.length)return mapPreview(place);
-  const selected=available.find(r=>r.mode===preferredMode&&routeVariants(r).length)||available.find(r=>routeVariants(r).length)||available[0];
+  const selected=available.find(r=>r.mode===preferredMode)||available.find(r=>routeVariants(r).length)||available[0];
   const tabs='<div class="chat-map-modes" role="group" aria-label="出行方式">'+mapModes.map(([mode,label])=>{
    if(!available.some(r=>r.mode===mode))return '';
    return '<button type="button" data-route-mode="'+mode+'" aria-pressed="'+(selected.mode===mode)+'">'+label+'</button>';
   }).join('')+'</div>';
   const panels=available.map(route=>{
    const variants=routeVariants(route);
-   const maps=variants.map((variant,i)=>`<div data-route-path="${i}" ${i?'hidden':''}>${mapPreview(place,variant.geometry)}${variant.geometry?.length?'':'<p class="chat-map-note">地图显示目的地位置</p>'}</div>`).join('');
-   const metrics=variants.length>1?'<div class="chat-map-paths" role="group" aria-label="备选路线">'+variants.map((variant,i)=>`<button type="button" data-route-choice="${i}" aria-pressed="${i===0}"><strong>方案 ${i+1}</strong><span>${e.esc(routeMetrics(variant))}</span></button>`).join('')+'</div>':variants.length===1?'<p class="chat-map-metrics">'+e.esc(routeMetrics(variants[0]))+'</p>':'<p class="chat-map-note">暂无可用路线</p>';
-   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}</div>`;
+   const current=variants[route.preferredVariant]?route.preferredVariant:0;
+   const maps=variants.map((variant,i)=>`<div data-route-path="${i}" ${i===current?'':'hidden'}>${mapPreview(place,variant.geometry)}${legChips(variant)}${variant.transfer?'<p class="chat-map-note">换乘点 · '+e.esc(variant.transfer)+'</p>':''}</div>`).join('');
+   const metrics=variants.length>1?'<div class="chat-map-paths" role="group" aria-label="备选路线">'+variants.map((variant,i)=>`<button type="button" data-route-choice="${i}" aria-pressed="${i===current}"><strong>方案 ${i+1}</strong><span>${e.esc(routeMetrics(variant))}</span></button>`).join('')+'</div>':variants.length===1?'<p class="chat-map-metrics">'+e.esc(routeMetrics(variants[0]))+'</p>':'<p class="chat-map-note">暂无可用路线</p>';
+   const caveat=route.mode==='mixed'&&variants.length?'<p class="chat-map-note">组合用时为各段估算之和，换乘及车辆需自行安排。</p>'
+    :route.mode==='taxi'?'<p class="chat-map-note">打车时长为道路行驶估算，未含候车。</p>':'';
+   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}${caveat}</div>`;
   }).join('');
-  return tabs+panels;
+  const initial=selected.mode==='mixed'?selected.modes||[]:[selected.mode,selected.mode==='transit'?'walking':'transit'];
+  const choice=(name,label,value)=>'<label>'+label+'<select name="'+name+'">'+mapModes.filter(([mode])=>mode!=='mixed').map(([mode,caption])=>'<option value="'+mode+'" '+(value===mode?'selected':'')+'>'+caption+'</option>').join('')+'</select></label>';
+  return tabs+panels+(place?.location?'<details class="chat-trip-mix"><summary>组合出行</summary><form data-trip-mix>'+choice('first','第一段',initial[0])+choice('second','第二段',initial[1])+'<button class="secondary" type="submit">规划</button></form><p data-trip-status role="status" hidden></p></details>':'');
  }
  function mapHTML(m){
   const r=m.mapResult;
   if(!r||typeof r!=='object')return '';
   let title,content;
-  if(r.operation==='route_options'&&r.place){
+  if(r.operation==='route_options'&&r.needsDestination&&r.choices?.length){
+   title='选择目的地';content=r.choices.slice(0,3).map(mapPlaceHTML).join('');
+  }else if(r.operation==='route_options'&&r.place){
    title='前往'+(r.place.name||r.destination||'目的地');
    content=routeOptions(r.place,Array.isArray(r.routes)?r.routes:[],r.preferredMode)+(r.place.address?'<p>'+e.esc(r.place.address)+'</p>':'');
    if(r.needsOrigin)content+='<p>填写出发地点后可查看路线</p>';
@@ -93,13 +109,13 @@
   }else if(['search_poi','geocode'].includes(r.operation)){
    const places=(r.operation==='search_poi'?r.pois:r.geocodes)||[];
    title=r.operation==='search_poi'?'地图结果':'地址位置';
-   content=mapPreview(places[0])+(places.slice(0,5).map(mapPlaceHTML).join('')||'<p>没有找到匹配地点。</p>');
+   content=mapPreview(places[0])+(places.slice(0,3).map(mapPlaceHTML).join('')||'<p>没有找到匹配地点。</p>');
   }else return '';
   return '<section class="chat-map-card" aria-label="'+e.esc(title)+'"><header><strong>'+e.esc(title)+'</strong><span>高德地图</span></header>'+content+'</section>';
  }
  function messageHTML(m){
   const s=e.state,isUser=m.role==='user',time=isUser&&timeLabel(m.createdAt);
-  const routeOnly=!isUser&&['route','route_options'].includes(m.mapResult?.operation)&&!m.mapResult.needsOrigin;
+  const routeOnly=!isUser&&['route','route_options'].includes(m.mapResult?.operation)&&!m.mapResult.needsOrigin&&!m.mapResult.needsDestination;
   const markdown=isUser||routeOnly?'':ChatMarkdown.render(['needs_input','answered','cancelled'].includes(m.divination?.status)?'':m.text),body=root.ChatCitations?.decorate(markdown,m)||markdown;
   return `<article class="chat-message ${isUser?'user':''}" data-message-id="${e.esc(m.id)}">${time?`<div class="chat-turn-time sr-only"><time datetime="${e.esc(time.iso)}">${e.esc(time.text)}</time></div>`:''}<div class="message-role">${isUser?'我':'<span class="assistant-mark" aria-hidden="true">知</span><span class="assistant-caption">知时</span>'}</div>${routeOnly?'':`<div class="message-content ${isUser?'plain':'markdown'}">${!isUser&&m.divination?Meihua.card(m.divination):''}${isUser&&m.chatImage?root.RecordMountUI?.imageHTML(m.chatImage)||'':''}${isUser?e.esc(m.text):body}${!isUser&&m.divination?root.XinyiUI?.confirmation(m)||'':''}${!isUser?root.RecordMountUI?.card(m)||'':''}${!isUser?(root.FinanceAgent?.details(m,e.esc)||root.WorkStatistics?.details(m,e.esc))||'':''}</div>`}${!isUser?finishedTools(m)+mapHTML(m):''}${!isUser&&m.credentialVault&&m.credentialVault.id?'<div class="chat-vault-link"><p>已定位账号：<strong>'+e.esc(m.credentialVault.label||'指定平台')+'</strong></p><button type="button" class="primary" data-vault-id="'+e.esc(m.credentialVault.id)+'" data-vault-label="'+e.esc(m.credentialVault.label||'')+'">查看账号和密码</button></div>':''}${m.linkDiagnostics?.length?e.linkDiagnosticsHTML(m.linkDiagnostics):''}${!Array.isArray(m.knowledgeCitations)&&m.citations?.length?'<footer>'+m.citations.filter(id=>s.records.some(r=>r.id===id)).map(id=>`<button class="citation" data-record="${e.esc(id)}">↗ ${e.esc(s.records.find(r=>r.id===id).title)}</button>`).join('')+'</footer>':''}${m.delivery?`<div class="chat-delivery ${m.delivery==='failed'?'is-failed':''}" role="status">${m.delivery==='failed'?`<span>发送未完成：${e.esc(m.deliveryError||'消息未保存')}</span><button type="button" data-send-retry="${e.esc(m.id)}" title="重试" data-glyph="reload"><span class="action-caption">重试</span></button>`:'发送中…'}</div>`:''}</article>`;
  }
@@ -135,7 +151,6 @@
   }
  }));}
  const previewCache=new Map();
- const mapGestures=new WeakMap();
  let previewObserver;
  function mapImage(point,geometry){
   const key=point+'|'+JSON.stringify(geometry);
@@ -155,24 +170,16 @@
   if(!img.hidden||button.dataset.loading)return;
   button.dataset.loading='true';
   status.textContent='加载地图…';
+  status.disabled=true;
   try{
    img.src=await mapImage(button.dataset.mapPreview,JSON.parse(button.dataset.mapGeometry));
    img.hidden=false;
    status.hidden=true;
-   if(!mapGestures.has(button)&&root.LifeMapGestures)mapGestures.set(button,root.LifeMapGestures.bindImage(button,img));
+   if(root.LifeMapGestures)root.LifeMapGestures.bindImage(button,img);
   }catch{
    status.textContent='地图加载失败，点按重试';
+   status.disabled=false;
   }finally{delete button.dataset.loading;}
- }
- async function openMapPreview(button){
-  const session=e.state.chatSession?.id;
-  const location=button.dataset.mapPreview||button.dataset.mapPlace;
-  const data=await mapImage(location,JSON.parse(button.dataset.mapGeometry||'[]'));
-  if(!button.isConnected||e.state.chatSession?.id!==session)return;
-  e.editorFrame(button.dataset.mapTitle||'高德地图',`<div class="chat-map-viewer" id="chat-map-viewer" aria-label="高德地图预览"><img src="${e.esc(data)}" draggable="false" alt="高德地图"></div><div class="chat-map-zoom"><button type="button" id="chat-map-smaller" class="secondary" aria-label="缩小地图">−</button><button type="button" id="chat-map-larger" class="secondary" aria-label="放大地图">＋</button></div>`);
-  const frame=$('chat-map-viewer'),gesture=root.LifeMapGestures.bindImage(frame,frame.querySelector('img'));
-  $('chat-map-smaller').onclick=()=>gesture.zoom(-0.5);
-  $('chat-map-larger').onclick=()=>gesture.zoom(0.5);
  }
  function selectRoute(button){
   const card=button.closest('.chat-map-card'),mode=button.dataset.routeMode;
@@ -182,6 +189,11 @@
    const preview=panel.querySelector('[data-route-path]:not([hidden]) [data-map-preview], :scope > [data-map-preview]');
    if(!panel.hidden&&preview)loadMapPreview(preview);
   });
+  const form=card.querySelector('[data-trip-mix]');
+  if(form&&mode!=='mixed'){
+   form.elements.first.value=mode;
+   if(form.elements.second.value===mode)form.elements.second.value=mode==='transit'?'walking':'transit';
+  }
  }
  function selectRoutePath(button){
   const panel=button.closest('[data-route-option]');
@@ -192,12 +204,65 @@
    if(!path.hidden&&preview)loadMapPreview(preview);
   });
  }
+ const pendingTrips=new Set();
+ function cardMessage(node){
+  const id=node.closest('[data-message-id]')?.dataset.messageId;
+  return e.state.messages.find(message=>message.id===id);
+ }
+ async function updateTrip(message,result,session){
+  if(e.state.chatSession?.id!==session||!e.state.messages.includes(message))return;
+  const next={...message,text:result.needsOrigin?'请告诉我从哪里出发。':'前往'+result.place.name+'的路线',mapResult:result};
+  await e.api('saveMessage',{message:next});
+  if(e.state.chatSession?.id===session&&e.state.messages.includes(message)){
+   e.state.messages=e.state.messages.map(item=>item===message?next:item);
+   e.render();
+   const preview=messageNode(next.id)?.querySelector('[data-route-option]:not([hidden]) [data-route-path]:not([hidden]) [data-map-preview], .chat-map-card > [data-map-preview]');
+   if(preview)loadMapPreview(preview);
+  }
+ }
+ async function selectTripPlace(button){
+  const message=cardMessage(button),r=message?.mapResult;
+  const place=(r?.choices||r?.pois||r?.geocodes||[])[Number(button.dataset.mapSelectPlace)];
+  if(!place||pendingTrips.has(message.id)||e.state.busy)return;
+  const session=e.state.chatSession.id;
+  const request=r.request||{city:place.city||'',destination:place.name||place.formattedAddress};
+  pendingTrips.add(message.id);
+  button.disabled=true;
+  button.textContent='规划中…';
+  try{
+   const result=await root.TripPlanner.plan({api:e.api,map:{...request,operation:'route_options'},
+    place:{...place,name:place.name||place.formattedAddress},question:'前往'+(place.name||place.formattedAddress)});
+   await updateTrip(message,result,session);
+  }finally{
+   pendingTrips.delete(message.id);
+   if(button.isConnected){button.disabled=false;button.textContent='规划路线';}
+  }
+ }
+ async function mixTrip(form){
+  const message=cardMessage(form),r=message?.mapResult;
+  if(!r?.place||pendingTrips.has(message.id)||e.state.busy)return;
+  const modes=[form.elements.first.value,form.elements.second.value];
+  const submit=form.querySelector('button'),status=form.parentElement.querySelector('[data-trip-status]');
+  if(modes[0]===modes[1]){status.hidden=false;status.textContent='请选择两种不同的方式。';return;}
+  const session=e.state.chatSession.id;
+  const request=r.request||{destination:r.place.name,city:r.place.city||''};
+  pendingTrips.add(message.id);
+  submit.disabled=true;status.hidden=false;status.textContent='正在查询换乘点和分段路线…';
+  try{
+   const result=await e.api('amapRequest',{...request,operation:'route_options',place:r.place,modes,mixOnly:true});
+   if(result.needsOrigin){status.textContent='请在聊天里补充出发地点。';return;}
+   const reviewed=await root.TripPlanner.recommend(e.api,result,modes.map(modeLabel).join(' → '));
+   if(!reviewed.routes?.[0]?.alternatives?.length){status.textContent='未查到可衔接的路线，请试试其他组合。';return;}
+   await updateTrip(message,{...r,routes:[...(r.routes||[r]).filter(route=>route.mode!=='mixed'),reviewed.routes[0]],
+    operation:'route_options',request:{...request,modes},preferredMode:'mixed'},session);
+  }catch(error){status.textContent=error.message;}
+  finally{pendingTrips.delete(message.id);if(submit.isConnected)submit.disabled=false;}
+ }
  function bindMapRoutes(){
-  document.querySelectorAll('[data-map-preview],[data-map-place]').forEach(button=>button.onclick=event=>{
-   if(!mapGestures.get(button)?.suppressClick(event))return e.safe(()=>openMapPreview(button));
-  });
   document.querySelectorAll('[data-route-mode]').forEach(button=>button.onclick=()=>selectRoute(button));
   document.querySelectorAll('[data-route-choice]').forEach(button=>button.onclick=()=>selectRoutePath(button));
+  document.querySelectorAll('[data-map-select-place]').forEach(button=>button.onclick=()=>e.safe(()=>selectTripPlace(button)));
+  document.querySelectorAll('[data-trip-mix]').forEach(form=>form.onsubmit=event=>{event.preventDefault();return e.safe(()=>mixTrip(form));});
   if(root.IntersectionObserver){
    previewObserver?.disconnect();
    previewObserver=new root.IntersectionObserver((entries,observer)=>{
@@ -208,22 +273,10 @@
    },{root:$('chat-scroll')});
   }
   document.querySelectorAll('[data-map-preview]').forEach(button=>{
+   button.querySelector('.chat-map-load').onclick=()=>loadMapPreview(button);
    if(button.closest('[hidden]')||!button.querySelector('img').hidden)return;
    if(previewObserver)previewObserver.observe(button);else loadMapPreview(button);
   });
-  document.querySelectorAll('[data-map-route]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-   if(button.disabled||e.state.busy)return;
-   const session=e.state.chatSession.id,location=button.dataset.mapRoute,name=button.dataset.mapLabel;
-   button.disabled=true;
-   try {
-    const result=await e.api('amapRequest',{operation:'route',fromCurrentLocation:true,destination:location,mode:button.dataset.mapMode});
-    if(e.state.chatSession.id!==session)return;
-    if(result.needsOrigin)throw Error('没有近期有效定位，请在聊天中填写出发地点');
-    const reply={id:LifeDomain.uid(),sessionId:session,role:'assistant',text:'前往'+name,mapResult:{...result,place:{name,location}},createdAt:Date.now()};
-    await e.api('saveMessage',{message:reply});
-    if(e.state.chatSession.id===session){e.state.messages.push(reply);e.render();}
-   }finally{if(button.isConnected)button.disabled=false;}
-  }));
  }
  function extraHTML(){const s=e.state;return `${s.busy?processing():''}
     ${s.candidates.length?'<div class="section-title"><h2>待确认的记录</h2><span class="count">'+s.candidates.length+' 条</span></div>'+s.candidates.map(e.candidateHTML).join(''):''}

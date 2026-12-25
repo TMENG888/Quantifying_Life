@@ -325,14 +325,20 @@
         progress('正在查询高德地图…');
         let mapResult;
         try{
-          const map={...decision.map,progressId:user.id};
+          const map=decision.map;
           activeMapProgress=user.id;
-          mapResult=await api('amapRequest',map.operation==='route'&&!map.origin?.trim()?{...map,fromCurrentLocation:true}:map);
+          mapResult=['route','route_options'].includes(map.operation)
+            ?await TripPlanner.plan({api,map,place:decision.tripPlace,question:text,progress,progressId:user.id})
+            :await api('amapRequest',map);
         }
         catch(error){usageFailed=true;await routeReply(error.message);return;}
         finally{activeMapProgress='';}
         if(mapResult.needsDestination){
-          await routeReply('高德地图没有定位到唯一目的地。请补充城市和具体地点。');
+          const {city,destination}=mapResult.request;
+          const message=mapResult.choices?.length?'请选一下你要去的地点。'
+            :city?'在'+city+'未找到可确认的「'+destination+'」。可以补充附近路名或地址。'
+              :'未找到可确认的「'+destination+'」。可以补充城市或地址。';
+          await routeReply(message,{mapResult});
           return;
         }
         if(mapResult.needsOrigin){

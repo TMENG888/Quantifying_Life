@@ -27,7 +27,8 @@ final class ChatStore {
   JSONObject place=map.optJSONObject("place");
   String name=place==null?"":place.optString("name").trim();
   if(name.isEmpty())name=map.optString("destination","目的地");
-  message.put("text",map.optBoolean("needsOrigin")?"已找到「"+name+"」。请告诉我从哪里出发。":"前往"+name+"的路线");
+  if(!map.optBoolean("needsDestination"))
+   message.put("text",map.optBoolean("needsOrigin")?"已找到「"+name+"」。请告诉我从哪里出发。":"前往"+name+"的路线");
   message.remove("contextText");
   cleanRouteFields(map,backup);
   JSONArray routes=map.optJSONArray("routes");

@@ -5,7 +5,7 @@ function fixture(){const state={messages:[],records:[],candidates:[],changes:[],
  vm.runInNewContext(fs.readFileSync(__dirname+'/../app/src/main/assets/chat-ui.js','utf8'),c);
  const ui=c.window.ChatUI;ui.init({state,profile:()=>({model:'deepseek-flash'}),esc:s=>String(s??'').replace(/[<>&"]/g,v=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[v]))});return{state,nodes,ui};}
 test('turn metadata stays accessible without a centered timeline or repeated reply status',()=>{const {state,ui}=fixture();state.messages=[{id:'user',role:'user',text:'今天学习了哪些知识？',createdAt:Date.now()},{id:'answer',role:'assistant',text:'这里是本轮回答。',followUps:['这几个要点之间有什么关系？','如何实践今天学到的方法？']}];const html=ui.page();assert.match(html,/chat-turn-time sr-only/);assert.match(html,/assistant-mark/);assert.ok(!html.includes('已回复'));assert.match(html,/chat-followups/);assert.match(html,/data-followup="如何实践/);assert.match(html,/composer-main/);assert.ok(html.indexOf('id="chat-input"')<html.indexOf('data-action="attach"'));});
-test('map answers render a location card with walking, cycling and driving actions',()=>{const {state,ui}=fixture();state.messages=[{id:'map',role:'assistant',text:'找到图书馆。',mapResult:{operation:'search_poi',pois:[{name:'图书馆',address:'北京市',location:'116.397,39.908'}]}}];const html=ui.page();assert.match(html,/chat-map-card/);assert.match(html,/打开地图/);assert.match(html,/data-map-mode="walking"/);assert.match(html,/data-map-mode="bicycling"/);assert.match(html,/data-map-mode="driving"/);});
+test('place search offers one route action and the map stays inline',()=>{const {state,ui}=fixture();state.messages=[{id:'map',role:'assistant',text:'找到图书馆。',mapResult:{operation:'search_poi',pois:[{name:'图书馆',address:'北京市',location:'116.397,39.908'}]}}];const html=ui.page();assert.match(html,/chat-map-card/);assert.match(html,/data-map-select-place="0"/);assert.match(html,/<div class="chat-map-preview"/);assert.doesNotMatch(html,/打开地图|data-map-open|data-map-route/);});
 test('travel reply shows the station map and independent routes even when one mode fails',()=>{
  const {state,ui}=fixture();
  const mapResult={operation:'route_options',place:{name:'广州东站',location:'113.324964,23.150588'},routes:[
@@ -46,6 +46,22 @@ test('map card pairs each travel mode with its own geometry and defaults to the 
  assert.doesNotMatch(html,/方案 3/);
  assert.match(html,/工具调用过程[\s\S]*规划骑行路线/);
  assert.doesNotMatch(html,/uri\.amap\.com|data-map-open/);
+});
+test('one card contains direct modes, combined modes and public transit legs',()=>{
+ const {state,ui}=fixture();
+ const place={name:'体育发展中心',location:'113.31,23.10'};
+ state.messages=[{id:'trip',role:'assistant',text:'前往体育发展中心的路线',mapResult:{operation:'route_options',place,
+  routes:[{mode:'transit',alternatives:[{duration:'900',distance:'1600',legs:[{mode:'walking'},{mode:'transit',line:'地铁8号线'},{mode:'walking'}]}]},
+   {mode:'bicycling',alternatives:[{duration:'700',distance:'1700'}]},
+   {mode:'mixed',modes:['bicycling','taxi'],alternatives:[{transfer:'公共停车场',duration:'820',distance:'2100',legs:[{mode:'bicycling'},{mode:'taxi'}]}]}],
+  preferredMode:'mixed'}}];
+ const html=ui.page();
+ assert.equal((html.match(/<section class="chat-map-card"/g)||[]).length,1);
+ assert.match(html,/data-route-mode="mixed" aria-pressed="true"/);
+ assert.match(html,/地铁8号线/);
+ assert.match(html,/公共停车场/);
+ assert.match(html,/data-trip-mix/);
+ assert.doesNotMatch(html,/打开地图|chat-map-viewer|打车.*元/);
 });
 test('suggestions are optional, bounded plain text and hidden while busy, attaching or awaiting confirmation',()=>{const {state,ui}=fixture();assert.equal(ui.followUps(['相同问题如何处理？','相同问题如何处理？',null,'短','x'.repeat(65)]).length,1);state.messages=[{id:'a',role:'assistant',text:'回答',followUps:['<img src=x onerror=evil()>']}];assert.match(ui.page(),/data-followup="&lt;img/);state.busy=true;assert.ok(!ui.page().includes('data-followup='));state.busy=false;state.attachment={kind:'text',name:'attachment.txt'};assert.ok(!ui.page().includes('data-followup='));state.attachment=null;state.candidates=[{}];state.candidates.map=()=>[];assert.ok(!ui.page().includes('data-followup='));});
 test('progress reports actual stages without replacing the input or fabricating percent progress',()=>{const {state,nodes,ui}=fixture();nodes['[data-chat-stage]']={};nodes['[data-chat-progress]']={};ui.progress('正在读取链接内容');assert.equal(nodes['[data-chat-stage]'].textContent,'查阅相关资料');assert.equal(nodes['[data-chat-progress]'].textContent,'正在读取链接内容');state.busy=true;state.busyLabel='正在压缩旧会话';assert.match(ui.page(),/整理对话上下文/);});
