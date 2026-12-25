@@ -36,3 +36,32 @@ test('password lookup provides a vault link without launching it from a model re
  assert.equal(h.writes[1].role,'assistant');
  assert.equal(h.state.busy,false);
 });
+
+test('wanting to go to Guangzhou East dispatches one map request and saves its card on the same reply',async()=>{
+ const h=sending();
+ h.input.value='我想去广州东站';
+ const original=h.context.api;
+ const map={operation:'route_options',destination:'广州东站',city:'广州'};
+ const result={operation:'route_options',place:{name:'广州东站',location:'113.324964,23.150588'},
+  routes:[{mode:'walking',distance:'963',directions:['沿林和西路步行']},{mode:'bicycling',distance:'1015'},{mode:'driving',distance:'1570'}]};
+ let lookup=0;
+ h.context.api=async(name,payload)=>{
+  if(name==='ask'&&payload.purpose==='assistant-intent'){
+   assert.match(payload.messages[0].content,/我想去广州东站/);
+   return {model:'synthetic',text:JSON.stringify({action:'map',destination:'',clarification:'',urls:[],map})};
+  }
+  if(name==='amapRequest'){lookup++;assert.equal(payload.destination,'广州东站');return result;}
+  if(name==='ask'&&payload.purpose==='assistant-map'){
+   assert.doesNotMatch(payload.messages[1].content,/沿林和西路/);
+   throw Error('模拟模型暂不可用');
+  }
+  return original(name,payload);
+ };
+ const turn=h.context.send();
+ h.resolve();
+ await turn;
+ assert.equal(lookup,1);
+ assert.equal(h.writes.length,2);
+ assert.equal(h.writes[1].mapResult,result);
+ assert.match(h.writes[1].text,/高德地图查询结果/);
+});

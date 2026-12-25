@@ -6,6 +6,23 @@ function fixture(){const state={messages:[],records:[],candidates:[],changes:[],
  const ui=c.window.ChatUI;ui.init({state,profile:()=>({model:'deepseek-flash'}),esc:s=>String(s??'').replace(/[<>&"]/g,v=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[v]))});return{state,nodes,ui};}
 test('turn metadata stays accessible without a centered timeline or repeated reply status',()=>{const {state,ui}=fixture();state.messages=[{id:'user',role:'user',text:'今天学习了哪些知识？',createdAt:Date.now()},{id:'answer',role:'assistant',text:'这里是本轮回答。',followUps:['这几个要点之间有什么关系？','如何实践今天学到的方法？']}];const html=ui.page();assert.match(html,/chat-turn-time sr-only/);assert.match(html,/assistant-mark/);assert.ok(!html.includes('已回复'));assert.match(html,/chat-followups/);assert.match(html,/data-followup="如何实践/);assert.match(html,/composer-main/);assert.ok(html.indexOf('id="chat-input"')<html.indexOf('data-action="attach"'));});
 test('map answers render a location card with walking, cycling and driving actions',()=>{const {state,ui}=fixture();state.messages=[{id:'map',role:'assistant',text:'找到图书馆。',mapResult:{operation:'search_poi',pois:[{name:'图书馆',address:'北京市',location:'116.397,39.908'}]}}];const html=ui.page();assert.match(html,/chat-map-card/);assert.match(html,/打开地图/);assert.match(html,/data-map-mode="walking"/);assert.match(html,/data-map-mode="bicycling"/);assert.match(html,/data-map-mode="driving"/);});
+test('travel reply shows the station map and independent routes even when one mode fails',()=>{
+ const {state,ui}=fixture();
+ const mapResult={operation:'route_options',place:{name:'广州东站',location:'113.324964,23.150588'},routes:[
+  {mode:'walking',distance:'963',duration:'770',directions:['沿林和西路步行']},
+  {mode:'bicycling',unavailable:true},
+  {mode:'driving',distance:'1570',duration:'607'}
+ ]};
+ state.messages=[{id:'travel',role:'assistant',text:'广州东站出行方案',mapResult}];
+ const html=ui.page();
+ assert.match(html,/data-map-preview="113.324964,23.150588"/);
+ assert.match(html,/步行<\/strong><span>963 米 · 约 13 分钟/);
+ assert.match(html,/骑行<\/strong><span>暂无可用路线/);
+ assert.match(html,/驾车<\/strong><span>1\.6 公里 · 约 11 分钟/);
+ assert.match(html,/沿林和西路步行/);
+ state.messages[0].mapResult={...mapResult,routes:undefined,needsOrigin:true};
+ assert.match(ui.page(),/填写出发地点后可查看路线/);
+});
 test('suggestions are optional, bounded plain text and hidden while busy, attaching or awaiting confirmation',()=>{const {state,ui}=fixture();assert.equal(ui.followUps(['相同问题如何处理？','相同问题如何处理？',null,'短','x'.repeat(65)]).length,1);state.messages=[{id:'a',role:'assistant',text:'回答',followUps:['<img src=x onerror=evil()>']}];assert.match(ui.page(),/data-followup="&lt;img/);state.busy=true;assert.ok(!ui.page().includes('data-followup='));state.busy=false;state.attachment={kind:'text',name:'attachment.txt'};assert.ok(!ui.page().includes('data-followup='));state.attachment=null;state.candidates=[{}];state.candidates.map=()=>[];assert.ok(!ui.page().includes('data-followup='));});
 test('progress reports actual stages without replacing the input or fabricating percent progress',()=>{const {state,nodes,ui}=fixture();nodes['[data-chat-stage]']={};nodes['[data-chat-progress]']={};ui.progress('正在读取链接内容');assert.equal(nodes['[data-chat-stage]'].textContent,'查阅相关资料');assert.equal(nodes['[data-chat-progress]'].textContent,'正在读取链接内容');state.busy=true;state.busyLabel='正在压缩旧会话';assert.match(ui.page(),/整理对话上下文/);});
 test('follow-up fields survive structured parsing but cannot bypass record validation',()=>{const r=D.parseAI(JSON.stringify({answer:'回答',records:[],citations:[],followUps:['下一步如何实践？',{}]}),false);assert.deepEqual(r.followUps,['下一步如何实践？']);assert.throws(()=>D.parseAI(JSON.stringify({answer:'a',records:[{type:'invalid'}],citations:[],followUps:['继续呢？']})));});

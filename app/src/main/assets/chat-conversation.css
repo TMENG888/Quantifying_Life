@@ -24,6 +24,14 @@
 .chat-followups button>span{display:block;min-width:0;max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .chat-followups button:active>span{background:var(--soft)}
 .chat-map-card{margin:16px 0 4px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}.chat-map-card>header{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:13px}.chat-map-card>header span{color:var(--muted);font-size:12px}.chat-map-card>p{margin:4px 0;font-size:14px}.chat-map-place{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--color-rule);min-width:0}.chat-map-place>div:first-child{min-width:0}.chat-map-place strong,.chat-map-place span{display:block;overflow-wrap:anywhere}.chat-map-place span{margin-top:3px;color:var(--muted);font-size:12px;line-height:1.5}.chat-map-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex:0 0 auto}.chat-map-actions button{min-height:36px;padding:5px 8px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--color-accent);font-size:12px}.chat-map-actions button:active{background:var(--color-accent-soft)}
+.chat-map-preview{display:grid;gap:6px;width:100%;min-height:44px;margin:0 0 8px;padding:0 0 8px;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--color-paper-3);color:var(--color-accent);font-size:13px}
+.chat-map-preview:has(img[hidden]){padding:8px;align-content:center}
+.chat-map-preview img{display:block;width:100%;aspect-ratio:480/260;object-fit:contain}
+.chat-map-preview img[hidden]{display:none}
+.chat-map-route{padding:10px 0;border-top:1px solid var(--color-rule);font-size:14px}
+.chat-map-route span{margin-inline-start:10px;color:var(--muted)}
+.chat-map-route summary{cursor:pointer;min-height:28px}
+.chat-map-route ol{margin:8px 0 0;padding-inline-start:24px;line-height:1.6}
 .chat-mode .composer{margin:0 12px 6px;padding:5px;border-radius:23px;border:1px solid var(--line);background:var(--surface);box-shadow:none}
 .chat-mode .composer-main{display:flex;align-items:flex-end;gap:2px;margin:0;min-width:0}
 .chat-mode .composer-writing{min-width:0;padding:4px 8px 0}

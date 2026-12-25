@@ -89,11 +89,18 @@ public class TrackStore extends SQLiteOpenHelper {
         }
         return summary;
     }
-    public synchronized JSONObject latest()throws Exception{
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT time,lat,lon,accuracy,provider FROM points ORDER BY time DESC,id DESC LIMIT 1",null)){
-            if(!c.moveToFirst())return null;
-            return new JSONObject().put("time",c.getLong(0)).put("lat",c.getDouble(1)).put("lon",c.getDouble(2)).put("accuracy",c.getDouble(3)).put("provider",c.getString(4)).put("location",c.getDouble(2)+","+c.getDouble(1));
+    synchronized JSONObject recentRoutePoint(long now) throws Exception {
+        String[] window = {Long.toString(now - 120000), Long.toString(now)};
+        try (Cursor rows = getReadableDatabase().rawQuery(
+                "SELECT lon,lat,telemetry FROM points WHERE time BETWEEN ? AND ? AND mocked=0 AND accuracy>0 AND accuracy<=100 ORDER BY time DESC,id DESC",
+                window)) {
+            while (rows.moveToNext()) {
+                JSONObject telemetry = rows.isNull(2) ? null : new JSONObject(rows.getString(2));
+                if (telemetry != null && !telemetry.optBoolean("eligible", true)) continue;
+                return new JSONObject().put("location", String.format(Locale.ROOT, "%.6f,%.6f", rows.getDouble(0), rows.getDouble(1)));
+            }
         }
+        return null;
     }
     public synchronized int deleteDay(String date)throws Exception{SQLiteDatabase db=getWritableDatabase();if(!TrackFeedback.HISTORY_LOCK.writeLock().tryLock())throw new Exception("正在导出全部定位，请等待完成后再删除");try{return db.delete("points","time>=? AND time<?",new String[]{String.valueOf(dayStart(date)),String.valueOf(dayEnd(date))});}finally{TrackFeedback.HISTORY_LOCK.writeLock().unlock();}}
     public synchronized String gpx(String date)throws Exception{return gpx(date,false);}

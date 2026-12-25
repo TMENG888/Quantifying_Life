@@ -152,6 +152,8 @@ test('map intent validates a structured operation and rejects missing native par
  assert.equal(A.validate(search,{}).map.operation,'search_poi');
  const route={...base,map:{operation:'route',query:'',city:'北京',address:'',location:'',origin:'116.397,39.908',destination:'116.407,39.914',mode:'walking'}};
  assert.equal(A.validate(route,{}).map.mode,'walking');
- assert.throws(()=>A.validate({...base,map:{...route.map,origin:''}},{}),/缺少origin/);
- assert.throws(()=>A.validate({...base,map:{...search.map,operation:'route'}},{}),/缺少origin/);
+ assert.throws(()=>A.validate({...base,map:{...search.map,operation:'route'}},{}),/缺少destination/);
+ assert.equal(A.validate({...base,map:{...route.map,origin:''}},{}).map.origin,'');
+ assert.equal(A.validate(choice('map',{map:{operation:'route_options',destination:'广州东站'}}),{}).map.destination,'广州东站');
+ assert.throws(()=>A.validate(choice('map',{map:{operation:'route_options',destination:''}}),{}),/缺少destination/);
 });

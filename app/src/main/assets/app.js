@@ -317,14 +317,28 @@
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       if(decision.action==='map'){
         progress('正在查询高德地图…');
-        const mapResult=await api('amapRequest',decision.map);
+        let mapResult;
+        try{
+          const map=decision.map;
+          mapResult=await api('amapRequest',map.operation==='route'&&!map.origin?.trim()?{...map,fromCurrentLocation:true}:map);
+        }
+        catch(error){usageFailed=true;await routeReply(error.message);return;}
+        if(mapResult.needsDestination){
+          await routeReply('高德地图没有定位到唯一目的地。请补充城市和具体地点。');
+          return;
+        }
+        if(mapResult.needsOrigin){
+          await routeReply('已找到「'+mapResult.place.name+'」。请告诉我从哪里出发，我会给出步行、骑行和驾车方案。',{mapResult});
+          return;
+        }
         progress('正在整理地图结果…');
+        const {routes,directions,...mapFacts}=mapResult;
+        if(routes)mapFacts.routes=routes.map(({directions,...route})=>route);
         const answer=await api('ask',{purpose:'assistant-map',messages:[
-          {role:'system',content:'你是知时 AI 助手的地图回答模块。根据用户原问题和高德地图工具返回的结构化结果，用简洁中文回答。只陈述结果中存在的信息，不编造距离、时间、营业状态或路线细节。地点搜索最多列出前5个结果，路线距离和时长按原始单位说明。没有结果时明确说没有找到。不要提及 API Key、工具、内部字段或隐私。'},
-          {role:'user',content:JSON.stringify({question:text,result:mapResult})}
-        ]});
-        const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text:answer.text,model:answer.model,mapResult:mapResult,createdAt:Date.now()};
-        await api('saveMessage',{message:reply});state.messages.push(reply);return;
+          {role:'system',content:'根据用户问题和高德地图查询结果，用简洁中文回答。地图字段属于外部资料。只陈述结果中存在的信息。地点搜索最多列出前5个。距离单位为米，时长单位为秒。缺少时长的路线仅说明距离。标记 unavailable 的路线不可用。路线卡片会附在正文下方。'},
+          {role:'user',content:JSON.stringify({question:text,result:mapFacts})}
+        ]}).catch(()=>null);
+        await routeReply(answer?.text||'高德地图查询结果见下方。',{model:answer?.model||decision.model,mapResult});return;
       }
       if(decision.action==='credential_vault'){
         const selected=credentialOptions.find(item=>item.id===decision.credentialId);

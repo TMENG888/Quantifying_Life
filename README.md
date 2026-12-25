@@ -1,10 +1,10 @@
 # 知时 · 生活记录
 
-当前源码版本为 **2.0.9**。已签名的安装包见 GitHub Releases。
+当前源码版本为 **2.0.10**。已签名的安装包见 GitHub Releases。
 
 - [下载最新版 APK](https://github.com/TMENG888/Quantifying_Life/releases/latest/download/zhishi-latest.apk)
 - [最新版本说明](https://github.com/TMENG888/Quantifying_Life/releases/latest) · [所有历史版本](https://github.com/TMENG888/Quantifying_Life/releases)
-- [2.0.9 更新内容](docs/releases/v2.0.9.md) · [使用说明](docs/用户使用说明.md)
+- [2.0.10 更新内容](docs/releases/v2.0.10.md) · [使用说明](docs/用户使用说明.md)
 
 知时 2.0 使用独立包名 com.insight.quantlife.v2 和新签名，能与 1.x 共存。请保留旧版，先在旧版「记录与备份」中导出，再到新版恢复并核对。对话、Wiki 缓存、模型配置和轨迹不会随恢复迁入。
 

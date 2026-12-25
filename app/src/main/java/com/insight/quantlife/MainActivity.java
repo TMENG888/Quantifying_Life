@@ -404,12 +404,32 @@ public class MainActivity extends Activity {
             try{(action.equals("readerExplain")?readerTasks:(action.equals("meditation")||action.equals("studyTimer"))?timerTasks:action.equals("trackPhotos")?photoTasks:action.equals("trackRoadMatch")?roadTasks:action.equals("trackTile")?mapTasks:action.equals("wikiDiagnosticExportStart")?wikiExportTasks:networkAction(action)?networkTasks:tasks).execute(()->{boolean foregroundNetwork=networkAction(action)||action.equals("readerExplain");if(foregroundNetwork)WikiWorkPolicy.network(true);try{deliver(id,execute(action,new JSONObject(input)),null);}catch(Exception e){deliver(id,null,cleanError(e));}finally{if(foregroundNetwork)WikiWorkPolicy.network(false);}});}catch(java.util.concurrent.RejectedExecutionException busy){deliver(id,null,"请求较多，请稍后重试；本地保存仍可使用");}
         }
     }
-    static boolean networkAction(String action){return java.util.Arrays.asList("ask","amapRequest","retrieveWikiEvidence","readLinks","feishuRead","articleRead","articleReader","articleStage","createIllustration","refreshIllustration").contains(action);}
+    static boolean networkAction(String action){return java.util.Arrays.asList("ask","amapRequest","amapPreview","retrieveWikiEvidence","readLinks","feishuRead","articleRead","articleReader","articleStage","createIllustration","refreshIllustration").contains(action);}
     private String cleanError(Exception e) {
         String m=e.getMessage(); if(m==null)return "操作失败，请稍后重试";
         if(m.contains("Unable to resolve host"))return "无法连接模型服务，请检查网络和 API 地址";
         if(m.contains("timeout")||m.contains("timed out"))return "模型请求超时，请稍后重试";
         return m.length()>400?m.substring(0,400):m;
+    }
+    private JSONObject recentRoutePoint() throws Exception {
+        if (!TrackingService.precise(this) || !TrackingService.locationEnabled(this)) return null;
+        long now = System.currentTimeMillis();
+        android.location.LocationManager manager = getSystemService(android.location.LocationManager.class);
+        android.location.Location latest = null;
+        if (manager != null) for (String provider : manager.getProviders(true)) {
+            try {
+                android.location.Location fix = manager.getLastKnownLocation(provider);
+                if (!TrackStore.valid(fix) || fix.isFromMockProvider() || fix.getTime() > now
+                        || now - fix.getTime() > 120000) continue;
+                if (latest == null || fix.getTime() > latest.getTime()) latest = fix;
+            } catch (SecurityException | IllegalArgumentException ignored) {
+                // Provider or permission can change while reading the last known fix.
+            }
+        }
+        if (!TrackingService.precise(this)) return null;
+        if (latest == null) return tracks.recentRoutePoint(now);
+        return new JSONObject().put("location", String.format(Locale.ROOT, "%.6f,%.6f",
+                latest.getLongitude(), latest.getLatitude()));
     }
     private Object execute(String action,JSONObject p) throws Exception {
         switch(action) {
@@ -445,8 +465,19 @@ public class MainActivity extends Activity {
             case "amapRequest": {
                 JSONObject request = new JSONObject(p.toString());
                 request.remove("key");
-                return AmapService.request(privateSettings().optString("amapWebKey"), request);
+                String key = privateSettings().optString("amapWebKey");
+                if ("route_options".equals(request.optString("operation"))) {
+                    JSONObject point = request.optString("origin").trim().isEmpty() ? recentRoutePoint() : null;
+                    return AmapService.routeOptions(key, request, point);
+                }
+                if ("route".equals(request.optString("operation")) && request.optBoolean("fromCurrentLocation")) {
+                    JSONObject point = recentRoutePoint();
+                    if (point == null) return AmapService.routeOptions(key, request, null);
+                    request.put("origin", AmapService.fromGps(key, point));
+                }
+                return AmapService.request(key, request);
             }
+            case "amapPreview": return AmapService.preview(privateSettings().optString("amapWebKey"), p);
             case "saveAmapSettings": {
                 String key = p.optString("key", "").trim();
                 if (key.length() > 300 || key.codePoints().anyMatch(Character::isISOControl)) throw new Exception("高德 Web 服务 Key 无效");
@@ -464,7 +495,6 @@ public class MainActivity extends Activity {
             case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "trackDaySummary": return tracks.daySummary(p.getString("date"));
-            case "trackCurrentPoint": return tracks.latest();
             case "routineChains": return RoutineChainStore.execute(store.getWritableDatabase(),p);
             case "goalTasks": {
                 SQLiteDatabase db=store.getWritableDatabase();

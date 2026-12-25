@@ -45,7 +45,42 @@
  function mapModes(){return [['walking','步行'],['bicycling','骑行'],['driving','驾车']];}
  function mapLocationURL(location,name){return 'https://uri.amap.com/marker?position='+encodeURIComponent(location)+'&name='+encodeURIComponent(name||'目的地');}
  function mapPlaceHTML(place){const name=String(place.name||place.formattedAddress||'地点'),location=String(place.location||'');if(!location)return '<div class="chat-map-place"><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||'')+'</span></div>';return '<div class="chat-map-place"><div><strong>'+e.esc(name)+'</strong><span>'+e.esc(place.address||place.level||location)+'</span></div><div class="chat-map-actions"><button type="button" data-map-open="'+e.esc(mapLocationURL(location,name))+'">打开地图</button>'+mapModes().map(([mode,label])=>'<button type="button" data-map-route="'+e.esc(location)+'" data-map-label="'+e.esc(name)+'" data-map-mode="'+mode+'">'+label+'</button>').join('')+'</div></div>';}
- function mapHTML(m){const r=m.mapResult;if(!r||typeof r!=='object')return '';if(r.operation==='search_poi')return '<section class="chat-map-card" aria-label="地图结果"><header><strong>地图结果</strong><span>高德地图</span></header>'+((r.pois||[]).slice(0,5).map(mapPlaceHTML).join('')||'<p class="hint">没有找到匹配地点。</p>')+'</section>';if(r.operation==='geocode')return '<section class="chat-map-card" aria-label="地址地图"><header><strong>地址位置</strong><span>高德地图</span></header>'+((r.geocodes||[]).slice(0,3).map(mapPlaceHTML).join('')||'<p class="hint">没有找到对应坐标。</p>')+'</section>';if(r.operation==='regeocode')return '<section class="chat-map-card" aria-label="坐标地图"><header><strong>坐标位置</strong><span>高德地图</span></header><p>'+e.esc(r.formattedAddress||'未识别地址')+'</p></section>';if(r.operation==='route')return '<section class="chat-map-card" aria-label="路线结果"><header><strong>'+e.esc({walking:'步行',bicycling:'骑行',driving:'驾车',transit:'公交'}[r.mode]||'路线')+'</strong><span>高德地图</span></header><p>'+e.esc(r.distance?`${r.distance} 米 · ${r.duration||'时长未知'}`:'暂无路线详情')+'</p></section>';return '';}
+ function routeSummary(route){
+  const label=mapModes().find(([mode])=>mode===route.mode)?.[1]||(route.mode==='transit'?'公交':'路线');
+  const distance=Number(route.distance),seconds=Number(route.duration);
+  const metrics=route.distance!==''&&Number.isFinite(distance)&&distance>=0
+   ?(distance<1000?distance+' 米':(distance/1000).toFixed(1)+' 公里')+(seconds>0?' · 约 '+Math.ceil(seconds/60)+' 分钟':'')
+   :'暂无可用路线';
+  const summary='<strong>'+e.esc(label)+'</strong><span>'+e.esc(metrics)+'</span>';
+  const steps=Array.isArray(route.directions)?route.directions.slice(0,20):[];
+  if(!steps.length)return '<div class="chat-map-route">'+summary+'</div>';
+  return '<details class="chat-map-route"><summary>'+summary+'</summary><ol>'+steps.map(step=>'<li>'+e.esc(step)+'</li>').join('')+'</ol></details>';
+ }
+ function mapPreview(place){
+  if(typeof place?.location!=='string'||!/^[-\d.]+,[-\d.]+$/.test(place.location))return '';
+  const name=place.name||place.formattedAddress||'目的地';
+  return '<button class="chat-map-preview" type="button" data-map-open="'+e.esc(mapLocationURL(place.location,name))+'" aria-label="在高德打开'+e.esc(name)+'"><img hidden alt="" data-map-preview="'+e.esc(place.location)+'"><span>在高德查看地图</span></button>';
+ }
+ function mapHTML(m){
+  const r=m.mapResult;
+  if(!r||typeof r!=='object')return '';
+  let title,content;
+  if(r.operation==='route_options'&&r.place){
+   title='前往'+(r.place.name||r.destination||'目的地');
+   content=mapPreview(r.place)+(r.place.address?'<p>'+e.esc(r.place.address)+'</p>':'');
+   if(Array.isArray(r.routes))content+=r.routes.map(routeSummary).join('');
+   if(r.needsOrigin)content+='<p>填写出发地点后可查看路线</p>';
+  }else if(r.operation==='route'){
+   title='路线结果';content=mapPreview(r.place)+routeSummary(r);
+  }else if(r.operation==='regeocode'){
+   title='坐标位置';content=mapPreview(r)+'<p>'+e.esc(r.formattedAddress||'未识别地址')+'</p>';
+  }else if(['search_poi','geocode'].includes(r.operation)){
+   const places=(r.operation==='search_poi'?r.pois:r.geocodes)||[];
+   title=r.operation==='search_poi'?'地图结果':'地址位置';
+   content=mapPreview(places[0])+(places.slice(0,5).map(mapPlaceHTML).join('')||'<p>没有找到匹配地点。</p>');
+  }else return '';
+  return '<section class="chat-map-card" aria-label="'+e.esc(title)+'"><header><strong>'+e.esc(title)+'</strong><span>高德地图</span></header>'+content+'</section>';
+ }
  function messageHTML(m){
   const s=e.state,isUser=m.role==='user',time=isUser&&timeLabel(m.createdAt);
   const markdown=isUser?'':ChatMarkdown.render(['needs_input','answered','cancelled'].includes(m.divination?.status)?'':m.text),body=root.ChatCitations?.decorate(markdown,m)||markdown;
@@ -69,7 +104,48 @@
    followUpPending=false;document.querySelectorAll('[data-followup]').forEach(b=>b.disabled=!!e.state.busy);
   }
  }));}
- function bindMapRoutes(){document.querySelectorAll('[data-map-open]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('openUrl',{url:button.dataset.mapOpen})));document.querySelectorAll('[data-map-route]').forEach(button=>button.onclick=()=>e.safe(async()=>{if(button.disabled)return;button.disabled=true;try{const current=await e.api('trackCurrentPoint');if(!current||!current.location)throw Error('还没有可用的本机定位，请先开启轨迹记录');const result=await e.api('amapRequest',{operation:'route',origin:current.location,destination:button.dataset.mapRoute,city:'',mode:button.dataset.mapMode});const answer=await e.api('ask',{purpose:'assistant-map',messages:[{role:'system',content:'根据高德地图路线结果，用简洁中文回答。只陈述结果中的距离和时长，不编造路线细节。不要提及工具或 API Key。'},{role:'user',content:JSON.stringify({question:button.dataset.mapLabel+'的路线',result})}]});const reply={id:e.state.chatSession.id+'-map-'+Date.now(),sessionId:e.state.chatSession.id,role:'assistant',text:answer.text,model:answer.model,mapResult:result,createdAt:Date.now()};await e.api('saveMessage',{message:reply});e.state.messages.push(reply);e.render();}finally{if(button.isConnected)button.disabled=false;}}));}
+ const previewCache=new Map();
+ let previewObserver;
+ function loadMapPreview(img){
+  const point=img.dataset.mapPreview;
+  let pending=previewCache.get(point);
+  if(!pending){
+   pending=e.api('amapPreview',{location:point}).catch(()=>{previewCache.delete(point);return '';});
+   previewCache.set(point,pending);
+   if(previewCache.size>16)previewCache.delete(previewCache.keys().next().value);
+  }
+  pending.then(data=>{
+   if(img.isConnected&&/^data:image\/(png|jpeg);base64,/.test(data)){img.src=data;img.hidden=false;}
+  });
+ }
+ function bindMapRoutes(){
+  document.querySelectorAll('[data-map-open]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('openUrl',{url:button.dataset.mapOpen})));
+  if(root.IntersectionObserver){
+   previewObserver?.disconnect();
+   previewObserver=new root.IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries)if(isIntersecting){
+     previewObserver.unobserve(target);
+     loadMapPreview(target.querySelector('[data-map-preview]'));
+    }
+   },{root:$('chat-scroll')});
+   document.querySelectorAll('.chat-map-preview').forEach(button=>{
+    if(button.querySelector('[data-map-preview]').hidden)previewObserver.observe(button);
+   });
+  }
+  document.querySelectorAll('[data-map-route]').forEach(button=>button.onclick=()=>e.safe(async()=>{
+   if(button.disabled||e.state.busy)return;
+   const session=e.state.chatSession.id,location=button.dataset.mapRoute,name=button.dataset.mapLabel;
+   button.disabled=true;
+   try {
+    const result=await e.api('amapRequest',{operation:'route',fromCurrentLocation:true,destination:location,mode:button.dataset.mapMode});
+    if(e.state.chatSession.id!==session)return;
+    if(result.needsOrigin)throw Error('没有近期有效定位，请在聊天中填写出发地点');
+    const reply={id:LifeDomain.uid(),sessionId:session,role:'assistant',text:'前往'+name,mapResult:{...result,place:{name,location}},createdAt:Date.now()};
+    await e.api('saveMessage',{message:reply});
+    if(e.state.chatSession.id===session){e.state.messages.push(reply);e.render();}
+   }finally{if(button.isConnected)button.disabled=false;}
+  }));
+ }
  function extraHTML(){const s=e.state;return `${s.busy?processing():''}
     ${s.candidates.length?'<div class="section-title"><h2>待确认的记录</h2><span class="count">'+s.candidates.length+' 条</span></div>'+s.candidates.map(e.candidateHTML).join(''):''}
     ${s.changes.length?(s.changes.every(LifeAgent.isClock)?'':'<div class="section-title"><h2>待确认的变更</h2></div>')+s.changes.map(LifeAgent.card).join(''):''}
