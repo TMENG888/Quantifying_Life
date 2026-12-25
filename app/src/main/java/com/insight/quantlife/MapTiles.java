@@ -25,11 +25,11 @@ public final class MapTiles {
     }
     private static File directory(Context c,String provider){String revision=TrackingService.prefs(c).getString("mapRevision","default");return new File(c.getCacheDir(),"map-tiles-"+provider+"-"+revision);}
     private static File cachedFile(File dir,int z,int x,int y){return new File(dir,z+"-"+x+"-"+y+".png");}
-    private static boolean png(byte[] bytes){return bytes!=null&&bytes.length>=8&&bytes[0]==(byte)137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71;}
-    private static JSONObject response(byte[] bytes,int z,int x,int y,String source)throws Exception{return new JSONObject().put("data","data:image/png;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP)).put("sourceZ",z).put("sourceX",x).put("sourceY",y).put("source",source);}
+    private static boolean image(byte[] bytes){return bytes!=null&&(bytes.length>=8&&bytes[0]==(byte)137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71||bytes.length>=3&&(bytes[0]&255)==255&&(bytes[1]&255)==216&&(bytes[2]&255)==255);}
+    private static JSONObject response(byte[] bytes,int z,int x,int y,String source)throws Exception{return new JSONObject().put("data","data:"+(bytes.length>=3&&(bytes[0]&255)==255&&(bytes[1]&255)==216?"image/jpeg":"image/png")+";base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP)).put("sourceZ",z).put("sourceX",x).put("sourceY",y).put("source",source);}
     private static JSONObject cached(File dir,int z,int x,int y,boolean fresh)throws Exception{
         File f=cachedFile(dir,z,x,y);if(!f.isFile()||fresh&&f.lastModified()<System.currentTimeMillis()-7*86400000L)return null;
-        try(InputStream in=new FileInputStream(f)){byte[] bytes=read(in);return png(bytes)?response(bytes,z,x,y,"cache"):null;}catch(Exception e){return null;}
+        try(InputStream in=new FileInputStream(f)){byte[] bytes=read(in);return image(bytes)?response(bytes,z,x,y,"cache"):null;}catch(Exception e){return null;}
     }
     private static JSONObject ancestor(Context c,File dir,int z,int x,int y,boolean offline)throws Exception{
         JSONObject packaged=offline?OfflineMap.tileOrAncestor(c,z,x,y):null;
@@ -44,14 +44,21 @@ public final class MapTiles {
     public static JSONObject get(Context context,int z,int x,int y,String cartoKey,boolean offline,long view)throws Exception{
         if(z<0||z>18||x<0||y<0||x>=(1<<z)||y>=(1<<z))throw new Exception("地图坐标无效");check(context,offline,view);
         if(offline){JSONObject local=OfflineMap.tile(context,z,x,y);if(local!=null){check(context,true,view);return local;}}
-        String provider=offline?"osm":TrackingService.prefs(context).getString("mapProvider","osm");boolean carto="carto".equals(provider);
+        String provider=offline?"osm":TrackingService.prefs(context).getString("mapProvider","amap");boolean carto="carto".equals(provider);
         File dir=directory(context,provider);JSONObject exact=cached(dir,z,x,y,!offline);if(exact!=null){check(context,offline,view);return exact;}
         if(offline){JSONObject parent=ancestor(context,dir,z,x,y,true);check(context,true,view);if(parent!=null)return parent;throw new Exception("此区域没有离线底图或可用低清图；轨迹仍可查看");}
-        if(carto&&cartoKey.isEmpty())throw new Exception("CARTO底图需要你自己的地图Key");
+        boolean amap="amap".equals(provider);
+        if((carto||amap)&&cartoKey.isEmpty())throw new Exception(amap?"高德底图需要你自己的 Web 服务 Key":"CARTO底图需要你自己的地图Key");
         long now=System.currentTimeMillis();Exception failure=null;
         if(now<retryAfter)failure=new Exception("地图服务暂不可用，请稍后刷新");
         else {
-            String endpoint=carto?"https://basemaps.cartocdn.com/light_all/"+z+"/"+x+"/"+y+".png?key="+java.net.URLEncoder.encode(cartoKey,"UTF-8"):"https://tile.openstreetmap.org/"+z+"/"+x+"/"+y+".png";
+            String endpoint;
+            if(amap){
+                double longitude=(x+0.5)*360.0/(1L<<z)-180.0;
+                double n=Math.PI-2.0*Math.PI*(y+0.5)/(1L<<z);
+                double latitude=Math.toDegrees(Math.atan(Math.sinh(n)));
+                endpoint="https://restapi.amap.com/v3/staticmap?location="+longitude+","+latitude+"&zoom="+z+"&size=256*256&scale=1&traffic=0&key="+java.net.URLEncoder.encode(cartoKey,"UTF-8");
+            } else endpoint=carto?"https://basemaps.cartocdn.com/light_all/"+z+"/"+x+"/"+y+".png?key="+java.net.URLEncoder.encode(cartoKey,"UTF-8"):"https://tile.openstreetmap.org/"+z+"/"+x+"/"+y+".png";
             HttpURLConnection connection=(HttpURLConnection)new URL(endpoint).openConnection();
             connection.setConnectTimeout(5000);connection.setReadTimeout(8000);connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent","Zhishi/1.9.0 (Android personal trajectory viewer)");
@@ -60,8 +67,8 @@ public final class MapTiles {
             try {
                 check(context,false,view);int code=connection.getResponseCode();
                 if(code!=200){if(code==429||code==403||code>=500)retryAfter=System.currentTimeMillis()+60000;throw new Exception("在线地图不可用（"+code+"）");}
-                if(connection.getContentType()==null||!connection.getContentType().startsWith("image/png"))throw new Exception("地图响应格式不正确");
-                byte[] bytes=read(connection.getInputStream());if(!png(bytes))throw new Exception("地图图片无效");check(context,false,view);
+                if(connection.getContentType()==null||!connection.getContentType().startsWith("image/"))throw new Exception("地图响应格式不正确");
+                byte[] bytes=read(connection.getInputStream());if(!image(bytes))throw new Exception("地图图片无效");check(context,false,view);
                 dir.mkdirs();File temp=File.createTempFile("tile-", ".tmp",dir);
                 try {try(OutputStream out=new FileOutputStream(temp)){out.write(bytes);}check(context,false,view);android.system.Os.rename(temp.getPath(),cachedFile(dir,z,x,y).getPath());}finally{if(temp.isFile())temp.delete();}
                 File[] files=dir.listFiles((folder,name)->name.endsWith(".png"));if(files!=null&&files.length>256){java.util.Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));for(int i=0;i<files.length-256;i++)files[i].delete();}

@@ -344,7 +344,7 @@ public class MainActivity extends Activity {
         s.put("notificationPermission",((android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled()&&(android.os.Build.VERSION.SDK_INT<33||checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED));
         s.put("locationEnabled",TrackingService.locationEnabled(this));
         s.put("resumeAfterReboot",p.getBoolean("resumeAfterReboot",false));s.put("mapConsent",p.getBoolean("mapConsent",false));s.put("lastPoint",p.getLong("lastPoint",0));
-        s.put("mapProvider",p.getString("mapProvider","osm"));s.put("mapKeyConfigured",!privateSettings().optString("mapTileKey").isEmpty());
+        s.put("mapProvider",p.getString("mapProvider","amap"));s.put("mapKeyConfigured",!privateSettings().optString("amapWebKey").isEmpty());
         s.put("mapMode",p.getString("mapMode","offline"));s.put("offlineMap",OfflineMap.info(this));
         String statusMessage=p.getString("message","尚未开启定位记录");
         if(statusMessage.contains("轨迹方案"))statusMessage="轨迹采用65米＋误差加权平滑 · 原始点保留";
@@ -464,6 +464,7 @@ public class MainActivity extends Activity {
             case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "trackDaySummary": return tracks.daySummary(p.getString("date"));
+            case "trackCurrentPoint": return tracks.latest();
             case "routineChains": return RoutineChainStore.execute(store.getWritableDatabase(),p);
             case "goalTasks": {
                 SQLiteDatabase db=store.getWritableDatabase();
@@ -559,14 +560,14 @@ public class MainActivity extends Activity {
             case "trackImportRoads": main.post(()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK_ROADS);});return true;
             case "trackStart": main.post(this::startTrackingUI);return true;
             case "trackStop": main.post(()->{pendingTrackStart=false;startupTrackingPending=false;});TrackingService.prefs(this).edit().putBoolean("enabled",false).putString("message","已暂停记录").apply();main.post(()->stopService(new Intent(this,TrackingService.class)));return true;
-            case "trackConfig": {SharedPreferences.Editor edit=TrackingService.prefs(this).edit();if(p.has("filterMode")){String filter=p.getString("filterMode");if(!filter.equals(TrackRaw.ID)&&!filter.equals(TrackVariants.ID)&&!filter.equals(TrackFusion.ID))throw new Exception("轨迹方案无效");edit.putString("filterMode",filter);}if(p.has("resumeAfterReboot"))edit.putBoolean("resumeAfterReboot",p.getBoolean("resumeAfterReboot"));if(p.has("mapConsent"))edit.putBoolean("mapConsent",p.getBoolean("mapConsent"));if(p.has("mapMode")){String mode=p.getString("mapMode");if(!mode.matches("online|offline"))throw new Exception("地图模式无效");if(mode.equals("online")&&!p.optBoolean("mapConsent"))throw new Exception("在线地图需先取得同意");edit.putString("mapMode",mode).putString("mapProvider","osm");}edit.apply();if(p.has("mapMode")||p.has("mapConsent"))MapTiles.cancelRequests();return trackingStatus();}
+            case "trackConfig": {SharedPreferences.Editor edit=TrackingService.prefs(this).edit();if(p.has("filterMode")){String filter=p.getString("filterMode");if(!filter.equals(TrackRaw.ID)&&!filter.equals(TrackVariants.ID)&&!filter.equals(TrackFusion.ID))throw new Exception("轨迹方案无效");edit.putString("filterMode",filter);}if(p.has("resumeAfterReboot"))edit.putBoolean("resumeAfterReboot",p.getBoolean("resumeAfterReboot"));if(p.has("mapConsent"))edit.putBoolean("mapConsent",p.getBoolean("mapConsent"));if(p.has("mapMode")){String mode=p.getString("mapMode");if(!mode.matches("online|offline"))throw new Exception("地图模式无效");if(mode.equals("online")&&!p.optBoolean("mapConsent"))throw new Exception("在线地图需先取得同意");edit.putString("mapMode",mode).putString("mapProvider","amap");}edit.apply();if(p.has("mapMode")||p.has("mapConsent"))MapTiles.cancelRequests();return trackingStatus();}
             case "trackDeleteDay": return tracks.deleteDay(p.getString("date"));
             case "trackMapView": return MapTiles.begin(this,p.getLong("view"),p.getString("mode"));
-            case "trackTile": {String mode=p.optString("mode",TrackingService.prefs(this).getString("mapMode","offline"));if(!mode.matches("online|offline"))throw new Exception("地图模式无效");return MapTiles.get(this,p.getInt("z"),p.getInt("x"),p.getInt("y"),privateSettings().optString("mapTileKey"),mode.equals("offline"),p.optLong("view",0));}
+            case "trackTile": {String mode=p.optString("mode",TrackingService.prefs(this).getString("mapMode","offline"));if(!mode.matches("online|offline"))throw new Exception("地图模式无效");JSONObject settings=privateSettings();String provider=TrackingService.prefs(this).getString("mapProvider","amap");return MapTiles.get(this,p.getInt("z"),p.getInt("x"),p.getInt("y"),provider.equals("amap")?settings.optString("amapWebKey"):settings.optString("mapTileKey"),mode.equals("offline"),p.optLong("view",0));}
             case "trackImportMap": main.post(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(intent,PICK_MAP);});return true;
             case "trackSaveMap": {
-                String provider=p.getString("provider");if(!provider.matches("osm|carto"))throw new Exception("地图厂商无效");String key=p.optString("key").trim();if(key.length()>500)throw new Exception("地图Key过长");
-                JSONObject settings=privateSettings();if(p.optBoolean("clearKey"))settings.remove("mapTileKey");else if(!key.isEmpty())settings.put("mapTileKey",key);encryptSettings(settings);
+                String provider=p.getString("provider");if(!provider.matches("amap|osm|carto"))throw new Exception("地图厂商无效");String key=p.optString("key").trim();if(key.length()>500)throw new Exception("地图Key过长");
+                JSONObject settings=privateSettings();String settingsKey="amap".equals(provider)?"amapWebKey":"mapTileKey";if(p.optBoolean("clearKey"))settings.remove(settingsKey);else if(!key.isEmpty())settings.put(settingsKey,key);encryptSettings(settings);
                 TrackingService.prefs(this).edit().putString("mapProvider",provider).putString("mapRevision",java.util.UUID.randomUUID().toString()).putBoolean("mapConsent",false).apply();return trackingStatus();
             }
             case "trackExport": {

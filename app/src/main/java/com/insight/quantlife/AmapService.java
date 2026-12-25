@@ -47,14 +47,15 @@ public final class AmapService {
             path = "/v3/geocode/regeo";
         } else {
             String mode = input.optString("mode", "driving");
-            if (!mode.matches("driving|walking|transit")) throw new Exception("路线方式无效");
+            if (!mode.matches("driving|walking|bicycling|transit")) throw new Exception("路线方式无效");
             String city = optionalText(input, "city", 60);
             query.appendQueryParameter("origin", coordinateOrGeocode(key, input, "origin", city));
             query.appendQueryParameter("destination", coordinateOrGeocode(key, input, "destination", city));
             if (mode.equals("transit")) {
                 query.appendQueryParameter("city", city);
                 path = "/v3/direction/transit/integrated";
-            } else path = "/v3/direction/" + mode;
+            } else if (mode.equals("bicycling")) path = "/v4/direction/bicycling";
+            else path = "/v3/direction/" + mode;
         }
         query.path(path.substring(1));
         HttpURLConnection connection = (HttpURLConnection) new URL(query.build().toString()).openConnection();

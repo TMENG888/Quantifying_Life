@@ -22,7 +22,7 @@
     const [result,roads]=await Promise.all([hooks.api('trackDay',{date:selected}),hooks.api('trackRoadStatus').catch(()=>({}))]);if(current!==token||selected!==date||!$('track-root')||modeChanging||mapGesture?.active)return;if(result.filter?.id==='raw')delete result.roadMatching;else if(data.date===result.date&&data.filter?.id===result.filter?.id&&roadStatus.networkId===roads.networkId&&roadStatus.mode===roads.mode&&roads.enabled!==false)result.roadMatching=data.roadMatching;roadStatus=roads;data=result;drawPage();loadRoads(selected,current);loadPhotos();
   }catch(e){hooks.toast(e.message);}finally{loading=false;if(pendingRefresh){pendingRefresh=false;refresh();}}}
   function mount(){token++;clearInterval(timer);drawPage();refresh();timer=setInterval(()=>{if(!$('track-root')){clearInterval(timer);return;}const editing=$('track-root').contains(document.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName);if(!document.hidden&&!editing&&!modeChanging)refresh();},15000);}
-  async function importMap(){if(await hooks.confirm('导入离线 OSM 地图？','请选择你有权使用的 Mapsforge .map 矢量地图，或栅格 MBTiles（最大512MB）。地图只存本机，不上传、不自动下载；不支持OSM PBF或矢量MBTiles。','选择文件'))await hooks.api('trackImportMap');}
+  async function importMap(){if(await hooks.confirm('导入离线备用地图？','请选择你有权使用的 Mapsforge .map 矢量地图，或栅格 MBTiles（最大512MB）。地图只存本机，不上传、不自动下载；不支持OSM PBF或矢量MBTiles。','选择文件'))await hooks.api('trackImportMap');}
   async function importRoads(){if(await hooks.confirm('导入离线路网？','请选择本地区域的 OpenStreetMap XML（.osm，最大128MB）。只在本机处理，无需Key；.map、MBTiles、PBF不能作为路网。推断路线用虚线显示，不计里程。','选择文件'))await hooks.api('trackImportRoads');}
   async function loadRoads(selected,current){const request=++roadRequest,filter=data.filter?.id;if(rawMode()||!roadStatus.configured||roadStatus.enabled===false)return;try{const result=await hooks.api('trackRoadMatch',{date:selected});if(request!==roadRequest||current!==token||selected!==date||filter!==data.filter?.id||rawMode()||!$('track-root'))return;data.roadMatching=result;const status=$('track-road-message');if(status)status.textContent=result.message||'';drawMap();}catch(e){if(request===roadRequest&&current===token&&!rawMode()&&selected===date&&$('track-road-message'))$('track-road-message').textContent='道路推断暂不可用，原轨迹仍可查看';}}
   function mapImported(){images.clear();if($('track-root'))refresh();if($('track-settings'))mountSettings();}
@@ -48,13 +48,13 @@
     root.innerHTML=`<header class="track-heading"><button class="text-button" id="track-back" data-glyph="back" aria-label="返回首页" title="返回首页"></button><h1>当天行程</h1><input id="track-date" type="date" aria-label="查看日期" value="${date}"></header>
       <div class="chip-row track-days" aria-label="近期有轨迹的日期">${(data.dates||[]).slice(0,7).map(d=>`<button class="chip ${d===date?'active':''}" aria-pressed="${d===date}" data-track-day="${d}">${esc(d.slice(5))}</button>`).join('')}</div>
       <div class="track-map-frame"><canvas id="track-map" aria-label="当天位置轨迹图"></canvas><div class="track-map-tools"><button id="track-fit" data-glyph="fit" aria-label="显示全天路线" title="显示全天路线"></button></div><div id="track-map-message" class="track-map-message">${stats.pointCount?'本地路线 · 起点绿色 / 终点橙色':'这一天还没有有效定位点'}</div></div>
-      <div class="track-map-credit"><span id="map-attribution">© <button class="text-button" id="osm-copyright">OpenStreetMap contributors</button>${!online&&offline.attribution?' · '+esc(offline.attribution):''}</span></div><p id="track-selected-point" class="hint">双指缩放，单指拖动；点击路线查看时间与定位状态。</p>
+      <div class="track-map-credit"><span id="map-attribution">${online?'高德地图 · 数据由高德开放平台提供':offline.attribution?'离线地图 · '+esc(offline.attribution):'本地轨迹网格'}</span></div><p id="track-selected-point" class="hint">双指缩放，单指拖动；点击路线查看时间与定位状态。</p>
       ${activityList(visible.points||[],activityOpen)}
       <details id="track-controls" class="panel" ${controlsOpen?'open':''}><summary>定位与地图设置</summary>
       <div class="track-status ${isRunning?'recording':''}"><strong>${isRunning?'● 全天记录中':warning?'◌ 记录已中断':'○ 记录已暂停'}</strong><p>${esc(warning?(s.message||'请点继续记录。'):s.message||'打开 App 后自动开始记录；锁屏可继续定位。')}</p><small>最近定位：${s.lastPoint?new Date(s.lastPoint).toLocaleString('zh-CN'):'尚未收到'}</small></div>
       <div class="actions track-actions"><button class="${isRunning?'secondary':'primary'}" id="track-toggle" data-glyph="${isRunning?'pause':'play'}" title="${isRunning?'暂停全天记录':'开启 / 继续记录'}"><span class="action-caption">${isRunning?'暂停全天记录':'开启 / 继续记录'}</span></button><button class="secondary" id="track-refresh" title="刷新轨迹" data-glyph="reload"><span class="action-caption">刷新轨迹</span></button></div>
       <label class="field"><span>轨迹处理</span><select id="track-filter"><option value="motion65" ${!raw&&data.filter?.id!=='weighted65'?'selected':''}>停留与移动识别</option><option value="weighted65" ${data.filter?.id==='weighted65'?'selected':''}>旧版 D · 误差加权平滑</option><option value="raw" ${raw?'selected':''}>原始轨迹</option></select></label>
-      <div class="track-map-choice"><label class="field"><span>OpenStreetMap 底图</span><select id="track-map-mode" ${modeChanging?'disabled':''}><option value="offline" ${online?'':'selected'}>离线 · 导入地图 / 已有缓存</option><option value="online" ${online?'selected':''}>在线 · 请求当前区域</option></select></label>${!online?'<button class="secondary" id="track-import-map" title="导入离线地图" data-glyph="import"><span class="action-caption">导入离线地图</span></button>':''}</div>
+      <div class="track-map-choice"><label class="field"><span>高德地图底图</span><select id="track-map-mode" ${modeChanging?'disabled':''}><option value="online" ${online?'selected':''}>在线 · 高德地图</option><option value="offline" ${online?'':'selected'}>离线备用 · 导入地图 / 已有缓存</option></select></label>${!online?'<button class="secondary" id="track-import-map" title="导入离线备用地图" data-glyph="import"><span class="action-caption">导入离线备用地图</span></button>':''}</div>
       ${!online?`<p class="hint">${offline.configured?esc(offline.name||'本地地图')+' · 缩放 '+offline.minZoom+'—'+offline.maxZoom:'尚未导入地图；已有缓存可离线使用。放大时会借用低清底图，完全无图块的区域仍显示网格。'}</p>`:''}
       <div class="track-road-controls"><label class="checkbox"><input id="track-road-enabled" type="checkbox" ${!raw&&roadStatus.enabled!==false&&roadStatus.configured?'checked':''} ${raw||!roadStatus.configured?'disabled':''}><span>离线道路推断</span></label><button class="text-button" id="track-import-roads" ${raw?'disabled':''}>${roadStatus.configured?'更换路网':'导入路网'}</button></div><p id="track-road-message" class="hint" role="status">${raw?'原始轨迹不做平滑或道路匹配；保留全部已保存定位点。':esc(data.roadMatching?.message||(roadStatus.importing?'路网导入中…':!roadStatus.configured?'需要本地区域的OSM路网文件；底图不等于路网。':roadStatus.enabled===false?'道路推断已关闭':data.filter?.id==='weighted65'?'请切换“停留与移动识别”以使用道路推断':'正在本机匹配道路…'))}</p>
       </details>
@@ -82,7 +82,7 @@
     $('track-map-mode').onchange=e=>hooks.safe(()=>changeMode(e.target.value));
     if($('track-import-map'))$('track-import-map').onclick=()=>hooks.safe(importMap);
     $('track-import-roads').onclick=()=>{if(!rawMode())return hooks.safe(importRoads);};$('track-road-enabled').onchange=e=>{if(rawMode())return;return hooks.safe(async()=>{roadRequest++;token++;roadStatus=await hooks.api('trackRoadConfig',{enabled:e.target.checked});delete data.roadMatching;drawPage();refresh();});};
-    $('osm-copyright').onclick=()=>hooks.safe(()=>hooks.api('openUrl',{url:'https://www.openstreetmap.org/copyright'}));
+    if($('osm-copyright'))$('osm-copyright').onclick=()=>hooks.safe(()=>hooks.api('openUrl',{url:'https://www.openstreetmap.org/copyright'}));
     bindMap();mountPhotos();drawMap();if(selectedPoint)$('track-selected-point').textContent=pointDetails(selectedPoint);window.scrollTo(0,scrollTop);
 
     root.querySelectorAll('[data-track-gap]').forEach(el=>el.onclick=()=>{const index=Number(el.dataset.trackGap),g=gaps[index],c=$('track-map');mapTouched=true;camera=T.fit([g.a,g.b],c.clientWidth,c.clientHeight);c.scrollIntoView({block:'center'});$('track-selected-point').textContent=clock(g.a.time)+' → '+clock(g.b.time)+' · '+g.seconds+'秒 · '+g.reason+'；紫色虚线按时间补连，非真实路线，未计入里程。';drawMap();});
@@ -91,9 +91,9 @@
     const previous=data.status?.mapMode||'offline';if(modeChanging||mode===previous)return;
     modeChanging=true;token++;mapToken++;const select=$('track-map-mode');if(select)select.disabled=true;
     try{
-      if(mode==='online'&&!await hooks.confirm('加载在线 OSM 地图？','OpenStreetMap会收到当前区域图块请求和IP，可推知查看区域；不会收到完整轨迹或大模型Key。网络不可用时仍保留本地路线。','同意加载'))return;
+      if(mode==='online'&&!await hooks.confirm('加载高德在线地图？','高德开放平台会收到当前区域地图请求和IP，可推知查看区域；轨迹数据不会随底图请求发送。网络不可用时仍保留本地路线。','同意加载'))return;
       const status=await hooks.api('trackConfig',{mapMode:mode,mapConsent:mode==='online'});
-      data={...data,status};hooks.toast(mode==='online'?'已切换在线地图':'已切换离线地图，不再请求网络图块');
+      data={...data,status};hooks.toast(mode==='online'?'已切换高德在线地图':'已切换离线备用地图，不再请求网络图块');
     }finally{
       modeChanging=false;if($('track-root'))drawPage();
       if(pendingRefresh&&!loading){pendingRefresh=false;refresh();}
@@ -163,7 +163,7 @@
     function remember(t,entry){images.delete(key(t));images.set(key(t),entry);const sourceKey=mode+'/'+entry.sourceZ+'/'+entry.sourceX+'/'+entry.sourceY;images.set(sourceKey,entry);while(images.size>160)images.delete(images.keys().next().value);}
     function message(remaining,error=''){
       if(!current())return;let ready=0,coarse=0;for(const t of tiles){const entry=entryFor(t);if(entry){ready++;if((entry.sourceZ??t.z)<t.z)coarse++;}}
-      const prefix=mode==='offline'?'离线 OSM 底图':'在线 OSM 底图';
+    const prefix=mode==='offline'?'离线备用底图':'高德在线底图';
       $('track-map-message').textContent=ready?prefix+(coarse?' · 低清放大，未增加街道细节':'')+(ready<tiles.length?' · '+(tiles.length-ready)+'块区域暂无底图':'')+(remaining?' · 加载中':''):remaining?'正在加载当前区域底图…':'本地路线网格 · '+(error||'此区域没有可用底图');
     }
     paint();message(load?tiles.length:0);if(!load||modeChanging)return;

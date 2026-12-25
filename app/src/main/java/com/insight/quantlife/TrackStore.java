@@ -89,6 +89,12 @@ public class TrackStore extends SQLiteOpenHelper {
         }
         return summary;
     }
+    public synchronized JSONObject latest()throws Exception{
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT time,lat,lon,accuracy,provider FROM points ORDER BY time DESC,id DESC LIMIT 1",null)){
+            if(!c.moveToFirst())return null;
+            return new JSONObject().put("time",c.getLong(0)).put("lat",c.getDouble(1)).put("lon",c.getDouble(2)).put("accuracy",c.getDouble(3)).put("provider",c.getString(4)).put("location",c.getDouble(2)+","+c.getDouble(1));
+        }
+    }
     public synchronized int deleteDay(String date)throws Exception{SQLiteDatabase db=getWritableDatabase();if(!TrackFeedback.HISTORY_LOCK.writeLock().tryLock())throw new Exception("正在导出全部定位，请等待完成后再删除");try{return db.delete("points","time>=? AND time<?",new String[]{String.valueOf(dayStart(date)),String.valueOf(dayEnd(date))});}finally{TrackFeedback.HISTORY_LOCK.writeLock().unlock();}}
     public synchronized String gpx(String date)throws Exception{return gpx(date,false);}
     public synchronized String gpx(String date,boolean original)throws Exception{
