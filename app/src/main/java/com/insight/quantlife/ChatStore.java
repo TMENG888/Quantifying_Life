@@ -40,7 +40,7 @@ final class ChatStore {
   route.remove("taxiCost");
   route.remove("taxi_cost");
   route.remove("cost");
-  if(backup)route.remove("geometry");
+  if(backup){route.remove("geometry");route.remove("origin");route.remove("transferLocation");}
   JSONArray alternatives=route.optJSONArray("alternatives");
   if(alternatives!=null)for(int i=0;i<alternatives.length();i++){
    JSONObject alternative=alternatives.optJSONObject(i);
@@ -49,7 +49,7 @@ final class ChatStore {
    alternative.remove("cost");
    alternative.remove("taxiCost");
    alternative.remove("taxi_cost");
-   if(backup)alternative.remove("geometry");
+   if(backup){alternative.remove("geometry");alternative.remove("transferLocation");}
   }
  }
  static JSONObject get(SQLiteDatabase db,Context ctx,String id)throws Exception{if(id==null||id.isEmpty())id=active(db,ctx);JSONObject s=session(db,id);ctx.getSharedPreferences("chat-ui",0).edit().putString("active",id).commit();return new JSONObject().put("session",s).put("messages",messages(db,id)).put("sessions",sessions(db));}

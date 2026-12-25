@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
+    <queries>
+        <package android:name="com.autonavi.minimap" />
+        <package android:name="com.baidu.BaiduMap" />
+    </queries>
+
     <application android:label="知时 2.0" android:icon="@drawable/ic_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <service android:name=".QwenLabelingService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name=".WikiBackgroundService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />

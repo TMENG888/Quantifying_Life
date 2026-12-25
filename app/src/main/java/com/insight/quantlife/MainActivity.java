@@ -203,6 +203,7 @@ public class MainActivity extends Activity {
     private boolean pendingTrackStart, pendingTrackAutomatic;
     private static boolean processMainCreated;
     private boolean startupTrackingPending, activityResumed;
+    private final MapNavigation mapNavigation = new MapNavigation();
     private final Runnable startupTracking=()->{
         if(!activityResumed||!startupTrackingPending||isFinishing()||isDestroyed())return;
         startupTrackingPending=false;
@@ -335,7 +336,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();WikiWorkPolicy.foreground(true);activityResumed=true;main.post(startupTracking);if(loaded){web.requestApplyInsets();web.post(this::fitViewport);observePhotos();main.removeCallbacks(photoChanged);main.post(photoChanged);}}
     @Override protected void onPause(){WikiWorkPolicy.foreground(false);activityResumed=false;main.removeCallbacks(startupTracking);super.onPause();}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){WikiWorkPolicy.touch();return super.dispatchTouchEvent(event);}
-    @Override protected void onDestroy() { main.removeCallbacks(settleViewportAnimation);viewportAnimations.clear();animatedViewportInsets=null;for(String id:readerRequests.keySet()){readerStopped.add(id);try{ReaderExplain.cancel(new JSONObject().put("requestId",id));}catch(Exception ignored){}}main.removeCallbacks(photoChanged);if(photoObserver!=null)getContentResolver().unregisterContentObserver(photoObserver);photoTasks.shutdownNow();timerTasks.shutdownNow();wikiExportTasks.shutdownNow();MapTiles.cancelRequests(); mapTasks.shutdownNow(); roadTasks.shutdownNow(); readerTasks.shutdownNow();networkTasks.shutdownNow();tasks.shutdownNow(); if(tracks!=null)tracks.close();if(publications!=null)publications.close(); if(web!=null){web.removeJavascriptInterface("LifeNative");web.destroy();} super.onDestroy(); }
+    @Override protected void onDestroy() { mapNavigation.dismiss();main.removeCallbacks(settleViewportAnimation);viewportAnimations.clear();animatedViewportInsets=null;for(String id:readerRequests.keySet()){readerStopped.add(id);try{ReaderExplain.cancel(new JSONObject().put("requestId",id));}catch(Exception ignored){}}main.removeCallbacks(photoChanged);if(photoObserver!=null)getContentResolver().unregisterContentObserver(photoObserver);photoTasks.shutdownNow();timerTasks.shutdownNow();wikiExportTasks.shutdownNow();MapTiles.cancelRequests(); mapTasks.shutdownNow(); roadTasks.shutdownNow(); readerTasks.shutdownNow();networkTasks.shutdownNow();tasks.shutdownNow(); if(tracks!=null)tracks.close();if(publications!=null)publications.close(); if(web!=null){web.removeJavascriptInterface("LifeNative");web.destroy();} super.onDestroy(); }
 
     private JSONObject trackingStatus()throws Exception{
         SharedPreferences p=TrackingService.prefs(this);JSONObject s=new JSONObject();
@@ -712,6 +713,13 @@ public class MainActivity extends Activity {
                 SQLiteDatabase db=store.getWritableDatabase();int inserted=0,skipped=0,meditationInserted,goalTasksInserted;
                 synchronized(GoalTaskStore.class){synchronized(MeditationStore.class){db.beginTransaction();try{for(int i=0;i<list.length();i++){JSONObject r=list.getJSONObject(i);if(store.has(r.getString("id"))||store.duplicate(r)){skipped++;continue;}store.save(r,false);inserted++;}meditationInserted=MeditationStore.restore(db,p.optJSONArray("meditationSessions"));goalTasksInserted=GoalTaskStore.restore(db,p.optJSONArray("goalTasks"));StudyAssessmentStore.restore(db,p.optJSONArray("studyExams"));RoutineChainStore.restore(db,p.optJSONObject("routineChains"));if(p.has("knowledgeRestore"))PersonalKnowledgeStore.write(db,p.getJSONObject("knowledgeRestore"));db.setTransactionSuccessful();}finally{db.endTransaction();}}}
                 JSONObject result=new JSONObject();result.put("inserted",inserted);result.put("skipped",skipped);result.put("meditationInserted",meditationInserted);result.put("goalTasksInserted",goalTasksInserted);result.put("goalTasks",GoalTaskStore.execute(db,new JSONObject(),MeditationStore.clock(this)).getJSONArray("items"));result.put("routineChains",RoutineChainStore.execute(db,new JSONObject()));result.put("records",store.recordIndex());return result;
+            }
+            case "openRouteNavigation": {
+                MapNavigation.Route route = new MapNavigation.Route(p);
+                main.post(() -> {
+                    if (activityResumed && !isFinishing() && !isDestroyed()) mapNavigation.show(this, route);
+                });
+                return true;
             }
             case "openUrl": {
                 Uri uri=Uri.parse(p.getString("url"));if(!"https".equals(uri.getScheme())&&!"http".equals(uri.getScheme()))throw new Exception("链接格式不正确");

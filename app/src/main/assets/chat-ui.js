@@ -20,6 +20,7 @@
  }
 
  const paths={expand:'M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6',collapse:'M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6',menu:'M4 7h16M4 16h10',new:'M12 8v8M8 12h8M21 12a9 9 0 1 1-9-9',more:'M5 12h.01M12 12h.01M19 12h.01',plus:'M12 5v14M5 12h14',send:'M12 19V5M5 12l7-7 7 7',close:'M6 6l12 12M18 6L6 18',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',down:'M12 5v14M5 12l7 7 7-7',model:'M4 7h16M4 17h16M8 4v6M16 14v6'};
+ paths.navigation='M3 11l18-8-8 18-2-8-8-2Z';
  const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"></path></svg>`;
  const button=(name,action,label,disabled=false)=>`<button class="chat-icon" data-action="${action}" aria-label="${label}" ${disabled?'disabled':''}>${icon(name)}</button>`;
  function greeting(hour=new Date().getHours()){return hour<6?'夜深了':hour<12?'早上好':hour<18?'下午好':'晚上好';}
@@ -71,6 +72,20 @@
   if(!Array.isArray(path.legs)||!path.legs.length)return '';
   return '<ol class="chat-trip-legs" aria-label="行程分段">'+path.legs.map(leg=>'<li>'+e.esc(leg.line||modeLabel(leg.mode))+'</li>').join('')+'</ol>';
  }
+ function navigationModes(route,variant){
+  if(route.mode!=='mixed')return [route.mode];
+  if(route.modes?.length!==2)return [];
+  if(route.modes.includes('walking')&&route.modes.includes('transit'))return ['transit'];
+  return variant.transferLocation?route.modes:[];
+ }
+ function navigationButtons(route,variant){
+  const modes=navigationModes(route,variant);
+  return modes.map((mode,i)=>{
+   const label=modes.length===2?'第'+(i+1)+'段 · '+modeLabel(mode):mode==='taxi'?'打开行驶路线':'导航';
+   const name=modes.length===2?label+'导航':mode==='taxi'?label:modeLabel(mode)+label;
+   return `<button type="button" class="chat-icon chat-route-nav" aria-label="${name}" title="${name}" data-route-nav="${i}">${icon('navigation')}${modes.length===2?`<span>${label}</span>`:''}</button>`;
+  }).join('');
+ }
  function routeOptions(place,routes,preferredMode){
   const available=routes.filter(r=>mapModes.some(([mode])=>r.mode===mode));
   if(!available.length)return mapPreview(place);
@@ -86,7 +101,11 @@
    const metrics=variants.length>1?'<div class="chat-map-paths" role="group" aria-label="备选路线">'+variants.map((variant,i)=>`<button type="button" data-route-choice="${i}" aria-pressed="${i===current}"><strong>方案 ${i+1}</strong><span>${e.esc(routeMetrics(variant))}</span></button>`).join('')+'</div>':variants.length===1?'<p class="chat-map-metrics">'+e.esc(routeMetrics(variants[0]))+'</p>':'<p class="chat-map-note">暂无可用路线</p>';
    const caveat=route.mode==='mixed'&&variants.length?'<p class="chat-map-note">组合用时为各段估算之和，换乘及车辆需自行安排。</p>'
     :route.mode==='taxi'?'<p class="chat-map-note">打车时长为道路行驶估算，未含候车。</p>':'';
-   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}${caveat}</div>`;
+   const navigation=place?.location?variants.map((path,i)=>{
+    const buttons=navigationButtons(route,path);
+    return buttons?`<div class="chat-route-nav-row" data-route-nav-path="${i}" ${i===current?'':'hidden'}>${buttons}</div>`:'';
+   }).join(''):'';
+   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}${navigation}${caveat}</div>`;
   }).join('');
   const initial=selected.mode==='mixed'?selected.modes||[]:[selected.mode,selected.mode==='transit'?'walking':'transit'];
   const choice=(name,label,value)=>'<label>'+label+'<select name="'+name+'">'+mapModes.filter(([mode])=>mode!=='mixed').map(([mode,caption])=>'<option value="'+mode+'" '+(value===mode?'selected':'')+'>'+caption+'</option>').join('')+'</select></label>';
@@ -203,11 +222,28 @@
    const preview=path.querySelector('[data-map-preview]');
    if(!path.hidden&&preview)loadMapPreview(preview);
   });
+  panel.querySelectorAll('[data-route-nav-path]').forEach(row=>row.hidden=row.dataset.routeNavPath!==button.dataset.routeChoice);
  }
  const pendingTrips=new Set();
  function cardMessage(node){
   const id=node.closest('[data-message-id]')?.dataset.messageId;
   return e.state.messages.find(message=>message.id===id);
+ }
+ function openRouteNavigation(button){
+  const result=cardMessage(button)?.mapResult,panel=button.closest('[data-route-option]');
+  if(!result?.place?.location||!panel||panel.hidden)return;
+  const route=(result.routes||[result]).find(option=>option.mode===panel.dataset.routeOption);
+  const row=button.closest('[data-route-nav-path]');
+  if(!route||!row||row.hidden)return;
+  const variant=routeVariants(route)[Number(row.dataset.routeNavPath)];
+  if(!variant)return;
+  const modes=navigationModes(route,variant),leg=Number(button.dataset.routeNav),mode=modes[leg];
+  if(!mode)return;
+  const start=result.origin||(variant.geometry?.[0]?{location:variant.geometry[0].split(';')[0],name:result.request?.origin||''}:null);
+  const transfer={location:variant.transferLocation,name:variant.transfer};
+  const origin=modes.length===2&&leg===1?transfer:start;
+  const destination=modes.length===2&&leg===0?transfer:result.place;
+  return e.api('openRouteNavigation',{mode,origin,destination:{location:destination.location,name:destination.name}});
  }
  async function updateTrip(message,result,session){
   if(e.state.chatSession?.id!==session||!e.state.messages.includes(message))return;
@@ -261,6 +297,7 @@
  function bindMapRoutes(){
   document.querySelectorAll('[data-route-mode]').forEach(button=>button.onclick=()=>selectRoute(button));
   document.querySelectorAll('[data-route-choice]').forEach(button=>button.onclick=()=>selectRoutePath(button));
+  document.querySelectorAll('[data-route-nav]').forEach(button=>button.onclick=()=>e.safe(()=>openRouteNavigation(button)));
   document.querySelectorAll('[data-map-select-place]').forEach(button=>button.onclick=()=>e.safe(()=>selectTripPlace(button)));
   document.querySelectorAll('[data-trip-mix]').forEach(form=>form.onsubmit=event=>{event.preventDefault();return e.safe(()=>mixTrip(form));});
   if(root.IntersectionObserver){

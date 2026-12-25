@@ -9,12 +9,21 @@ function harness(reduced=false){
  vm.runInNewContext(fs.readFileSync(require.resolve('../app/src/main/assets/chat-drawer.js'),'utf8'),{window,document,innerWidth:400});
  const ui=window.ChatDrawer.create({surface,dialog,panel,scrim,canOpen:()=>true,prepare:()=>prepared++,closed:()=>closed++});
  const tick=(dt=16)=>{time+=dt;const batch=[...frames.values()];frames.clear();batch.forEach(fn=>fn(time))},flush=()=>{for(let i=0;frames.size&&i<200;i++)tick();assert.equal(frames.size,0)};
- const event=(name,x,y=200,excluded=false,outside=false)=>{time+=20;let prevented=false;listeners.get(name)?.({button:0,pointerId:1,isPrimary:true,clientX:x,clientY:y,target:{outside,closest:()=>excluded},preventDefault(){prevented=true},stopImmediatePropagation(){},detail:1});return prevented};
+ const event=(name,x,y=200,excluded=false,outside=false)=>{time+=20;let prevented=false;listeners.get(name)?.({button:0,pointerId:1,isPrimary:true,clientX:x,clientY:y,target:{outside,closest:selectors=>typeof excluded==='string'?selectors.split(',').includes(excluded):excluded},preventDefault(){prevented=true},stopImmediatePropagation(){},detail:1});return prevented};
  return {ui,dialog,panel,scrim,styles,event,tick,flush,frames,listeners,set overlay(value){overlay=value},get prepared(){return prepared},get closed(){return closed},get progress(){return +dialog.dataset.drawerProgress}};
 }
 
 test('reader and other modal overlays cannot open history by gesture or button',()=>{const h=harness();h.overlay=true;h.event('pointerdown',30);assert.equal(h.event('pointermove',280),false);h.event('pointerup',280);assert.equal(h.ui.open(),false);assert.equal(h.prepared,0);assert.equal(h.dialog.open,false);h.overlay=false;assert.equal(h.ui.open(),true);h.flush();assert.equal(h.progress,1)});
 test('events outside the mounted chat surface never start a drawer gesture',()=>{const h=harness();h.event('pointerdown',30,200,false,true);h.event('pointermove',280);h.event('pointerup',280);assert.equal(h.prepared,0);assert.equal(h.dialog.open,false)});
+test('a long press and right drag starting on a map or navigation button cannot reveal history',()=>{
+ for(const element of ['[data-map-preview]','[data-route-nav]']){
+  const h=harness();h.event('pointerdown',30,200,element);h.tick(600);
+  assert.equal(h.event('pointermove',270),false);h.event('pointerup',270);
+  assert.equal(h.prepared,0);assert.equal(h.dialog.open,false);
+  h.event('pointerdown',30);h.event('pointermove',270);h.event('pointerup',270);h.flush();
+  assert.equal(h.progress,1);
+ }
+});
 test('an overlay appearing during drag or animation cancels background motion without stealing focus',()=>{for(const phase of ['pending','drag','spring']){const h=harness();h.event('pointerdown',30);if(phase!=='pending')h.event('pointermove',180);if(phase==='spring')h.event('pointerup',180);h.overlay=true;if(phase==='spring')h.tick();else h.event('pointermove',250);h.event('pointerup',250);h.flush();assert.equal(h.dialog.open,false);assert.equal(h.progress,0);assert.equal(h.closed,0);assert.equal(h.event('click',250),false);h.overlay=false;h.ui.open();h.flush();assert.equal(h.progress,1)}});
 test('release uses distance after a pause, but a quick flick follows its direction',()=>{assert.equal(target(.3,0),0);assert.equal(target(.6,0),1);assert.equal(target(.1,.6),1);assert.equal(target(.8,-.6),0)});
 test('menu open and close pass through intermediate frames and finish exactly',()=>{const h=harness();h.ui.open();assert.equal(h.prepared,1);assert.equal(h.progress,0);h.tick();assert.ok(h.progress>0&&h.progress<1);h.flush();assert.equal(h.progress,1);h.ui.close();h.tick();assert.ok(h.progress>0&&h.progress<1);assert.equal(h.dialog.open,true);h.flush();assert.equal(h.progress,0);assert.equal(h.dialog.open,false);assert.equal(h.closed,1)});

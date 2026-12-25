@@ -41,6 +41,10 @@
 .chat-map-paths button[aria-pressed=true]{border-color:var(--color-accent);background:var(--color-accent-soft)}
 .chat-map-paths strong,.chat-map-paths span{display:block}
 .chat-map-preview[data-map-interactive]{touch-action:none}
+.chat-route-nav-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:8px}
+.chat-route-nav-row[hidden]{display:none}
+.chat-route-nav.chat-icon{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;width:auto;height:auto;padding:0 10px;border-radius:12px;background:var(--color-accent-soft);color:var(--color-accent);font-size:13px}
+.chat-route-nav svg{width:20px;height:20px}
 .chat-trip-legs{display:flex;flex-wrap:wrap;gap:4px 7px;list-style:none;margin:8px 0 0;padding:0;font-size:12px}
 .chat-trip-legs li{display:flex;align-items:center;gap:7px}
 .chat-trip-legs li+li::before{content:'→';color:var(--muted)}

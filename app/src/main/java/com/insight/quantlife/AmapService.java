@@ -203,6 +203,7 @@ public final class AmapService {
             progress.accept("正在搜索出发地点");
             start = resolvePlace(key, origin, city);
             if (start == null) return result.put("needsOrigin", true);
+            result.put("origin", new JSONObject().put("location", start.getString("location")).put("name", start.optString("name")));
         }
 
         JSONArray routes = new JSONArray();
@@ -325,7 +326,7 @@ public final class AmapService {
         }
         return new JSONObject().put("distance", first.getInt("distance") + second.getInt("distance"))
                 .put("duration", first.getInt("duration") + second.getInt("duration")).put("geometry", geometry.compact())
-                .put("transfer", stop.optString("name")).put("legs", legs);
+                .put("transfer", stop.optString("name")).put("transferLocation", stop.getString("location")).put("legs", legs);
     }
 
     private static String cityCode(String key, JSONObject place) throws Exception {

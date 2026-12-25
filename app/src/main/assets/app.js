@@ -72,6 +72,7 @@
       case 'queueAllWiki':data.wikiQueue=data.records.map(r=>({id:r.id,version:r.updatedAt||0,operation:'upsert'}));result=data.wikiQueue.length;break;
       case 'deleteWiki':data.wikiPages=(data.wikiPages||[]).filter(p=>p.id!==payload.id);break;
       case 'applyRecordAction':{const before=data.records.find(r=>r.id===payload.recordId);if(!before||Number(before.updatedAt||0)!==payload.expectedVersion)throw Error('记录已被修改或删除');if(payload.kind==='update'){const patch=payload.patch||payload.record||{},updated={...before};for(const k of LifeAgent.fields)if(Object.hasOwn(patch,k)){const v=patch[k];if(k==='note'&&(v===null||v==='')&&before.note&&!payload.clearFields?.includes(k))continue;updated[k]=v;}D.validate(updated);updated.updatedAt=Math.max(Date.now(),(before.updatedAt||0)+1);data.records=data.records.map(r=>r.id===before.id?updated:r);result=updated;}else if(payload.kind==='delete')data.records=data.records.filter(r=>r.id!==before.id);else throw Error('不支持的操作');break;}
+      case 'openRouteNavigation':throw Error('请在安卓安装版打开导航');
       case 'trackDay':return {date:payload.date,points:[],dates:[],status:{message:'浏览器预览不采集定位，请安装安卓版本'}};
       case 'trackRoadStatus':return {configured:false,enabled:false,mode:'auto'};
       case 'trackPhotos':return {enabled:false,readable:false,photos:[],date:payload.date};

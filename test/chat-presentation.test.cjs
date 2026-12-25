@@ -42,6 +42,7 @@ test('map card pairs each travel mode with its own geometry and defaults to the 
  assert.match(html,/data-route-option="driving" hidden/);
  assert.match(html,/data-map-geometry="\[&quot;113.323140,23.146140;113.324000,23.149000;113.324964,23.150588&quot;\]"/);
  assert.match(html,/data-route-choice="1" aria-pressed="false"/);
+ assert.match(html,/data-route-nav-path="1" hidden[^]*?aria-label="骑行导航"/);
  assert.match(html,/data-route-path="1" hidden[^]*?113\.321000,23\.149000/);
  assert.doesNotMatch(html,/方案 3/);
  assert.match(html,/工具调用过程[\s\S]*规划骑行路线/);
@@ -53,13 +54,15 @@ test('one card contains direct modes, combined modes and public transit legs',()
  state.messages=[{id:'trip',role:'assistant',text:'前往体育发展中心的路线',mapResult:{operation:'route_options',place,
   routes:[{mode:'transit',alternatives:[{duration:'900',distance:'1600',legs:[{mode:'walking'},{mode:'transit',line:'地铁8号线'},{mode:'walking'}]}]},
    {mode:'bicycling',alternatives:[{duration:'700',distance:'1700'}]},
-   {mode:'mixed',modes:['bicycling','taxi'],alternatives:[{transfer:'公共停车场',duration:'820',distance:'2100',legs:[{mode:'bicycling'},{mode:'taxi'}]}]}],
+   {mode:'mixed',modes:['bicycling','taxi'],alternatives:[{transfer:'公共停车场',transferLocation:'113.30,23.11',duration:'820',distance:'2100',legs:[{mode:'bicycling'},{mode:'taxi'}]}]}],
   preferredMode:'mixed'}}];
  const html=ui.page();
  assert.equal((html.match(/<section class="chat-map-card"/g)||[]).length,1);
  assert.match(html,/data-route-mode="mixed" aria-pressed="true"/);
  assert.match(html,/地铁8号线/);
  assert.match(html,/公共停车场/);
+ assert.match(html,/第1段 · 骑行导航[^>]+data-route-nav="0"/);
+ assert.match(html,/第2段 · 打车导航[^>]+data-route-nav="1"/);
  assert.match(html,/data-trip-mix/);
  assert.doesNotMatch(html,/打开地图|chat-map-viewer|打车.*元/);
 });

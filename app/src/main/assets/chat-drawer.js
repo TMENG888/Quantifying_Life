@@ -20,7 +20,7 @@
   function down(event){
    if(!available()||drag||event.isPrimary===false||event.button!==0)return;
    if(!(dialog.open?dialog:surface).contains(event.target))return;
-   if(event.target.closest('input,textarea,select,[contenteditable=true],pre,.table-scroll,.composer,.chat-toolbar button,.drawer-top,.drawer-footer,#drawer-new,#drawer-manage,[data-delete-session]')||String(root.getSelection?.()||''))return;
+   if(event.target.closest('input,textarea,select,[contenteditable=true],pre,.table-scroll,[data-map-preview],[data-route-nav],.composer,.chat-toolbar button,.drawer-top,.drawer-footer,#drawer-new,#drawer-manage,[data-delete-session]')||String(root.getSelection?.()||''))return;
    if(!dialog.open&&(event.clientX<12||!canOpen()))return;
    suppress=false;drag={id:event.pointerId,x:event.clientX,y:event.clientY,at:now(),sampleX:event.clientX,sampleTime:now(),velocity:0,base:p,active:false};
   }
