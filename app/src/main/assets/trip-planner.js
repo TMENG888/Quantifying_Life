@@ -2,7 +2,7 @@
  'use strict';
  const node=typeof module==='object'&&module.exports;
  const W=node?require('./wiki.js'):root.LifeWiki;
- const modes=['driving','transit','bicycling','walking','taxi'];
+ const modes=['driving','transit','metro','bicycling','walking'];
  function latest(messages){
   return [...messages].reverse().find(m=>m.role==='assistant'&&m.mapResult?.operation==='route_options')?.mapResult;
  }
@@ -10,7 +10,8 @@
   const trip=latest(messages);
   if(!trip)return null;
   return {destination:trip.request?.destination||trip.place?.name||trip.destination,city:trip.request?.city||trip.place?.city||'',
-   origin:trip.request?.origin||'',mode:trip.request?.mode||'',modes:trip.request?.modes||[],waitingForPlace:!!trip.needsDestination,waitingForOrigin:!!trip.needsOrigin};
+   origin:trip.request?.origin||'',mode:trip.request?.mode==='taxi'?'driving':trip.request?.mode||'',
+   waitingForPlace:!!trip.needsDestination,waitingForOrigin:!!trip.needsOrigin};
  }
  function normalize(name){
   return String(name||'').normalize('NFKC').replace(/[\s\p{P}]/gu,'').toLowerCase();
@@ -33,29 +34,25 @@
   }catch{return null;}
  }
  async function recommend(api,result,question){
-  const routes=(result.routes||[]).filter(route=>!result.preferredMode||route.mode===result.preferredMode);
-  const options=routes.flatMap(route=>(route.alternatives||[]).slice(0,route.mode==='mixed'?3:1).map((path,index)=>({route,path,index})));
+  if(result.preferredMode)return result;
+  const options=(result.routes||[]).filter(route=>modes.includes(route.mode)&&route.alternatives?.[0]);
   if(options.length<2)return result;
-  const brief=options.find(({route,path})=>route.mode==='walking'&&Number(path.distance)>0&&Number(path.distance)<=800);
-  if(brief&&!result.preferredMode)result.preferredMode='walking';
-  const choices=options.map(({route,path},i)=>({id:i+1,mode:route.mode,transfer:path.transfer,seconds:path.duration,meters:path.distance,
+  const choices=options.map(({mode,alternatives:[path]},i)=>({id:i+1,mode,seconds:path.duration,meters:path.distance,
    segments:(path.legs||[]).map(leg=>({mode:leg.mode,line:leg.line,seconds:leg.duration,meters:leg.distance}))}));
+  if(choices.some(({mode,meters})=>mode==='walking'&&Number(meters)>0&&Number(meters)<=800))result.preferredMode='walking';
   try{
    const answer=await api('ask',{purpose:'assistant-trip-choice',messages:[
-    {role:'system',content:'在已用高德算出的换乘方案里选择一条。根据本轮偏好比较总时长、步行距离和换乘。没有明确偏好时优先较快且换乘简单的方案。打车和驾车用时是道路行驶估算，未计候车、取车和停车。不要生成站点、费用、坐标或额外路线。'},
+    {role:'system',content:'从高德已算出的出行方案中选择一条。根据本轮偏好比较总时长、步行距离和公交换乘。没有明确偏好时优先较快且换乘简单的方案。驾车用时为道路行驶估算。不要生成站点、费用、坐标或额外路线。'},
     {role:'user',content:JSON.stringify({question,choices})}
-   ],tool:{name:'select_trip_option',description:'选择可用的换乘方案编号',parameters:{type:'object',properties:{id:{type:'integer',enum:choices.map(choice=>choice.id)}},required:['id']}}});
+   ],tool:{name:'select_trip_option',description:'选择可用的出行方案编号',parameters:{type:'object',properties:{id:{type:'integer',enum:choices.map(choice=>choice.id)}},required:['id']}}});
    const {id}=W.parseJSON(answer.text);
-   if(Number.isInteger(id)&&id>=1&&id<=choices.length){
-    const {route,index}=options[id-1];
-    result.preferredMode=route.mode;
-    route.preferredVariant=index;
-   }
+   if(Number.isInteger(id)&&id>=1&&id<=choices.length)result.preferredMode=choices[id-1].mode;
   }catch{}
   return result;
  }
  async function plan({api,map,place,question,progress,progressId}){
-  const request={destination:map.destination,city:map.city||'',origin:map.origin||'',mode:map.mode||'',modes:map.modes||[]};
+  const mode=map.mode==='taxi'?'driving':map.mode;
+  const request={destination:map.destination,city:map.city||'',origin:map.origin||'',mode:modes.includes(mode)?mode:''};
   if(!place){
    progress?.('正在结合所在城市搜索目的地…');
    const lookup=await api('amapRequest',{...request,operation:'trip_places'});

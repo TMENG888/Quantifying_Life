@@ -28,35 +28,5 @@
       this.points.delete(id);if(cancel)this.suppressTap=true;this.reset(view);return tap;
     }
   }
-  function bindImage(frame,image){
-    const maxZoom=4,gesture=new Gesture(maxZoom);
-    let view={x:0,y:0,z:2};
-    const size=()=>({width:frame.clientWidth,height:frame.clientHeight});
-    const point=event=>{const bounds=frame.getBoundingClientRect();return {x:event.clientX-bounds.left,y:event.clientY-bounds.top};};
-    const render=next=>{
-      const scale=2**(next.z-2),{width,height}=size();
-      const limitX=width*(scale-1)/2,limitY=height*(scale-1)/2;
-      view={z:next.z,x:Math.max(-limitX,Math.min(limitX,next.x)),y:Math.max(-limitY,Math.min(limitY,next.y))};
-      image.style.transform=`translate(${-view.x}px,${-view.y}px) scale(${scale})`;
-    };
-    frame.addEventListener('pointerdown',event=>{
-      if(event.button>0||!gesture.down(event.pointerId,point(event),view))return;
-      frame.setPointerCapture?.(event.pointerId);
-    });
-    frame.addEventListener('pointermove',event=>{
-      const {width,height}=size(),next=gesture.move(event.pointerId,point(event),width,height);
-      if(next)render(next);
-    });
-    frame.addEventListener('pointerup',event=>gesture.up(event.pointerId,view));
-    for(const type of ['pointercancel','lostpointercapture'])frame.addEventListener(type,event=>gesture.up(event.pointerId,view,true));
-    frame.dataset.mapInteractive='true';
-    return {
-      suppressClick:event=>event?.detail>0&&gesture.suppressTap,
-      zoom:delta=>{
-        const {width,height}=size();
-        render(zoomAt(view,view.z+delta,{x:width/2,y:height/2},width,height,maxZoom));
-      }
-    };
-  }
-  const api={Gesture,zoomAt,bindImage};if(typeof module==='object'&&module.exports)module.exports=api;else root.LifeMapGestures=api;
+  const api={Gesture,zoomAt};if(typeof module==='object'&&module.exports)module.exports=api;else root.LifeMapGestures=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -43,7 +43,7 @@
   for(const [id,node] of nodes)if(!keep.has(id)){node.remove();changed=true;}
   for(const id of messageCache.keys())if(!keep.has(id))messageCache.delete(id);return changed;
  }
- const mapModes=[['driving','驾车'],['transit','公交'],['bicycling','骑行'],['walking','步行'],['taxi','打车'],['mixed','组合']];
+ const mapModes=[['driving','驾车'],['transit','公交'],['metro','地铁'],['bicycling','骑行'],['walking','步行']];
  const modeLabel=mode=>mapModes.find(([key])=>key===mode)?.[1]||'接驳';
  function mapPlaceHTML(place,index){
   const name=place.name||place.formattedAddress||'地点',address=place.address||place.level||'';
@@ -72,24 +72,35 @@
   if(!Array.isArray(path.legs)||!path.legs.length)return '';
   return '<ol class="chat-trip-legs" aria-label="行程分段">'+path.legs.map(leg=>'<li>'+e.esc(leg.line||modeLabel(leg.mode))+'</li>').join('')+'</ol>';
  }
- function navigationModes(route,variant){
-  if(route.mode!=='mixed')return [route.mode];
-  if(route.modes?.length!==2)return [];
-  if(route.modes.includes('walking')&&route.modes.includes('transit'))return ['transit'];
-  return variant.transferLocation?route.modes:[];
+ function navigationButton(mode){
+  const name=modeLabel(mode)+'导航';
+  return `<div class="chat-route-nav-row"><button type="button" class="chat-icon chat-route-nav" aria-label="${name}" title="${name}" data-route-nav>${icon('navigation')}</button></div>`;
  }
- function navigationButtons(route,variant){
-  const modes=navigationModes(route,variant);
-  return modes.map((mode,i)=>{
-   const label=modes.length===2?'第'+(i+1)+'段 · '+modeLabel(mode):mode==='taxi'?'打开行驶路线':'导航';
-   const name=modes.length===2?label+'导航':mode==='taxi'?label:modeLabel(mode)+label;
-   return `<button type="button" class="chat-icon chat-route-nav" aria-label="${name}" title="${name}" data-route-nav="${i}">${icon('navigation')}${modes.length===2?`<span>${label}</span>`:''}</button>`;
-  }).join('');
+ function displayRoutes(routes){
+  let available=routes.filter(route=>mapModes.some(([mode])=>route.mode===mode));
+  const oldRoad=routes.find(route=>route.mode==='taxi'&&routeVariants(route).length);
+  if(oldRoad&&!available.some(route=>route.mode==='driving'&&routeVariants(route).length)){
+   available=[...available.filter(route=>route.mode!=='driving'),{...oldRoad,mode:'driving'}];
+  }
+  const transit=available.find(route=>route.mode==='transit');
+  if(transit&&!available.some(route=>route.mode==='metro')){
+   const paths=routeVariants(transit),metro=paths.filter(containsMetro);
+   if(metro.length){
+    const bus=paths.filter(variant=>!containsMetro(variant));
+    available=available.filter(route=>route!==transit);
+    available.push({...transit,mode:'metro',alternatives:metro,preferredVariant:0});
+    if(bus.length)available.push({...transit,alternatives:bus,preferredVariant:0});
+   }
+  }
+  return available;
  }
+ const containsMetro=variant=>variant.hasMetro===true||variant.legs?.some(leg=>leg.mode==='metro'||/^地铁(?:\d|[a-z]|广佛)/i.test(leg.line||''));
  function routeOptions(place,routes,preferredMode){
-  const available=routes.filter(r=>mapModes.some(([mode])=>r.mode===mode));
+  const available=displayRoutes(routes);
   if(!available.length)return mapPreview(place);
-  const selected=available.find(r=>r.mode===preferredMode)||available.find(r=>routeVariants(r).length)||available[0];
+  const preferred=preferredMode==='taxi'?'driving':preferredMode;
+  const selected=available.find(r=>r.mode===preferred)||(preferred==='transit'?available.find(r=>r.mode==='metro'):null)
+   ||available.find(r=>routeVariants(r).length)||available[0];
   const tabs='<div class="chat-map-modes" role="group" aria-label="出行方式">'+mapModes.map(([mode,label])=>{
    if(!available.some(r=>r.mode===mode))return '';
    return '<button type="button" data-route-mode="'+mode+'" aria-pressed="'+(selected.mode===mode)+'">'+label+'</button>';
@@ -97,19 +108,13 @@
   const panels=available.map(route=>{
    const variants=routeVariants(route);
    const current=variants[route.preferredVariant]?route.preferredVariant:0;
-   const maps=variants.map((variant,i)=>`<div data-route-path="${i}" ${i===current?'':'hidden'}>${mapPreview(place,variant.geometry)}${legChips(variant)}${variant.transfer?'<p class="chat-map-note">换乘点 · '+e.esc(variant.transfer)+'</p>':''}</div>`).join('');
-   const metrics=variants.length>1?'<div class="chat-map-paths" role="group" aria-label="备选路线">'+variants.map((variant,i)=>`<button type="button" data-route-choice="${i}" aria-pressed="${i===current}"><strong>方案 ${i+1}</strong><span>${e.esc(routeMetrics(variant))}</span></button>`).join('')+'</div>':variants.length===1?'<p class="chat-map-metrics">'+e.esc(routeMetrics(variants[0]))+'</p>':'<p class="chat-map-note">暂无可用路线</p>';
-   const caveat=route.mode==='mixed'&&variants.length?'<p class="chat-map-note">组合用时为各段估算之和，换乘及车辆需自行安排。</p>'
-    :route.mode==='taxi'?'<p class="chat-map-note">打车时长为道路行驶估算，未含候车。</p>':'';
-   const navigation=place?.location?variants.map((path,i)=>{
-    const buttons=navigationButtons(route,path);
-    return buttons?`<div class="chat-route-nav-row" data-route-nav-path="${i}" ${i===current?'':'hidden'}>${buttons}</div>`:'';
-   }).join(''):'';
-   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}${navigation}${caveat}</div>`;
+   const maps=variants.map((variant,i)=>`<div data-route-path="${i}" ${i===current?'':'hidden'}>${mapPreview(place,variant.geometry)}${legChips(variant)}</div>`).join('');
+   const metrics=variants.length>1?'<div class="chat-map-paths" role="group" aria-label="备选路线">'+variants.map((variant,i)=>`<button type="button" data-route-choice="${i}" aria-pressed="${i===current}"><strong>方案 ${i+1}</strong><span>${e.esc(routeMetrics(variant))}</span></button>`).join('')+'</div>':variants.length===1?'<p class="chat-map-metrics">'+e.esc(routeMetrics(variants[0]))+'</p>'
+    :'<p class="chat-map-note">'+(route.mode==='metro'?'高德当前未返回地铁方案':'暂无可用路线')+'</p>';
+   const navigation=place?.location&&variants.length?navigationButton(route.mode):'';
+   return `<div data-route-option="${e.esc(route.mode)}" ${route===selected?'':'hidden'}>${maps||mapPreview(place)}${metrics}${navigation}</div>`;
   }).join('');
-  const initial=selected.mode==='mixed'?selected.modes||[]:[selected.mode,selected.mode==='transit'?'walking':'transit'];
-  const choice=(name,label,value)=>'<label>'+label+'<select name="'+name+'">'+mapModes.filter(([mode])=>mode!=='mixed').map(([mode,caption])=>'<option value="'+mode+'" '+(value===mode?'selected':'')+'>'+caption+'</option>').join('')+'</select></label>';
-  return tabs+panels+(place?.location?'<details class="chat-trip-mix"><summary>组合出行</summary><form data-trip-mix>'+choice('first','第一段',initial[0])+choice('second','第二段',initial[1])+'<button class="secondary" type="submit">规划</button></form><p data-trip-status role="status" hidden></p></details>':'');
+  return tabs+panels;
  }
  function mapHTML(m){
   const r=m.mapResult;
@@ -170,12 +175,13 @@
   }
  }));}
  const previewCache=new Map();
+ const mapViewports=new WeakMap();
  let previewObserver;
- function mapImage(point,geometry){
-  const key=point+'|'+JSON.stringify(geometry);
+ function mapImage(point,geometry,viewport){
+  const key=JSON.stringify([point,geometry,viewport]);
   let pending=previewCache.get(key);
   if(!pending){
-   pending=e.api('amapPreview',{location:point,geometry}).then(data=>{
+   pending=e.api('amapPreview',{location:point,geometry,viewport}).then(data=>{
     if(!/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(data))throw Error('地图图片暂不可用');
     return data;
    }).catch(error=>{previewCache.delete(key);throw error;});
@@ -184,21 +190,15 @@
   }
   return pending;
  }
- async function loadMapPreview(button){
-  const img=button.querySelector('img'),status=button.querySelector('.chat-map-load');
-  if(!img.hidden||button.dataset.loading)return;
-  button.dataset.loading='true';
-  status.textContent='加载地图…';
-  status.disabled=true;
-  try{
-   img.src=await mapImage(button.dataset.mapPreview,JSON.parse(button.dataset.mapGeometry));
-   img.hidden=false;
-   status.hidden=true;
-   if(root.LifeMapGestures)root.LifeMapGestures.bindImage(button,img);
-  }catch{
-   status.textContent='地图加载失败，点按重试';
-   status.disabled=false;
-  }finally{delete button.dataset.loading;}
+ function loadMapPreview(frame){
+  let controller=mapViewports.get(frame);
+  if(!controller){
+   const img=frame.querySelector('img'),status=frame.querySelector('.chat-map-load');
+   const point=frame.dataset.mapPreview,geometry=JSON.parse(frame.dataset.mapGeometry);
+   controller=root.ChatMapViewport.mount(frame,img,status,point,geometry,viewport=>mapImage(point,geometry,viewport));
+   mapViewports.set(frame,controller);
+  }
+  return controller.show();
  }
  function selectRoute(button){
   const card=button.closest('.chat-map-card'),mode=button.dataset.routeMode;
@@ -208,11 +208,6 @@
    const preview=panel.querySelector('[data-route-path]:not([hidden]) [data-map-preview], :scope > [data-map-preview]');
    if(!panel.hidden&&preview)loadMapPreview(preview);
   });
-  const form=card.querySelector('[data-trip-mix]');
-  if(form&&mode!=='mixed'){
-   form.elements.first.value=mode;
-   if(form.elements.second.value===mode)form.elements.second.value=mode==='transit'?'walking':'transit';
-  }
  }
  function selectRoutePath(button){
   const panel=button.closest('[data-route-option]');
@@ -222,7 +217,6 @@
    const preview=path.querySelector('[data-map-preview]');
    if(!path.hidden&&preview)loadMapPreview(preview);
   });
-  panel.querySelectorAll('[data-route-nav-path]').forEach(row=>row.hidden=row.dataset.routeNavPath!==button.dataset.routeChoice);
  }
  const pendingTrips=new Set();
  function cardMessage(node){
@@ -232,18 +226,15 @@
  function openRouteNavigation(button){
   const result=cardMessage(button)?.mapResult,panel=button.closest('[data-route-option]');
   if(!result?.place?.location||!panel||panel.hidden)return;
-  const route=(result.routes||[result]).find(option=>option.mode===panel.dataset.routeOption);
-  const row=button.closest('[data-route-nav-path]');
-  if(!route||!row||row.hidden)return;
-  const variant=routeVariants(route)[Number(row.dataset.routeNavPath)];
+  const mode=panel.dataset.routeOption;
+  const route=displayRoutes(result.routes||[result]).find(option=>option.mode===mode);
+  const active=panel.querySelector('[data-route-path]:not([hidden])');
+  if(!route||!active)return;
+  const variant=routeVariants(route)[Number(active.dataset.routePath)];
   if(!variant)return;
-  const modes=navigationModes(route,variant),leg=Number(button.dataset.routeNav),mode=modes[leg];
-  if(!mode)return;
-  const start=result.origin||(variant.geometry?.[0]?{location:variant.geometry[0].split(';')[0],name:result.request?.origin||''}:null);
-  const transfer={location:variant.transferLocation,name:variant.transfer};
-  const origin=modes.length===2&&leg===1?transfer:start;
-  const destination=modes.length===2&&leg===0?transfer:result.place;
-  return e.api('openRouteNavigation',{mode,origin,destination:{location:destination.location,name:destination.name}});
+  const origin=result.origin||(variant.geometry?.[0]?{location:variant.geometry[0].split(';')[0],name:result.request?.origin||''}:null);
+  const destination=result.place;
+  return e.api('openRouteNavigation',{mode:mode==='metro'?'transit':mode,origin,destination:{location:destination.location,name:destination.name}});
  }
  async function updateTrip(message,result,session){
   if(e.state.chatSession?.id!==session||!e.state.messages.includes(message))return;
@@ -274,32 +265,11 @@
    if(button.isConnected){button.disabled=false;button.textContent='规划路线';}
   }
  }
- async function mixTrip(form){
-  const message=cardMessage(form),r=message?.mapResult;
-  if(!r?.place||pendingTrips.has(message.id)||e.state.busy)return;
-  const modes=[form.elements.first.value,form.elements.second.value];
-  const submit=form.querySelector('button'),status=form.parentElement.querySelector('[data-trip-status]');
-  if(modes[0]===modes[1]){status.hidden=false;status.textContent='请选择两种不同的方式。';return;}
-  const session=e.state.chatSession.id;
-  const request=r.request||{destination:r.place.name,city:r.place.city||''};
-  pendingTrips.add(message.id);
-  submit.disabled=true;status.hidden=false;status.textContent='正在查询换乘点和分段路线…';
-  try{
-   const result=await e.api('amapRequest',{...request,operation:'route_options',place:r.place,modes,mixOnly:true});
-   if(result.needsOrigin){status.textContent='请在聊天里补充出发地点。';return;}
-   const reviewed=await root.TripPlanner.recommend(e.api,result,modes.map(modeLabel).join(' → '));
-   if(!reviewed.routes?.[0]?.alternatives?.length){status.textContent='未查到可衔接的路线，请试试其他组合。';return;}
-   await updateTrip(message,{...r,routes:[...(r.routes||[r]).filter(route=>route.mode!=='mixed'),reviewed.routes[0]],
-    operation:'route_options',request:{...request,modes},preferredMode:'mixed'},session);
-  }catch(error){status.textContent=error.message;}
-  finally{pendingTrips.delete(message.id);if(submit.isConnected)submit.disabled=false;}
- }
  function bindMapRoutes(){
   document.querySelectorAll('[data-route-mode]').forEach(button=>button.onclick=()=>selectRoute(button));
   document.querySelectorAll('[data-route-choice]').forEach(button=>button.onclick=()=>selectRoutePath(button));
   document.querySelectorAll('[data-route-nav]').forEach(button=>button.onclick=()=>e.safe(()=>openRouteNavigation(button)));
   document.querySelectorAll('[data-map-select-place]').forEach(button=>button.onclick=()=>e.safe(()=>selectTripPlace(button)));
-  document.querySelectorAll('[data-trip-mix]').forEach(form=>form.onsubmit=event=>{event.preventDefault();return e.safe(()=>mixTrip(form));});
   if(root.IntersectionObserver){
    previewObserver?.disconnect();
    previewObserver=new root.IntersectionObserver((entries,observer)=>{
@@ -310,7 +280,6 @@
    },{root:$('chat-scroll')});
   }
   document.querySelectorAll('[data-map-preview]').forEach(button=>{
-   button.querySelector('.chat-map-load').onclick=()=>loadMapPreview(button);
    if(button.closest('[hidden]')||!button.querySelector('img').hidden)return;
    if(previewObserver)previewObserver.observe(button);else loadMapPreview(button);
   });

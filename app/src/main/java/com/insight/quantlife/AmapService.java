@@ -101,11 +101,20 @@ public final class AmapService {
     static String preview(String key, JSONObject input) throws Exception {
         requireKey(key);
         String point = coordinate(text(input, "location", 3, 80));
-        Uri.Builder query = query(key).appendQueryParameter("size", "640*400");
+        JSONObject viewport = input.getJSONObject("viewport");
+        String center = coordinate(text(viewport, "center", 3, 80));
+        int width = viewport.getInt("width"), height = viewport.getInt("height");
+        int zoom = viewport.getInt("zoom"), scale = viewport.getInt("scale");
+        if (zoom < 1 || zoom > 16 || scale < 1 || scale > 2 || width < 64 || height < 64
+                || width > 1024 / scale || height > 1024 / scale) {
+            throw new IllegalArgumentException("地图预览视图无效");
+        }
+        Uri.Builder query = query(key).appendQueryParameter("size", width + "*" + height)
+                .appendQueryParameter("location", center).appendQueryParameter("zoom", String.valueOf(zoom))
+                .appendQueryParameter("scale", String.valueOf(scale));
         JSONArray geometry = input.optJSONArray("geometry");
         if (geometry != null && geometry.length() > 0) AmapRouteGeometry.applyPreview(query, geometry, point);
-        else query.appendQueryParameter("location", point).appendQueryParameter("zoom", "15")
-                .appendQueryParameter("markers", "mid,,:" + point);
+        else query.appendQueryParameter("markers", "mid,,:" + point);
         byte[] bytes = fetch("/v3/staticmap", query);
         String mime;
         if (bytes.length >= 8 && bytes[0] == (byte)137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71)
@@ -207,21 +216,11 @@ public final class AmapService {
         }
 
         JSONArray routes = new JSONArray();
-        JSONArray combo = input.optJSONArray("modes");
-        if (input.optBoolean("mixOnly")) {
-            progress.accept("正在计算换乘路线");
-            return result.put("routes", routes.put(mixedRoute(key, start, target, combo))).put("preferredMode", "mixed");
-        }
-        String[] modes = {"driving", "transit", "bicycling", "walking", "taxi"};
-        String[] labels = {"驾车", "公交", "骑行", "步行", "打车"};
+        String[] modes = {"driving", "transit", "metro", "bicycling", "walking"};
+        String[] labels = {"驾车", "公交", "地铁", "骑行", "步行"};
         for (int i = 0; i < modes.length; i++) {
             String mode = modes[i];
             if (!input.optString("onlyMode").isEmpty() && !mode.equals(input.optString("onlyMode"))) continue;
-            if (mode.equals("taxi") && routes.optJSONObject(0) != null
-                    && "driving".equals(routes.getJSONObject(0).optString("mode"))) {
-                routes.put(new JSONObject(routes.getJSONObject(0).toString()).put("mode", "taxi"));
-                continue;
-            }
             progress.accept("正在规划" + labels[i] + "路线");
             try {
                 routes.put(route(key, start, target, mode));
@@ -229,104 +228,54 @@ public final class AmapService {
                 routes.put(new JSONObject().put("mode", mode).put("unavailable", true));
             }
         }
-        if (combo != null && combo.length() == 2) {
-            progress.accept("正在计算换乘路线");
-            try { routes.put(mixedRoute(key, start, target, combo)); }
-            catch (Exception unavailable) { routes.put(new JSONObject().put("mode", "mixed").put("modes", combo).put("unavailable", true)); }
-        }
-        return result.put("routes", routes).put("preferredMode", combo != null && combo.length() == 2 ? "mixed" : input.optString("mode"));
+        return result.put("routes", routes).put("preferredMode", input.optString("mode"));
     }
 
     private static JSONObject route(String key, JSONObject start, JSONObject target, String mode) throws Exception {
-        if (!mode.matches("driving|walking|bicycling|transit|taxi")) throw new IllegalArgumentException("路线方式无效");
-        Uri.Builder query = query(key).appendQueryParameter("origin", coordinate(start.getString("location")))
-                .appendQueryParameter("destination", coordinate(target.getString("location")));
-        String path;
-        if (mode.equals("transit")) {
-            query.appendQueryParameter("city", cityCode(key, start));
-            query.appendQueryParameter("cityd", cityCode(key, target));
-            query.appendQueryParameter("extensions", "all");
-            path = "/v3/direction/transit/integrated";
-        } else {
-            query.appendQueryParameter("show_fields", "cost,polyline");
-            if (mode.equals("walking") || mode.equals("bicycling")) query.appendQueryParameter("alternative_route", "3");
-            path = "/v5/direction/" + (mode.equals("taxi") ? "driving" : mode);
+        if (!mode.matches("driving|walking|bicycling|transit|metro")) throw new IllegalArgumentException("路线方式无效");
+        String origin = coordinate(start.getString("location")), destination = coordinate(target.getString("location"));
+        if (mode.equals("transit") || mode.equals("metro")) {
+            JSONArray alternatives = transitRoutes(key, origin, destination, cityCode(key, start), cityCode(key, target), mode.equals("metro"));
+            return new JSONObject().put("mode", mode).put("alternatives", alternatives);
         }
-        return compact("route", json(path, query)).put("mode", mode);
+        Uri.Builder query = routeQuery(key, origin, destination).appendQueryParameter("show_fields", "cost,polyline");
+        if (mode.equals("walking") || mode.equals("bicycling")) query.appendQueryParameter("alternative_route", "3");
+        return compact("route", json("/v5/direction/" + mode, query)).put("mode", mode);
     }
 
-    private static JSONObject mixedRoute(String key, JSONObject start, JSONObject target, JSONArray modes) throws Exception {
-        if (modes == null || modes.length() != 2) throw new IllegalArgumentException("请选择两种出行方式");
-        String first = modes.getString(0), second = modes.getString(1);
-        String allowed = "driving|walking|bicycling|transit|taxi";
-        if (first.equals(second) || !first.matches(allowed) || !second.matches(allowed))
-            throw new IllegalArgumentException("出行方式组合无效");
-        JSONObject result = new JSONObject().put("mode", "mixed").put("modes", modes);
-        JSONArray alternatives = new JSONArray();
-        if (("walking".equals(first) && "transit".equals(second)) || ("transit".equals(first) && "walking".equals(second))) {
-            JSONArray trips = route(key, start, target, "transit").getJSONArray("alternatives");
-            for (int i = 0; i < trips.length(); i++) {
-                JSONObject trip = trips.getJSONObject(i);
-                if (hasLeg(trip, "transit") && hasLeg(trip, "walking")) alternatives.put(trip);
-            }
-            return result.put("alternatives", alternatives);
-        }
-        boolean transit = first.equals("transit") || second.equals("transit");
-        String[] a = coordinate(start.getString("location")).split(","), b = coordinate(target.getString("location")).split(",");
-        String center = String.format(java.util.Locale.ROOT, "%.6f,%.6f",
-                (Double.parseDouble(a[0]) + Double.parseDouble(b[0])) / 2,
-                (Double.parseDouble(a[1]) + Double.parseDouble(b[1])) / 2);
-        String types = transit ? "150500|150700" : "150900";
-        JSONArray stops = compact("search_poi", json("/v3/place/around", query(key).appendQueryParameter("location", center)
-                .appendQueryParameter("types", types).appendQueryParameter("radius", "2200")
-                .appendQueryParameter("sortrule", "distance").appendQueryParameter("offset", "8"))).getJSONArray("pois");
-        java.util.Set<String> visited = new java.util.HashSet<>();
-        for (int i = 0; i < stops.length() && visited.size() < 2; i++) {
-            JSONObject stop = stops.getJSONObject(i);
-            if (!transit && stop.optString("name").matches(".*(?:出入口|出口|入口|内部|专用|私家).*")) continue;
-            if (!coordinatePattern(stop.optString("location")) || !visited.add(stop.optString("location"))) continue;
+    private static Uri.Builder routeQuery(String key, String origin, String destination) {
+        return query(key).appendQueryParameter("origin", origin).appendQueryParameter("destination", destination);
+    }
+
+    private static JSONArray transitRoutes(String key, String origin, String destination, String city, String endCity,
+                                           boolean metro) throws Exception {
+        if (metro) {
             try {
-                JSONObject outbound = firstUsable(route(key, start, stop, first), first);
-                JSONObject inbound = firstUsable(route(key, stop, target, second), second);
-                if (outbound != null && inbound != null) alternatives.put(join(outbound, inbound, stop, first, second));
+                Uri.Builder query = routeQuery(key, origin, destination).appendQueryParameter("city1", city)
+                        .appendQueryParameter("city2", endCity).appendQueryParameter("strategy", "7")
+                        .appendQueryParameter("show_fields", "cost,polyline");
+                return transitAlternatives(json("/v5/direction/transit/integrated", query), true);
             } catch (Exception unavailable) {
-                // Try the next verified transfer point.
+                // Older Web Service accounts may only support the previous transit API.
             }
         }
-        return result.put("alternatives", alternatives);
+        Uri.Builder query = routeQuery(key, origin, destination).appendQueryParameter("city", city)
+                .appendQueryParameter("cityd", endCity).appendQueryParameter("strategy", metro ? "0" : "5")
+                .appendQueryParameter("extensions", "all");
+        return transitAlternatives(json("/v3/direction/transit/integrated", query), metro);
     }
 
-    private static boolean hasLeg(JSONObject route, String mode) {
-        JSONArray legs = route.optJSONArray("legs");
-        if (legs != null) for (int i = 0; i < legs.length(); i++)
-            if (mode.equals(legs.optJSONObject(i).optString("mode"))) return true;
-        return false;
-    }
-
-    private static JSONObject firstUsable(JSONObject route, String mode) throws Exception {
-        JSONArray paths = route.getJSONArray("alternatives");
-        for (int i = 0; i < paths.length(); i++) {
-            JSONObject path = paths.getJSONObject(i);
-            if (path.optInt("distance") > 0 && path.optInt("duration") > 0 && path.getJSONArray("geometry").length() > 0
-                    && (!mode.equals("transit") || hasLeg(path, mode))) return path;
+    private static JSONArray transitAlternatives(JSONObject response, boolean metro) throws Exception {
+        JSONArray available = new JSONArray();
+        JSONObject route = response.optJSONObject("route");
+        JSONArray transits = route == null ? null : route.optJSONArray("transits");
+        if (transits != null) for (int i = 0; i < Math.min(20, transits.length()) && available.length() < 3; i++) {
+            JSONObject trip = transits.optJSONObject(i);
+            if (trip == null) continue;
+            JSONObject alternative = transitAlternative(trip);
+            if (alternative.optBoolean("hasMetro") == metro && alternative.optBoolean("hasTransit")) available.put(alternative);
         }
-        return null;
-    }
-
-    private static JSONObject join(JSONObject first, JSONObject second, JSONObject stop, String firstMode, String secondMode) throws Exception {
-        AmapRouteGeometry geometry = new AmapRouteGeometry();
-        JSONArray legs = new JSONArray();
-        for (JSONObject path : new JSONObject[]{first, second}) {
-            JSONArray lines = path.getJSONArray("geometry");
-            for (int i = 0; i < lines.length(); i++) geometry.addLine(lines.getString(i));
-            JSONArray sublegs = path.optJSONArray("legs");
-            if (sublegs == null) legs.put(new JSONObject().put("mode", path == first ? firstMode : secondMode)
-                    .put("distance", path.getInt("distance")).put("duration", path.getInt("duration")));
-            else for (int i = 0; i < sublegs.length(); i++) legs.put(sublegs.getJSONObject(i));
-        }
-        return new JSONObject().put("distance", first.getInt("distance") + second.getInt("distance"))
-                .put("duration", first.getInt("duration") + second.getInt("duration")).put("geometry", geometry.compact())
-                .put("transfer", stop.optString("name")).put("transferLocation", stop.getString("location")).put("legs", legs);
+        return available;
     }
 
     private static String cityCode(String key, JSONObject place) throws Exception {
@@ -336,6 +285,7 @@ public final class AmapService {
         JSONObject parts = lookup.optJSONObject("addressComponent");
         code = parts == null ? "" : parts.optString("cityCode");
         if (!code.matches("\\d{3,4}")) throw new Exception("高德未识别公交路线的城市");
+        place.put("cityCode", code);
         return code;
     }
 
@@ -414,17 +364,13 @@ public final class AmapService {
             JSONObject route = response.optJSONObject("route");
             JSONArray alternatives = new JSONArray();
             if (route != null) {
-                JSONArray paths = route.optJSONArray("paths"), transits = route.optJSONArray("transits");
+                JSONArray paths = route.optJSONArray("paths");
                 if (paths != null) for (int i = 0; i < paths.length() && alternatives.length() < 3; i++) {
                     JSONObject path = paths.optJSONObject(i);
                     if (path == null) continue;
                     AmapRouteGeometry geometry = new AmapRouteGeometry();
                     geometry.addSteps(path.optJSONArray("steps"));
                     alternatives.put(routeAlternative(path, geometry));
-                }
-                if (transits != null) for (int i = 0; i < transits.length() && alternatives.length() < 3; i++) {
-                    JSONObject trip = transits.optJSONObject(i);
-                    if (trip != null) alternatives.put(transitAlternative(trip));
                 }
             }
             out.put("alternatives", alternatives);
@@ -433,34 +379,43 @@ public final class AmapService {
     }
 
     private static JSONObject routeAlternative(JSONObject path, AmapRouteGeometry geometry) throws Exception {
-        JSONObject timing = path.optJSONObject("cost");
         return new JSONObject().put("distance", path.optString("distance"))
-                .put("duration", path.optString("duration", timing == null ? "" : timing.optString("duration")))
+                .put("duration", routeDuration(path))
                 .put("geometry", geometry.compact());
+    }
+
+    private static String routeDuration(JSONObject path) {
+        JSONObject timing = path.optJSONObject("cost");
+        return path.optString("duration", timing == null ? "" : timing.optString("duration"));
     }
 
     private static JSONObject transitAlternative(JSONObject trip) throws Exception {
         JSONArray segments = trip.optJSONArray("segments");
         JSONArray legs = new JSONArray();
         AmapRouteGeometry geometry = new AmapRouteGeometry();
+        boolean hasMetro = false, hasTransit = false;
         if (segments != null) for (int i = 0; i < Math.min(20, segments.length()); i++) {
             JSONObject segment = segments.getJSONObject(i);
             JSONObject walking = segment.optJSONObject("walking");
             if (walking != null) {
                 geometry.addSteps(walking.optJSONArray("steps"));
                 if (walking.optInt("distance") > 0) legs.put(new JSONObject().put("mode", "walking")
-                        .put("distance", walking.optInt("distance")).put("duration", walking.optInt("duration")));
+                        .put("distance", walking.optInt("distance")).put("duration", routeDuration(walking)));
             }
             JSONObject bus = segment.optJSONObject("bus");
             JSONArray lines = bus == null ? null : bus.optJSONArray("buslines");
             JSONObject line = lines == null ? null : lines.optJSONObject(0);
             if (line != null) {
                 geometry.addLine(line.optString("polyline"));
-                legs.put(new JSONObject().put("mode", "transit").put("line", line.optString("name"))
-                        .put("distance", line.optInt("distance")).put("duration", line.optInt("duration")));
+                boolean metro = line.optString("type").startsWith("地铁");
+                hasMetro |= metro;
+                hasTransit = true;
+                legs.put(new JSONObject().put("mode", metro ? "metro" : "transit").put("line", line.optString("name"))
+                        .put("distance", line.optInt("distance")).put("duration", routeDuration(line)));
             }
         }
-        return routeAlternative(trip, geometry).put("walkingDistance", trip.optString("walking_distance")).put("legs", legs);
+        return routeAlternative(trip, geometry).put("walkingDistance", trip.optString("walking_distance"))
+                .put("legs", legs).put("hasMetro", hasMetro).put("hasTransit", hasTransit);
     }
 
     private static JSONObject requirePlace(String key, String name, String city) throws Exception {

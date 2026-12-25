@@ -42,7 +42,7 @@ final class MapNavigation {
 
         Route(JSONObject input) throws Exception {
             mode = input.getString("mode");
-            if (!mode.matches("driving|transit|walking|bicycling|taxi")) throw new IllegalArgumentException("导航方式无效");
+            if (!mode.matches("driving|transit|walking|bicycling")) throw new IllegalArgumentException("导航方式无效");
             origin = input.isNull("origin") ? null : new Point(input.getJSONObject("origin"));
             destination = new Point(input.getJSONObject("destination"));
         }
@@ -66,7 +66,7 @@ final class MapNavigation {
 
         Intent baiduIntent() {
             if (origin == null) return null;
-            String type = mode.equals("bicycling") ? "riding" : mode.equals("taxi") ? "driving" : mode;
+            String type = mode.equals("bicycling") ? "riding" : mode;
             Uri uri = Uri.parse("baidumap://map/direction").buildUpon()
                     .appendQueryParameter("origin", origin.baiduLocation()).appendQueryParameter("destination", destination.baiduLocation())
                     .appendQueryParameter("mode", type).appendQueryParameter("coord_type", "gcj02")
@@ -82,7 +82,7 @@ final class MapNavigation {
         addInstalled(activity, apps, labels, route.amapIntent(), "高德地图");
         addInstalled(activity, apps, labels, route.baiduIntent(), "百度地图");
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
-                .setTitle(route.mode.equals("taxi") ? "用地图查看行驶路线" : "选择导航地图");
+                .setTitle("选择导航地图");
         if (apps.isEmpty()) {
             dialog.setMessage(route.origin == null ? "这条路线可用高德地图打开，请确认已安装并启用高德地图。"
                     : "请安装或启用高德地图、百度地图中的任意一个。")

@@ -42,29 +42,41 @@ test('map card pairs each travel mode with its own geometry and defaults to the 
  assert.match(html,/data-route-option="driving" hidden/);
  assert.match(html,/data-map-geometry="\[&quot;113.323140,23.146140;113.324000,23.149000;113.324964,23.150588&quot;\]"/);
  assert.match(html,/data-route-choice="1" aria-pressed="false"/);
- assert.match(html,/data-route-nav-path="1" hidden[^]*?aria-label="骑行导航"/);
+ assert.match(html,/data-route-choice="1"[^]*?aria-label="骑行导航"/);
  assert.match(html,/data-route-path="1" hidden[^]*?113\.321000,23\.149000/);
  assert.doesNotMatch(html,/方案 3/);
  assert.match(html,/工具调用过程[\s\S]*规划骑行路线/);
  assert.doesNotMatch(html,/uri\.amap\.com|data-map-open/);
 });
-test('one card contains direct modes, combined modes and public transit legs',()=>{
+test('the route card preserves metro segments and hides old combination and taxi controls',()=>{
  const {state,ui}=fixture();
  const place={name:'体育发展中心',location:'113.31,23.10'};
  state.messages=[{id:'trip',role:'assistant',text:'前往体育发展中心的路线',mapResult:{operation:'route_options',place,
-  routes:[{mode:'transit',alternatives:[{duration:'900',distance:'1600',legs:[{mode:'walking'},{mode:'transit',line:'地铁8号线'},{mode:'walking'}]}]},
+  routes:[{mode:'transit',alternatives:[{duration:'800',distance:'1600',legs:[{mode:'transit',line:'244路'}]},
+   {duration:'900',distance:'1600',hasMetro:true,legs:[{mode:'walking'},{mode:'metro',line:'地铁8号线'},{mode:'walking'}]}]},
    {mode:'bicycling',alternatives:[{duration:'700',distance:'1700'}]},
+   {mode:'taxi',alternatives:[{duration:'600',distance:'2200'}]},
    {mode:'mixed',modes:['bicycling','taxi'],alternatives:[{transfer:'公共停车场',transferLocation:'113.30,23.11',duration:'820',distance:'2100',legs:[{mode:'bicycling'},{mode:'taxi'}]}]}],
-  preferredMode:'mixed'}}];
+  preferredMode:'taxi'}}];
  const html=ui.page();
  assert.equal((html.match(/<section class="chat-map-card"/g)||[]).length,1);
- assert.match(html,/data-route-mode="mixed" aria-pressed="true"/);
- assert.match(html,/地铁8号线/);
- assert.match(html,/公共停车场/);
- assert.match(html,/第1段 · 骑行导航[^>]+data-route-nav="0"/);
- assert.match(html,/第2段 · 打车导航[^>]+data-route-nav="1"/);
- assert.match(html,/data-trip-mix/);
- assert.doesNotMatch(html,/打开地图|chat-map-viewer|打车.*元/);
+ assert.match(html,/data-route-mode="driving" aria-pressed="true"/);
+ assert.match(html,/data-route-mode="transit"[^>]*>公交/);
+ assert.match(html,/data-route-mode="metro"[^>]*>地铁/);
+ assert.match(html,/data-route-option="transit"[\s\S]*?244路/);
+ assert.match(html,/data-route-option="metro"[\s\S]*?地铁8号线/);
+ assert.match(html,/驾车导航/);
+ assert.doesNotMatch(html,/打开地图|chat-map-viewer|data-trip-mix|公共停车场|data-route-mode="(?:mixed|taxi)"/);
+});
+test('a metro tab with no results does not offer a bus route or navigation in that panel',()=>{
+ const {state,ui}=fixture();
+ state.messages=[{id:'trip',role:'assistant',mapResult:{operation:'route_options',place:{name:'终点',location:'113.31,23.10'},
+  preferredMode:'metro',routes:[{mode:'metro',alternatives:[]},{mode:'transit',alternatives:[{duration:'800',legs:[{mode:'transit',line:'244路'}]}]}]}}];
+ const html=ui.page();
+ assert.match(html,/高德当前未返回地铁方案/);
+ assert.match(html,/244路/);
+ assert.match(html,/data-route-mode="metro" aria-pressed="true"/);
+ assert.doesNotMatch(html,/aria-label="地铁导航"/);
 });
 test('suggestions are optional, bounded plain text and hidden while busy, attaching or awaiting confirmation',()=>{const {state,ui}=fixture();assert.equal(ui.followUps(['相同问题如何处理？','相同问题如何处理？',null,'短','x'.repeat(65)]).length,1);state.messages=[{id:'a',role:'assistant',text:'回答',followUps:['<img src=x onerror=evil()>']}];assert.match(ui.page(),/data-followup="&lt;img/);state.busy=true;assert.ok(!ui.page().includes('data-followup='));state.busy=false;state.attachment={kind:'text',name:'attachment.txt'};assert.ok(!ui.page().includes('data-followup='));state.attachment=null;state.candidates=[{}];state.candidates.map=()=>[];assert.ok(!ui.page().includes('data-followup='));});
 test('progress reports actual stages without replacing the input or fabricating percent progress',()=>{const {state,nodes,ui}=fixture();nodes['[data-chat-stage]']={};nodes['[data-chat-progress]']={};ui.progress('正在读取链接内容');assert.equal(nodes['[data-chat-stage]'].textContent,'查阅相关资料');assert.equal(nodes['[data-chat-progress]'].textContent,'正在读取链接内容');state.busy=true;state.busyLabel='正在压缩旧会话';assert.match(ui.page(),/整理对话上下文/);});
