@@ -44,6 +44,28 @@ test('directory → knowledge page → original read → selected evidence → a
   assert.equal(result.knowledgeAgent.navigatorEffort,'high');assert.equal(result.knowledgeAgent.answerEffort,'off');
 });
 
+test('applying records can revise a source summary into a grounded recommendation for the current situation',async()=>{
+ const question='我准备先定收费，再找人试用，顺序对吗？';
+ const summary={...goodAnswer(),answer:'你的笔记说，帮助别人解决问题，钱只是副产品。[1]'};
+ const applied={...goodAnswer(),answer:'我会先让一位目标用户试用，再决定怎么收费。先确认他有什么问题、用完后有没有解决，再拿这个结果判断是否值得收费。[1]'};
+ const m=mock({answers:[summary,applied],audits:[{verdict:'revise',issues:['还没有回应用户问的先后顺序']},{verdict:'supported',issues:[]}]});
+ const result=await A.run({...options(m.api),question,messages:[{role:'user',sessionId:'s',text:'我现在有一个可以试用的原型。'}],plan:{purpose:'record_application',needsEvidence:true}});
+ assert.equal(result.answer,applied.answer);
+ assert.equal(result.knowledgeCitations[0].recordId,source.id);
+ assert.equal(result.grounding.purpose,'record_application');
+ const requests=purpose=>m.seen.filter(x=>x.payload.purpose===purpose);
+ assert.match(requests('knowledge-navigator')[0].payload.messages[0].content,/可迁移的方法、实践的结果、失败的反例和适用边界/);
+ const [initial,repair]=requests('knowledge-answer');
+ assert.match(initial.payload.messages[0].content,/以实际判断、回答或可执行的做法开头/);
+ assert.match(repair.payload.messages.at(-1).content,/继续直接处理/);
+ const [audit]=requests('knowledge-verifier');
+ const auditInput=JSON.parse(audit.payload.messages[1].content);
+ assert.match(audit.payload.messages[0].content,/推导一个原文未写过的具体办法/);
+ assert.equal(auditInput.conversation[0].text,'我现在有一个可以试用的原型。');
+ assert.equal(auditInput.citationSources[0].text,body);
+ assert.equal(result.verification.attempts,2);
+});
+
 test('tool errors are returned to the model so corrected arguments can continue',async()=>{
   const steps=[call('bad','browse_knowledge_catalog',{...catalogArgs,limit:21}),...baseSteps()];
   const m=mock({steps}),p=await A.navigate(options(m.api));

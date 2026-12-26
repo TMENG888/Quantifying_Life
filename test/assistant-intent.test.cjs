@@ -21,7 +21,7 @@ test('schema repair goes back to DeepSeek once and never invents a local intent'
 test('record retrieval intents and purposes cannot opt out of original evidence',()=>{
  for(const p of [
   ...['history','topic','insight'].map(intent=>({...plan(),intent})),
-  ...['record_evidence','record_overview'].map(purpose=>({...plan(),purpose}))
+  ...['record_evidence','record_overview','record_application'].map(purpose=>({...plan(),purpose}))
  ]){
   const decision=choice('records',{plan:p});
   assert.throws(()=>A.validate(decision,{text:'那6条随笔写了什么？'}),/needsEvidence=true/);
@@ -32,6 +32,20 @@ test('record retrieval intents and purposes cannot opt out of original evidence'
   const p={...plan(),intent};
   assert.equal(A.validate(choice('records',{plan:p}),{}).plan.needsEvidence,false);
  }
+});
+
+test('applying past records uses evidence search without creating a task or treating advice as a catalog request',async()=>{
+ const text='面试复盘我准备把每题都反复背，先练这一点对吗？';
+ const response=choice('records',{plan:{...plan(),intent:'insight',purpose:'record_application',topic:'面试复盘',needsEvidence:true}});
+ const result=await A.run({text,api:async(action,request)=>{
+  assert.equal(action,'ask');
+  assert.match(request.messages[0].content,/即使没有说“查知识库”/);
+  assert.ok(request.tool.parameters.properties.plan.properties.purpose.enum.includes('record_application'));
+  return {text:JSON.stringify(response)};
+ }});
+ assert.equal(result.plan.purpose,'record_application');
+ assert.equal(result.plan.allowGeneral,false);
+ assert.throws(()=>A.validate({...response,plan:{...response.plan,retrievalMode:'scope'}},{text}),/retrievalMode=search/);
 });
 
 test('six-reflection follow-up returns contradictory routing to the model and keeps the repaired scope',async()=>{
