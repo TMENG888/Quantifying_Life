@@ -100,6 +100,7 @@
       case 'saveImageSettings':case 'createIllustration':case 'refreshIllustration':case 'ackIllustration':throw Error('笔记生图请使用安卓安装版，浏览器预览不保存密钥');
       case 'openCredentialVault':throw Error('账号库需要在安卓安装版中打开');
       case 'credentialVaultMetadata':return [];
+      case 'assistantPreferences':if(['list','active'].includes(payload.command))return [];throw Error('偏好管理请使用安卓安装版');
       case 'ask':throw Error('浏览器用于界面预览；请在安卓 App 中配置密钥后使用 AI');
       default:throw Error('未知操作');
     }
@@ -318,6 +319,19 @@
       try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
+      const storedObservation=decision.preferenceObservation&&decision.action!=='credential_vault'
+        ?await api('assistantPreferences',{command:'observe',item:decision.preferenceObservation,messageId:user.id,sessionId:user.sessionId}).catch(()=>false):false;
+      if(decision.action==='preferences'){
+        await routeReply(storedObservation?'我把这条放进了「我的偏好」待确认。你可以先编辑，再确认启用。':'可以在「我的偏好」里查看、新增、修改或删除。');
+        if(state.page==='chat'&&!$('editor').open)await AssistantPreferences.open().catch(error=>toast(error.message));
+        return;
+      }
+      const usePreferences=decision.action==='map'&&['route','route_options'].includes(decision.map?.operation)&&!decision.map.mode
+        ||decision.action==='records'&&decision.plan?.purpose==='record_application';
+      const preferenceTopics=usePreferences&&decision.action==='map'
+        ?['出行','交通',...(decision.preferenceTopics||[])]:decision.preferenceTopics;
+      const preferences=usePreferences&&preferenceTopics?.length&&typeof AssistantPreferences!=='undefined'
+        ?await AssistantPreferences.relevant(api,preferenceTopics):[];
       if(decision.action==='map'){
         if(decision.map.operation==='fare'){
           await routeReply('目前没有接入可核实的公交票价或打车报价。');
@@ -329,7 +343,7 @@
           const map=decision.map;
           activeMapProgress=user.id;
           mapResult=['route','route_options'].includes(map.operation)
-            ?await TripPlanner.plan({api,map,place:decision.tripPlace,question:text,progress,progressId:user.id})
+            ?await TripPlanner.plan({api,map,place:decision.tripPlace,question:text,preferences,progress,progressId:user.id})
             :await api('amapRequest',map);
         }
         catch(error){usageFailed=true;await routeReply(error.message);return;}
@@ -386,7 +400,7 @@
       }
       if(decision.action==='goal'){await GoalAssistant.reply(text);return;}
       if(decision.plan.needsEvidence){
-        const result=await WikiAgent.run({question:text,plan:decision.plan,messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,now:requestedNow,api,progress});
+        const result=await WikiAgent.run({question:text,plan:decision.plan,messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,preferences,now:requestedNow,api,progress});
         const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text:result.answer,model:result.model,citations:[...new Set(result.knowledgeCitations.map(c=>c.recordId))],knowledgeCitations:result.knowledgeCitations,grounding:result.grounding,knowledgeAgent:result.knowledgeAgent,followUps:ChatUI.followUps(result.followUps),createdAt:Date.now()};
         await api('saveMessage',{message:reply});state.messages.push(reply);return;
       }
@@ -427,7 +441,7 @@
   ViewRuntime.init();
   const env={state,api,confirm,safe,toast,esc,editorFrame,closeEditor,save,render,go,editRecord,showRecord,outcome:ChatUI.outcome,kickWiki:()=>AutoWiki.kick(),compileWiki,showWiki,wikiPagesChanged:refreshWikiPages,insightsChanged:()=>WikiInsightsUI.refresh(),modelConfigured:()=>native&&profile().keyConfigured};
   ArticleImportUI.init(env);FeishuUI.init(env);RecordIllustrator.init(env);RecordEditor.init(env);$('editor').addEventListener('cancel',event=>{if(RecordEditor.active()){event.preventDefault();RecordEditor.back();}});
-  ModelConfig.init({...env,presets,profile});ChatUI.init({...env,profile,send,retrySend,action,progress,candidateHTML,linkDiagnosticsHTML,showWiki,bindChatContent});
+  AssistantPreferences.init(env);ModelConfig.init({...env,presets,profile});ChatUI.init({...env,profile,send,retrySend,action,progress,candidateHTML,linkDiagnosticsHTML,showWiki,bindChatContent});
   RecordData.init(env);XinyiUI.init(env);GoalTasksUI.init(env);GoalAssistant.init({...env,profile,progress});MeihuaAssistant.init({...env,profile,progress});RecordMountUI.init({...env,profile,progress});RecordList.init(env);AnalysisExportUI.init(env);WikiInsightsUI.init(env);WorkCalendar.init({...env,minutes});WorkNotes.init(env);LifeAgent.init(env);WikiJobUI.init(env);AutoWiki.init(env);
   ThoughtsUI.init({state,api,confirm,safe,toast,esc,editorFrame,closeEditor,save,render,go,editRecord,showRecord});
   TrackUI.init({api,confirm,safe,toast,editorFrame,home:()=>go('today'),dateChanged:date=>{state.selectedDate=date}});RoutineChains.init(env);PersonalKnowledge.init(env);MeditationUI.init(env);WorkAttendance.init(env);

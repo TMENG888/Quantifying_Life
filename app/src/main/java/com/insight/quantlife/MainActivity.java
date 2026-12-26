@@ -636,6 +636,9 @@ public class MainActivity extends Activity {
             case "deleteChat": return ChatStore.remove(store.getWritableDatabase(),this,p.getString("sessionId"),true);
             case "saveChatMemory": return ChatStore.memory(store.getWritableDatabase(),p);
             case "clearMessages": return ChatStore.remove(store.getWritableDatabase(),this,p.optString("sessionId",ChatStore.active(store.getWritableDatabase(),this)),false);
+            case "assistantPreferences": {
+                synchronized(store) { return AssistantPreferences.execute(store.getWritableDatabase(),p); }
+            }
             case "getSettings": return publicSettings();
             case "saveLearningGoal": {
                 int goal=p.getInt("minutes");if(goal<1||goal>1440)throw new Exception("每日学习目标应为1至1440分钟");
@@ -729,7 +732,7 @@ public class MainActivity extends Activity {
         }
     }
     private class Store extends SQLiteOpenHelper {
-        @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);StudyAssessmentStore.create(db);ReaderChatStore.create(db);try{ReaderChatStore.recover(db);}catch(Exception error){throw new android.database.sqlite.SQLiteException("解惑历史恢复失败",error);}GoalTaskStore.create(db);try{StudyTimerStore.retire(db,MeditationStore.clock(MainActivity.this));}catch(Exception error){throw new android.database.sqlite.SQLiteException("旧学习计时封存失败",error);}db.execSQL("CREATE TABLE IF NOT EXISTS wiki_jobs (id TEXT PRIMARY KEY,payload TEXT NOT NULL)");WikiInsightStore.create(db);WikiClassificationService.create(db);WikiBackgroundStore.create(db);WikiReadStore.create(db);WikiRecordCatalog.create(db);WikiDiscovery.create(db);WikiEmbedding.create(db);QwenLabels.create(db);InformationUnits.create(db);try{RecordIndex.migrate(db);RecordIndex.create(db);}catch(Exception e){throw new android.database.sqlite.SQLiteException("工作日志迁移失败，原始内容保留",e);}}
+        @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);AssistantPreferences.create(db);StudyAssessmentStore.create(db);ReaderChatStore.create(db);try{ReaderChatStore.recover(db);}catch(Exception error){throw new android.database.sqlite.SQLiteException("解惑历史恢复失败",error);}GoalTaskStore.create(db);try{StudyTimerStore.retire(db,MeditationStore.clock(MainActivity.this));}catch(Exception error){throw new android.database.sqlite.SQLiteException("旧学习计时封存失败",error);}db.execSQL("CREATE TABLE IF NOT EXISTS wiki_jobs (id TEXT PRIMARY KEY,payload TEXT NOT NULL)");WikiInsightStore.create(db);WikiClassificationService.create(db);WikiBackgroundStore.create(db);WikiReadStore.create(db);WikiRecordCatalog.create(db);WikiDiscovery.create(db);WikiEmbedding.create(db);QwenLabels.create(db);InformationUnits.create(db);try{RecordIndex.migrate(db);RecordIndex.create(db);}catch(Exception e){throw new android.database.sqlite.SQLiteException("工作日志迁移失败，原始内容保留",e);}}
         Store(){super(MainActivity.this,"quantlife.db",null,4);setWriteAheadLoggingEnabled(true);}
         @Override public void onCreate(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE records (id TEXT PRIMARY KEY,type TEXT NOT NULL,date TEXT NOT NULL,title TEXT NOT NULL,platform TEXT NOT NULL,payload TEXT NOT NULL)");
