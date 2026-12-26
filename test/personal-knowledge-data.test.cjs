@@ -35,6 +35,24 @@ const source = () => ({
   ],
   sops: [sop],
 });
+test('SOP input follows the preceding step in the current version and leaves legacy material intact', () => {
+  const select = { ...step, id: 'select', title: '选文', input: '候选素材', product: '选定的文章' };
+  const draft = { ...step, id: 'draft', title: '二创', input: '选定的文章', product: '二创初稿' };
+  const review = { ...step, id: 'review', title: '审阅', input: '审阅清单', product: '修订稿' };
+  const steps = [select, draft, review];
+  assert.deepEqual(K.sopStepInput(steps, 0), { value: '候选素材', previous: null, supplement: '' });
+  assert.deepEqual(K.sopStepInput(steps, 1), { value: '选定的文章', previous: select, supplement: '' });
+  assert.deepEqual(K.sopStepInput(steps, 2), { value: '二创初稿', previous: draft, supplement: '审阅清单' });
+  const snapshot = structuredClone(steps);
+  draft.product = '新版初稿';
+  assert.equal(K.sopStepInput(steps, 2).value, '新版初稿');
+  assert.equal(K.sopStepInput(snapshot, 2).value, '二创初稿');
+  assert.equal(K.sopStepInput([select, review, draft], 1).value, '选定的文章');
+  assert.equal(K.sopStepInput([review, select], 0).value, '审阅清单');
+  draft.product = '';
+  assert.equal(K.sopStepInput(steps, 2).value, '');
+  assert.equal(review.input, '审阅清单');
+});
 test('a clean 2.x install restores 1.x SOP feedback, snapshots and linked knowledge cards once', () => {
   const backup = JSON.parse(JSON.stringify(source()));
   backup.sops[0].versions[1].steps[0].cardIds = ['a'];

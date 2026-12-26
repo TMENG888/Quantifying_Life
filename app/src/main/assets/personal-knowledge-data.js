@@ -187,6 +187,13 @@
     if (sop.active === number) sop.active = removed.parent ?? Math.max(...sop.versions.map(v => v.number));
     return true;
   }
+  function sopStepInput(steps, index, step = steps[index]) {
+    const manual = step.input.trim();
+    const previous = steps[index - 1];
+    if (!previous) return { value: manual, previous: null, supplement: '' };
+    const value = previous.product.trim();
+    return { value, previous, supplement: manual === value ? '' : manual };
+  }
   function merge(existing, incoming) {
     validate(incoming);
     const out = JSON.parse(JSON.stringify(validate(existing)));
@@ -219,7 +226,7 @@
     }
     return out;
   }
-  const api = { empty, validate, merge, groupWorkflows, removeVersion, branchOrder, branchFamily, moveBranch, removeBranch, minNodeWidth, maxNodeWidth };
+  const api = { empty, validate, merge, groupWorkflows, removeVersion, sopStepInput, branchOrder, branchFamily, moveBranch, removeBranch, minNodeWidth, maxNodeWidth };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PersonalKnowledgeData = api;
 })(globalThis);

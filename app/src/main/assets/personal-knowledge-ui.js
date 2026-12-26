@@ -49,6 +49,21 @@
     '>' +
     esc(value) +
     '</textarea></label>';
+  const sopInputSource = (step) => '来自「' + step.title + '」的工作产物';
+  const missingSopProduct = '上一步尚未填写工作产物';
+  function sopStepDetails(steps, index, linked = true) {
+    const step = steps[index];
+    const input = linked ? root.PersonalKnowledgeData.sopStepInput(steps, index) : { value: step.input };
+    const fields = [
+      ['输入', input.value || (input.previous ? missingSopProduct : ''), input.previous ? sopInputSource(input.previous) : ''],
+      ['补充输入', input.supplement],
+      ...sopFields.slice(2).map(([key, label]) => [label, step[key]]),
+    ];
+    const details = fields.filter(([, text]) => text).map(([label, text, source]) =>
+      '<div><dt>' + label + '</dt><dd>' +
+      (source ? '<small class="sop-input-source">' + esc(source) + '</small>' : '') + esc(text) + '</dd></div>').join('');
+    return details ? '<dl class="sop-petals">' + details + '</dl>' : '';
+  }
   function sopForm(title, body, onSubmit) {
     if (dialog.open) dialog.close();
     overlay(
@@ -91,8 +106,7 @@
       const open = v.openStep === step.id;
       const detailsId = 'sop-step-details-' + index;
       const number = String(index + 1).padStart(2, '0');
-      const fields = open ? sopFields.slice(1).filter(([key]) => step[key])
-        .map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(step[key]) + '</dd></div>').join('') : '';
+      const fields = open ? sopStepDetails(ver.steps, index) : '';
       const cards = open ? stepCards(step) : '';
       const tools = open
         ? '<div class="sop-step-tools">' +
@@ -107,7 +121,7 @@
         '<span class="step-caption"><strong>' + esc(step.title) + '</strong>' +
         (!open && step.product ? '<small>产物 · ' + esc(step.product) + '</small>' : '') + '</span></button>' +
         '<div id="' + detailsId + '"' + (open ? ' class="sop-spec">' : ' hidden>') +
-        (fields ? '<dl class="sop-petals">' + fields + '</dl>' : '') +
+        fields +
         (cards ? '<div class="sop-card-links">' + cards + '</div>' : '') + tools + '</div></li>';
     }).join('');
     return '<div class="sop-heading"><h1>' + esc(sop.title) + '</h1>' +
@@ -135,7 +149,7 @@
       );
     }
     add('流程目标', a.goal, bv.goal);
-    const old = new Map(a.steps.map((s) => [s.id, s])),
+    const old = new Map(a.steps.map((s, index) => [s.id, index])),
       next = new Map(bv.steps.map((s) => [s.id, s]));
     const common = a.steps.filter((s) => next.has(s.id)),
       other = bv.steps.filter((s) => old.has(s.id));
@@ -143,14 +157,19 @@
       add('环节顺序', common.map((s) => s.title).join(' → '), other.map((s) => s.title).join(' → '));
     const cardNames = (step) =>
       (step.cardIds || []).map((id) => model.cards.find((c) => c.id === id)?.name || id).join('、');
-    for (const s of bv.steps) {
-      const prev = old.get(s.id);
+    for (const [index, s] of bv.steps.entries()) {
+      const priorIndex = old.get(s.id), prev = a.steps[priorIndex];
       if (!prev) {
         add('新增环节', '', s.title);
         continue;
       }
       add(s.title + ' · 关联知识卡', cardNames(prev), cardNames(s));
-      for (const [key, label] of sopFields) add(s.title + ' · ' + label, prev[key], s[key]);
+      const leftInput = root.PersonalKnowledgeData.sopStepInput(a.steps, priorIndex);
+      const rightInput = root.PersonalKnowledgeData.sopStepInput(bv.steps, index);
+      add(s.title + ' · 输入', leftInput.value, rightInput.value);
+      add(s.title + ' · 输入来源', leftInput.previous?.title, rightInput.previous?.title);
+      add(s.title + ' · 补充输入', leftInput.supplement, rightInput.supplement);
+      for (const [key, label] of sopFields) if (key !== 'input') add(s.title + ' · ' + label, prev[key], s[key]);
     }
     for (const s of a.steps) if (!next.has(s.id)) add('移除环节', s.title, '');
     return lines.join('') || '<p>两个版本的目标和环节内容相同。</p>';
@@ -362,9 +381,17 @@
     }
     if (cmd === 'sopEdit' || cmd === 'sopAdd') {
       const item = cmd === 'sopAdd' ? sopStep('') : ver.steps[k];
+      const index = cmd === 'sopAdd' ? ver.steps.length : k;
+      const input = root.PersonalKnowledgeData.sopStepInput(ver.steps, index, item);
+      const inputField = input.previous
+        ? '<div class="field"><span>输入 · ' + esc(sopInputSource(input.previous)) + '</span><p class="sop-inherited-input">' +
+          esc(input.value || missingSopProduct) + '</p></div>' +
+          (input.supplement ? sopFormField('input', '补充输入', input.supplement) : '')
+        : sopFormField('input', '输入', item.input);
       sopForm(
         (cmd === 'sopAdd' ? '添加' : '编辑') + '环节 · V' + ver.number,
-        sopFields.map(([key, label]) => sopFormField(key, label, item[key], key === 'title')).join('') +
+        sopFormField('title', '环节名称', item.title, true) + inputField +
+          sopFields.slice(2).map(([key, label]) => sopFormField(key, label, item[key])).join('') +
           (cmd === 'sopEdit'
             ? '<details><summary>调整环节</summary>' +
               (k ? icon('up','上移','sopMoveUp:' + k) : '') +
@@ -425,15 +452,11 @@
           '</p>' +
           snapshot.steps
             .map(
-              (s) =>
+              (s, index) =>
                 '<div class="sop-spec"><strong>' +
                 esc(s.title) +
                 '</strong>' +
-                sopFields
-                  .slice(1)
-                  .filter(([key]) => s[key])
-                  .map(([key, label]) => '<p>' + label + '　' + esc(s[key]) + '</p>')
-                  .join('') +
+                sopStepDetails(snapshot.steps, index, snapshot.linkedInputs === true) +
                 '</div>',
             )
             .join('') +
@@ -506,7 +529,7 @@
             const when = Date.now();
             const sessionId = uid();
             sop.sessions ??= [];
-            sop.sessions.push({ id: sessionId, started: when, ended: when, snapshot: sopCopy(ver) });
+            sop.sessions.push({ id: sessionId, started: when, ended: when, snapshot: { ...sopCopy(ver), linkedInputs: true } });
             sop.history.push({ ...values, sessionId, when, version: ver.number });
           }
           return true;

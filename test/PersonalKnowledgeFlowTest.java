@@ -76,8 +76,13 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("back");action("shelf:flows");action("sopCreate");check(h.js("!kq('[data-action=sopTemplate]')").equals("true"),"New SOP has no template selector");
         fill("[name=title]","简历投递");fill("[name=goal]","获得面试机会");check(h.js("!kq('[name=job]')").equals("true"),"New workflow has no optional statistics checkbox");submit();
         check(h.js("!kq('.step')&&!!kq('[data-action=sopAdd]')").equals("true"),"V1 starts empty and editable");
-        action("sopAdd");fill("[name=title]","制作简历");submit();
-        action("sopAdd");fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
+        action("sopAdd");fill("[name=title]","制作简历");fill("[name=input]","个人经历");fill("[name=product]","简历初稿");submit();
+        action("sopAdd");
+        check(h.js("!kq('dialog [name=input]')&&kq('.sop-inherited-input').textContent==='简历初稿'").equals("true"),
+            "A new second step previews the preceding output without a duplicate input editor");
+        fill("[name=title]","制作问候语");fill("[name=standard]","结合岗位要求手写");submit();
+        check(h.js("kq('.sop-spec .sop-input-source').textContent.includes('制作简历')&&kq('.sop-spec').textContent.includes('简历初稿')").equals("true"),
+            "The expanded step shows the linked input and its source");
         check(h.js("kq('.step-toggle[aria-expanded=true]')?.dataset.action==='sopStep:1'&&!!kq('.sop-spec')").equals("true"),"Expanded SOP detail identifies the selected step");
         check(h.js("(()=>{const buttons=kq('.step:last-child .sop-step-tools').querySelectorAll('button');"+
             "if(Array.from(buttons,b=>b.dataset.action).join(',')!=='sopLog,sopCards:1,sopEdit:1')return false;"+
@@ -92,14 +97,18 @@ public final class PersonalKnowledgeFlowTest extends DocumentEditorTest {
         action("sopStep:1");action("sopLog");
         check(h.js("kq('select[name=stepId]').selectedIndex===2").equals("true"),"Feedback follows the expanded step");
         fill("[name=output]","手写问候语");fill("[name=minutes]","32");submit();
-        action("sopVersions");action("sopCopy");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");submit();
+        action("sopVersions");action("sopCopy");action("sopStep:0");action("sopEdit:0");fill("[name=product]","V2 简历定稿");submit();
+        action("sopStep:1");action("sopEdit:1");fill("[name=standard]","AI 起草，人工结合 JD 核对");
+        check(h.js("!kq('dialog [name=input]')&&kq('.sop-inherited-input').textContent==='V2 简历定稿'").equals("true"),
+            "Changing the preceding output updates the next step within the selected version");
+        submit();
         action("sopVersions");action("sopCompare");
         check(h.js("kq('#sop-comparison').textContent.includes('AI 起草')&&kq('#sop-comparison').textContent.includes('32 分钟')").equals("true"),"Version comparison shows changed standard and V1 observations");
         h.screenshot("knowledge-versions.png");action("close");action("sopVersions");action("sopSwitch:1");action("sopStep:1");action("sopEdit:1");fill("[name=standard]","人工核对后发送");submit();settled();
         JSONObject sop=read().getJSONObject("data").getJSONArray("sops").getJSONObject(0);
         check(sop.getInt("active")==1&&sop.getJSONArray("versions").length()==2&&sop.getJSONArray("versions").getJSONObject(1).getJSONArray("steps").getJSONObject(1).getString("standard").contains("AI 起草"),"Switch back and edit V1 without modifying V2");
         check(sop.getJSONArray("sessions").getJSONObject(0).getJSONObject("snapshot").getJSONArray("steps").getJSONObject(1).getString("standard").contains("手写"),"Execution keeps its original standard");
-        action("sopHistory:0");check(h.js("kq('dialog').textContent.includes('结合岗位要求手写')").equals("true"),"Feedback preserves the original standard");
+        action("sopHistory:0");check(h.js("kq('dialog').textContent.includes('结合岗位要求手写')&&kq('dialog .sop-input-source').parentNode.textContent.includes('简历初稿')").equals("true"),"Feedback preserves the original standard and linked input");
         action("sopFeedbackEdit:0");fill("[name=note]","三天后收到回信");submit();
         action("sopLog");fill("[name=note]","第二次实践");submit();settled();
         check(read().getJSONObject("data").getJSONArray("sops").getJSONObject(0).getJSONArray("history").length()==2,"Second practice appends a separate record");

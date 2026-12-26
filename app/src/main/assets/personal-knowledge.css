@@ -667,7 +667,9 @@ dialog:has(.edge-sheet)::before {content:'';display:block;width:32px;height:4px;
 .sop-petals {margin:0;padding:0}
 .sop-petals>div {display:grid;grid-template-columns:4.5em minmax(0,1fr);align-items:baseline;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
 .sop-petals dt {color:var(--mute);font-size:.8rem}
-.sop-petals dd {margin:0;font-size:.9rem;line-height:1.6;white-space:pre-wrap}
+.sop-petals dd {margin:0;font-size:.9rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.sop-input-source {display:block;color:var(--mute);font-size:.8rem}
+.sop-inherited-input {margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .sop-card-links {display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding-top:6px}
 .sop-card-links .leaf {background:var(--wash);font-size:.85rem}
 .sop-step-tools {display:flex;gap:8px;padding:6px 0;color:var(--green)}

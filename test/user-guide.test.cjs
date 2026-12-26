@@ -33,8 +33,8 @@ test('the 2.x APK installs beside 1.x and its instrumentation targets the new ap
   assert.ok(guide.includes('知时 2.0 与 1.x 独立安装'));
 });
 test('version identifiers agree for the new signed upgrade', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '2.0.18');
-  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '2.0.18');
-  assert.match(read('app/build.gradle'), /versionCode 218/);
-  assert.match(read('tools/build.ps1'), /'--version-code','218','--version-name','2.0.18'/);
+  assert.equal(JSON.parse(read('package.json')).version, '2.0.19');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '2.0.19');
+  assert.match(read('app/build.gradle'), /versionCode 219/);
+  assert.match(read('tools/build.ps1'), /'--version-code','219','--version-name','2.0.19'/);
 });
