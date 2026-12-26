@@ -54,6 +54,7 @@ public final class CredentialVaultActivity extends Activity {
     private boolean directReveal;
     private String initialOpenLabel;
     private String initialOpenId;
+    private CredentialVault.Entry pendingOpenEntry;
     private final Runnable hideReveal = () -> {
         if (directReveal) finish();
         else showList();
@@ -101,6 +102,7 @@ public final class CredentialVaultActivity extends Activity {
         resumed = true;
         if (needsDeviceLock && getSystemService(KeyguardManager.class).isDeviceSecure()) showList();
         completeAuthentication();
+        openPendingEntry();
     }
 
     @Override protected void onPause() {
@@ -111,7 +113,10 @@ public final class CredentialVaultActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) completeAuthentication();
+        if (focused) {
+            completeAuthentication();
+            openPendingEntry();
+        }
         else if (page == Page.REVEAL) showList();
     }
 
@@ -158,8 +163,9 @@ public final class CredentialVaultActivity extends Activity {
         if (entries.isEmpty()) {
             heading("还没有账号");
             hint("手动添加平台名称、账号和密码。账号库仅保存在此设备上，换机或卸载前请保留其他安全副本。");
-            if (initialOpenLabel != null) {
-                notifyUser("账号库中没有找到「" + initialOpenLabel + "」");
+            if (initialOpenId != null || initialOpenLabel != null) {
+                notifyUser("账号库中没有找到指定账号");
+                initialOpenId = null;
                 initialOpenLabel = null;
                 directReveal = false;
             }
@@ -203,10 +209,17 @@ public final class CredentialVaultActivity extends Activity {
                 directReveal = false;
                 notifyUser("账号库中没有找到指定账号，请从账号库手动选择");
             } else {
-                CredentialVault.Entry selected = match;
-                handler.post(() -> authenticateRead(selected, false));
+                pendingOpenEntry = match;
+                handler.post(this::openPendingEntry);
             }
         }
+    }
+
+    private void openPendingEntry() {
+        if (pendingOpenEntry == null || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+        CredentialVault.Entry selected = pendingOpenEntry;
+        pendingOpenEntry = null;
+        authenticateRead(selected, false);
     }
 
     private void renderRows(LinearLayout rows, List<CredentialVault.Entry> entries) {

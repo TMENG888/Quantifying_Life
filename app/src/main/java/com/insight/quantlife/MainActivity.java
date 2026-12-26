@@ -439,9 +439,10 @@ public class MainActivity extends Activity {
                 String id = p.optString("id", "").trim();
                 if (p.has("label") && !(p.opt("label") instanceof String)) throw new Exception("账号平台无效");
                 String label = p.optString("label", "").trim();
+                if (p.has("direct") && !(p.opt("direct") instanceof Boolean)) throw new Exception("账号库打开方式无效");
                 boolean direct = p.optBoolean("direct", false);
                 if (p.length() > (p.has("id") ? 1 : 0) + (p.has("label") ? 1 : 0) + (p.has("direct") ? 1 : 0)
-                        || (id.isEmpty() && label.isEmpty())
+                        || (direct && id.isEmpty() && label.isEmpty())
                         || (!id.isEmpty() && !id.matches("[A-Za-z0-9_-]{8,100}"))
                         || label.length() > CredentialVault.LABEL_LIMIT
                         || label.codePoints().anyMatch(Character::isISOControl))
@@ -451,7 +452,7 @@ public class MainActivity extends Activity {
                     Intent intent = new Intent(this, CredentialVaultActivity.class);
                     if (!id.isEmpty()) intent.putExtra(CredentialVaultActivity.OPEN_ID, id);
                     if (!label.isEmpty()) intent.putExtra(CredentialVaultActivity.OPEN_LABEL, label);
-                    intent.putExtra(CredentialVaultActivity.AUTO_REVEAL, direct && (!id.isEmpty() || !label.isEmpty()));
+                    intent.putExtra(CredentialVaultActivity.AUTO_REVEAL, direct);
                     startActivity(intent);
                 });
                 return true;
