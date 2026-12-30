@@ -112,7 +112,8 @@ public final class ModelRequests {
             JSONObject user=chat.getJSONObject(chat.length()-1);if(!"user".equals(user.optString("role")))throw new Exception("配图请求格式无效");
             user.put("content",new JSONArray().put(new JSONObject().put("type","text").put("text",user.getString("content"))).put(new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url","data:image/jpeg;base64,"+Base64.encodeToString(image,Base64.NO_WRAP)))));
         }
-        String effort=assistantIntent||knowledgeNavigator?"high":wiki||knowledgeAnswer||knowledgeVerifier?"off":profile.optString("effort","off");
+        boolean highAnswer=assistantIntent||assistantRecord||knowledgeNavigator||knowledgeAnswer||knowledgeVerifier;
+        String effort=highAnswer?"high":wiki?"off":profile.optString("effort","off");
         if(protocol.equals("responses")) {
             JSONArray input=new JSONArray();String instruction="";
             for(int i=0;i<chat.length();i++){JSONObject m=chat.getJSONObject(i);if(m.getString("role").equals("system")){instruction+=m.getString("content");continue;}
