@@ -26,7 +26,7 @@ function mock({steps=baseSteps(),answers=[goodAnswer()],audits=[{verdict:'suppor
     }
     if(action==='ask') {
       if(payload.purpose==='knowledge-navigator') {assert.ok(round<steps.length,'unexpected navigator request');return {model:'synthetic-deepseek',message:steps[round++]};}
-      if(payload.purpose==='knowledge-answer')return {model:'synthetic-deepseek',text:JSON.stringify(answers[Math.min(answerIndex++,answers.length-1)])};
+      if(payload.purpose==='knowledge-answer'||payload.purpose==='knowledge-answer-repair')return {model:'synthetic-deepseek',text:JSON.stringify(answers[Math.min(answerIndex++,answers.length-1)])};
       if(payload.purpose==='knowledge-verifier')return {model:'synthetic-deepseek',text:JSON.stringify(audits[Math.min(auditIndex++,audits.length-1)])};
     }
     throw Error('unexpected API '+action+' '+JSON.stringify(payload));
@@ -44,7 +44,7 @@ test('directory → knowledge page → original read → selected evidence → a
   assert.equal(result.knowledgeAgent.navigatorEffort,'high');assert.equal(result.knowledgeAgent.answerEffort,'high');
   const answerRequest=m.seen.find(x=>x.payload?.purpose==='knowledge-answer');
   assert.match(answerRequest.payload.messages[0].content,/像和熟人面对面聊天/);
-  assert.match(answerRequest.payload.messages[0].content,/先说明一个限制/);
+  assert.match(answerRequest.payload.messages[0].content,/禁止用“先说明一个限制/);
   assert.doesNotMatch(answerRequest.payload.messages[0].content,/默认约300至600字/);
   const verifierRequest=m.seen.find(x=>x.payload?.purpose==='knowledge-verifier');
   assert.match(verifierRequest.payload.messages[0].content,/模板腔、报告腔/);
@@ -63,9 +63,11 @@ test('applying records can revise a source summary into a grounded recommendatio
  assert.equal(result.grounding.purpose,'record_application');
  const requests=purpose=>m.seen.filter(x=>x.payload.purpose===purpose);
  assert.match(requests('knowledge-navigator')[0].payload.messages[0].content,/可迁移的方法、实践的结果、失败的反例和适用边界/);
- const [initial,repair]=requests('knowledge-answer');
+ const initial=requests('knowledge-answer')[0];
+ const repair=requests('knowledge-answer-repair')[0];
  assert.match(initial.payload.messages[0].content,/直接说你的判断或眼下可执行的做法/);
- assert.match(repair.payload.messages.at(-1).content,/继续直接处理/);
+ assert.match(repair.payload.messages[0].content,/定点修复器/);
+ assert.match(repair.payload.messages.at(-1).content,/只处理issues指向的句子/);
  const [audit]=requests('knowledge-verifier');
  const auditInput=JSON.parse(audit.payload.messages[1].content);
  assert.match(audit.payload.messages[0].content,/推导一个原文未写过的具体办法/);
@@ -150,15 +152,34 @@ test('real quote with unsupported conclusion is audited, repaired once, then rea
   const invented={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'};
   const m=mock({answers:[invented,goodAnswer()],audits:[{verdict:'revise',issues:['原文没有收入金额，不能推断月收入十万元。']},{verdict:'supported',issues:[]}]});
   const result=await A.answer(options(m.api),pack());assert.equal(result.answer,goodAnswer().answer);
-  const asks=m.seen.filter(x=>x.action==='ask');assert.deepEqual(asks.map(x=>x.payload.purpose),['knowledge-answer','knowledge-verifier','knowledge-answer','knowledge-verifier']);
+   const asks=m.seen.filter(x=>x.action==='ask');assert.deepEqual(asks.map(x=>x.payload.purpose),['knowledge-answer','knowledge-verifier','knowledge-answer-repair','knowledge-verifier']);
   assert.match(JSON.stringify(asks[2].payload),/没有收入金额/);
+   const repairInput=JSON.parse(asks[2].payload.messages[1].content);
+   assert.equal(repairInput.issues[0].type,'unsupported_claim');
+   assert.equal(repairInput.originalAnswer.answer,invented.answer);
   assert.equal(asks[1].payload.tool.name,'audit_wiki_answer');
+});
+
+test('date and attribution findings are passed as targeted repair instructions',async()=>{
+ const initial={...goodAnswer(),answer:'你在10月中下旬形成了这条体会，打球后还总结了同样的方法。[1]'};
+ const fixed={...goodAnswer(),answer:'10月12日的记录先写了这条体会，另一段是教学笔记里的方法，不把它当成你的打球总结。[1]'};
+ const m=mock({answers:[initial,fixed],audits:[{verdict:'revise',issues:[
+   {type:'wrong_date_scope',claim:'你在10月中下旬形成了这条体会',reason:'10月12日不能归入10月中下旬',action:'replace'},
+   {type:'wrong_attribution',claim:'打球后还总结了同样的方法',reason:'原文是他人的教学笔记',action:'rewrite'}
+ ]},{verdict:'supported',issues:[]} ]});
+ const result=await A.answer(options(m.api),pack());
+ const repair=m.seen.find(x=>x.payload?.purpose==='knowledge-answer-repair');
+ const input=JSON.parse(repair.payload.messages[1].content);
+ assert.equal(input.issues[0].type,'wrong_date_scope');
+ assert.equal(input.issues[1].type,'wrong_attribution');
+ assert.match(input.originalAnswer.answer,/10月中下旬/);
+ assert.match(result.answer,/10月12日/);
 });
 
 test('repeated unsupported conclusions fail closed after a bounded repair attempt',async()=>{
   const m=mock({answers:[{...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'}],audits:[{verdict:'revise',issues:['结论缺乏依据']}]});
   await assert.rejects(A.answer(options(m.api),pack()));
-  assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,2);
+   assert.equal(m.seen.filter(x=>['knowledge-answer','knowledge-answer-repair'].includes(x.payload?.purpose)).length,2);
   assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-verifier').length,2);
 });
 
@@ -166,31 +187,31 @@ test('one block reference repair does not consume the independent semantic repai
   const badQuote={...goodAnswer(),citations:['invented']},badMeaning={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'};
   const m=mock({answers:[badQuote,badMeaning,goodAnswer()],audits:[{verdict:'revise',issues:['原文没有月收入金额']},{verdict:'supported',issues:[]}]});
   const result=await A.answer(options(m.api),pack());assert.equal(result.answer,goodAnswer().answer);assert.equal(result.verification.attempts,3);
-  assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-answer','knowledge-answer','knowledge-verifier','knowledge-answer','knowledge-verifier']);
+   assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-answer','knowledge-answer-repair','knowledge-verifier','knowledge-answer-repair','knowledge-verifier']);
 });
 
 test('semantic repair followed by a block reference error still has one format repair',async()=>{
   const badMeaning={...goodAnswer(),answer:'你的月收入已经达到十万元。[1]'},badQuote={...goodAnswer(),citations:['invented']};
   const m=mock({answers:[badMeaning,badQuote,goodAnswer()],audits:[{verdict:'revise',issues:['原文没有月收入金额']},{verdict:'supported',issues:[]}]});
   const result=await A.answer(options(m.api),pack());assert.equal(result.answer,goodAnswer().answer);assert.equal(result.verification.attempts,3);
-  assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-answer','knowledge-verifier','knowledge-answer','knowledge-answer','knowledge-verifier']);
+   assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-answer','knowledge-verifier','knowledge-answer-repair','knowledge-answer-repair','knowledge-verifier']);
 });
 
 test('repeated format failures stop after two answers and never reach semantic audit',async()=>{
   const m=mock({answers:[{...goodAnswer(),citations:['invented']}]});await assert.rejects(A.answer(options(m.api),pack()),/引用/);
-  assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,2);assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-verifier').length,0);
+   assert.equal(m.seen.filter(x=>['knowledge-answer','knowledge-answer-repair'].includes(x.payload?.purpose)).length,2);assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-verifier').length,0);
 });
 
 test('mixed failure categories cannot trigger a fourth answer attempt',async()=>{
   const badQuote={...goodAnswer(),citations:['invented']},badMeaning={...goodAnswer(),answer:'你已赚十万元。[1]'};
   const m=mock({answers:[badQuote,badMeaning,badQuote],audits:[{verdict:'revise',issues:['没有金额依据']}]});
-  await assert.rejects(A.answer(options(m.api),pack()));assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,3);
+   await assert.rejects(A.answer(options(m.api),pack()));assert.equal(m.seen.filter(x=>['knowledge-answer','knowledge-answer-repair'].includes(x.payload?.purpose)).length,3);
 });
 
 test('contradictory semantic audit verdict and issues fail validation',async()=>{
   for(const audit of [{verdict:'supported',issues:['缺少依据']},{verdict:'revise',issues:[]}]){
     const m=mock({audits:[audit]});await assert.rejects(A.answer(options(m.api),pack()),/核验格式无效/);
-    assert.equal(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,2);
+     assert.equal(m.seen.filter(x=>['knowledge-answer','knowledge-answer-repair'].includes(x.payload?.purpose)).length,2);
   }
 });
 
