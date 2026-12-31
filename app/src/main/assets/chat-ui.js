@@ -400,7 +400,7 @@
   remember();const node=messageNode(message.id);
   citationPosition={session:e.state.chatSession?.id,scroll:box.scrollTop,messageId:message.id,number:citation.number,offset:node?node.getBoundingClientRect().top-box.getBoundingClientRect().top:null,opening:true};
   tail=false;inputFocus=false;button?.blur();
-  try{await e.showRecord(citation.recordId,citation);}catch(error){restoreCitationPosition();throw error;}finally{if(citationPosition)citationPosition.opening=false;}
+   try{if(citation.sourceType&&citation.sourceType!=='record'&&root.LifeMemoryUI){root.LifeMemoryUI.init(e);await root.LifeMemoryUI.openCitation(citation);}else await e.showRecord(citation.recordId,citation);}catch(error){restoreCitationPosition();throw error;}finally{if(citationPosition)citationPosition.opening=false;}
  }
  function restoreCitationPosition(){
   const saved=citationPosition;if(!saved)return false;

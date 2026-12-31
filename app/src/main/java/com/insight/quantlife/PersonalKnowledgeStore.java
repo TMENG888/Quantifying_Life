@@ -52,6 +52,7 @@ final class PersonalKnowledgeStore {
                 db.insertOrThrow("personal_knowledge", null, values);
                 start = end;
             }
+            LifeKnowledgeIndex.sync(db, data, revision + 1);
             db.setTransactionSuccessful();
             return new JSONObject().put("revision", revision + 1);
         } finally {

@@ -2,6 +2,12 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const A=require('../app/src/main/assets/assistant-intent.js'),W=require('../app/src/main/assets/wiki.js'),C=require('../app/src/main/assets/conversation.js');
 const plan=()=>({intent:'general',purpose:'conversation',topic:'',keywords:[],dateStart:'',dateEnd:'',recordTypes:[],recordCollection:'',retrievalMode:'search',needsEvidence:false,allowGeneral:false});
 const choice=(action='records',more={})=>({action,destination:'',urls:[],clarification:'',...(action==='records'?{plan:plan()}:{}),...more});
+test('personal knowledge and people-memory questions require evidence retrieval instead of an empty-chat answer',()=>{
+ assert.match(A.instructions,/思维导图\/知识卡\/知识关系\/SOP/);
+ assert.match(A.instructions,/人物、关系、事件、事实、情绪或状态/);
+ assert.match(A.instructions,/最近一次、上次、现在/);
+ assert.match(A.instructions,/records \+ needsEvidence=true/);
+});
 test('every input, including links and keywords, goes through the model; no fallback',async()=>{
  for(const text of ['你好','导入 https://mp.weixin.qq.com/s/a','不是随笔，放工作日志','我想起卦','这周一到上上周二的工资']){
   let calls=0;const result=await A.run({text,api:async(op,p)=>{calls++;assert.equal(p.purpose,'assistant-intent');assert.equal(p.tool.name,'route_assistant_intent');return {text:JSON.stringify(choice('clarify',{clarification:'请确认需求'})),model:'deepseek'};}});

@@ -29,13 +29,15 @@ public final class WikiBackgroundService extends JobService {
   new Thread(()->{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);long next=-1;boolean error=false;try{
    if(!getDatabasePath("quantlife.db").exists())return;
    try(SQLiteDatabase db=SQLiteDatabase.openDatabase(getDatabasePath("quantlife.db").getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
-    db.enableWriteAheadLogging();WikiAutomation.create(db);WikiClassificationService.create(db);WikiInsightStore.create(db);WikiBackgroundStore.recover(db);WikiReadStore.create(db);WikiRecordCatalog.create(db);WikiEmbedding.create(db);
-    String reason=WikiWorkPolicy.reason(this);if(!reason.isEmpty()){next=WikiWorkPolicy.paused(this)?-1:30000;return;}
+    db.enableWriteAheadLogging();WikiAutomation.create(db);WikiClassificationService.create(db);WikiInsightStore.create(db);WikiBackgroundStore.recover(db);WikiReadStore.create(db);WikiRecordCatalog.create(db);WikiEmbedding.create(db);LifeMemoryStore.create(db);
     WikiAutomation.ensureBackfill(db,this);WikiBackgroundStore.sync(db);WikiEmbedding.sync(db,ModelRequests.settings(this));getSharedPreferences("wiki-pipeline",0).edit().remove("message").apply();
     long end=android.os.SystemClock.elapsedRealtime()+30000;int used=0,phase=getSharedPreferences("wiki-pipeline",0).getInt("phase",0);
     WikiNativeCompiler.Model model=request->{if(stopped||!WikiWorkPolicy.reason(this).isEmpty())throw new InterruptedException();WikiAutomation.reserve(this);return ModelRequests.ask(this,request);};
-    while(!stopped&&used<6&&android.os.SystemClock.elapsedRealtime()<end){if(!WikiWorkPolicy.reason(this).isEmpty()){next=30000;break;}used++;
+    LifeMemoryExtraction.Model memoryModel=request->{if(stopped)throw new InterruptedException();return ModelRequests.ask(this,request);};
+    while(!stopped&&used<6&&android.os.SystemClock.elapsedRealtime()<end){
      try{
+      if(LifeMemoryExtraction.stepNext(db,this,memoryModel)){used++;continue;}
+      if(!WikiWorkPolicy.reason(this).isEmpty()){next=30000;break;}used++;
       WikiRecordCatalog.refresh(db,12);if(WikiRecordCatalog.pending(db))continue;WikiReadStore.refresh(db,8);
       boolean did=false;
       for(int attempt=0;attempt<2&&!did;attempt++){int stage=phase++%2;if(stage==0){JSONObject j=WikiBackgroundStore.next(db,System.currentTimeMillis());if(j!=null){did=true;try{process(db,j,model);}catch(InterruptedException cancelled){throw cancelled;}catch(Exception failure){WikiBackgroundStore.fail(db,j,failure);}}}else did=WikiEmbedding.step(db,this);}
@@ -43,7 +45,7 @@ public final class WikiBackgroundService extends JobService {
      }catch(InterruptedException cancelled){next=30000;break;}
     }
     getSharedPreferences("wiki-pipeline",0).edit().putInt("phase",phase%2).apply();WikiBackgroundStore.recover(db);
-    if(next<0){for(long d:new long[]{WikiBackgroundStore.delay(db),WikiEmbedding.delay(db,this),WikiReadStore.pending(db)||WikiRecordCatalog.pending(db)?1000:-1})if(d>=0)next=next<0?d:Math.min(next,d);}
+    if(next<0){for(long d:new long[]{LifeMemoryExtraction.delay(db),WikiBackgroundStore.delay(db),WikiEmbedding.delay(db,this),WikiReadStore.pending(db)||WikiRecordCatalog.pending(db)?1000:-1})if(d>=0)next=next<0?d:Math.min(next,d);}
    }
   }catch(InterruptedException yielding){next=30000;}catch(Exception failure){error=true;getSharedPreferences("wiki-pipeline",MODE_PRIVATE).edit().putString("message","后台存储或任务恢复失败，将重试").apply();}
   finally{synchronized(WikiBackgroundService.class){boolean wake=requested.getAndSet(false);active.set(false);if(stopped){long delay=Math.max(30000,next);new android.os.Handler(android.os.Looper.getMainLooper()).post(()->schedule(getApplicationContext(),delay));}else{jobFinished(params,error);if(!error&&(next>=0||wake)){long delay=wake?1000:next;new android.os.Handler(android.os.Looper.getMainLooper()).post(()->schedule(getApplicationContext(),delay));}}}}

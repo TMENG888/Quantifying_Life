@@ -82,7 +82,7 @@ public final class ModelRequests {
         boolean tripChoice="assistant-trip-choice".equals(p.optString("purpose"));
         if(tripChoice&&(p.optJSONObject("tool")==null||!"select_trip_option".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("出行选项请求无效");
         if(assistantIntent||assistantRecord||tripChoice){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，AI 助手使用 DeepSeek 理解意图");}}
-        boolean finance="finance-agent".equals(p.optString("purpose")),knowledgeNavigator="knowledge-navigator".equals(p.optString("purpose")),knowledgeAnswer="knowledge-answer".equals(p.optString("purpose")),knowledgeVerifier="knowledge-verifier".equals(p.optString("purpose"));
+        boolean finance="finance-agent".equals(p.optString("purpose")),knowledgeNavigator="knowledge-navigator".equals(p.optString("purpose")),knowledgeAnswer="knowledge-answer".equals(p.optString("purpose")),knowledgeVerifier="knowledge-verifier".equals(p.optString("purpose")),memoryExtraction="memory-extraction".equals(p.optString("purpose"));
         boolean multiTool=finance||knowledgeNavigator;
         if(knowledgeAnswer&&(p.optJSONObject("tool")==null||!"answer_from_wiki".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("知识回答请求无效");
         if(knowledgeVerifier&&(p.optJSONObject("tool")==null||!"audit_wiki_answer".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("知识回答核验请求无效");
@@ -96,7 +96,7 @@ public final class ModelRequests {
         if(goalLabel){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，任务简称会在配置后重试生成");}}
         if(assessment){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，文章考核使用 DeepSeek 生成与评阅");}}
         if(finance){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，出勤与工资统计需要模型调用工具");}}
-        JSONObject profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||assistantIntent||assistantRecord||tripChoice||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
+        JSONObject profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||memoryExtraction||assistantIntent||assistantRecord||tripChoice||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
         String endpoint=profile.getString("baseUrl"),protocol=profile.optString("protocol","chat");
         if(multiTool&&!protocol.equals("chat"))throw new Exception("工具智能体需要 DeepSeek 的 Chat Completions 兼容接口");
         URL url=new URL(endpoint+(protocol.equals("responses")?"/responses":"/chat/completions"));
@@ -121,10 +121,10 @@ public final class ModelRequests {
                 if(content instanceof JSONArray){JSONArray items=new JSONArray();JSONArray parts=(JSONArray)content;for(int j=0;j<parts.length();j++){JSONObject part=parts.getJSONObject(j),item=new JSONObject();if(part.getString("type").equals("text")){item.put("type","input_text");item.put("text",part.getString("text"));}else{item.put("type","input_image");item.put("image_url",part.getJSONObject("image_url").getString("url"));}items.put(item);}out.put("content",items);}else out.put("content",content);input.put(out);
             }body.put("instructions",instruction);body.put("input",input);body.put("store",false);body.put("max_output_tokens",assessment?16000:rewriting?12000:assistantIntent||knowledgeAnswer||knowledgeVerifier||wiki||layout?8192:4096);
             if(!effort.equals("off")){JSONObject reasoning=new JSONObject();reasoning.put("effort",effort);body.put("reasoning",reasoning);}
-            if(tool!=null){JSONObject t=new JSONObject(tool.toString());t.put("type","function");body.put("tools",new JSONArray().put(t));body.put("tool_choice",(knowledgeVerifier||(knowledgeAnswer||wiki||layout||profile.optString("id").equals("deepseek"))&&effort.equals("off"))?new JSONObject().put("type","function").put("name",tool.getString("name")):"auto");}
+            if(tool!=null){JSONObject t=new JSONObject(tool.toString());t.put("type","function");body.put("tools",new JSONArray().put(t));body.put("tool_choice",(knowledgeVerifier||memoryExtraction||(knowledgeAnswer||wiki||layout||profile.optString("id").equals("deepseek"))&&effort.equals("off"))?new JSONObject().put("type","function").put("name",tool.getString("name")):"auto");}
         } else {
             body.put("messages",chat);body.put("max_tokens",assessment?16000:rewriting?12000:assistantIntent||knowledgeAnswer||knowledgeVerifier||wiki||layout?8192:4096);
-            if(tool!=null){JSONObject t=new JSONObject();t.put("type","function");t.put("function",tool);body.put("tools",new JSONArray().put(t));body.put("tool_choice",(knowledgeVerifier||(knowledgeAnswer||wiki||layout||profile.optString("id").equals("deepseek"))&&effort.equals("off"))?new JSONObject().put("type","function").put("function",new JSONObject().put("name",tool.getString("name"))):"auto");}
+            if(tool!=null){JSONObject t=new JSONObject();t.put("type","function");t.put("function",tool);body.put("tools",new JSONArray().put(t));body.put("tool_choice",(knowledgeVerifier||memoryExtraction||(knowledgeAnswer||wiki||layout||profile.optString("id").equals("deepseek"))&&effort.equals("off"))?new JSONObject().put("type","function").put("function",new JSONObject().put("name",tool.getString("name"))):"auto");}
             if(ModelEndpoint.bailian(url)){body.put("enable_thinking",!effort.equals("off"));}
             else if(profile.optString("id").equals("glm")){JSONObject thinking=new JSONObject();thinking.put("type",effort.equals("off")?"disabled":"enabled");body.put("thinking",thinking);}
             else if(assistantIntent||knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||profile.optString("id").equals("deepseek")){body.put("thinking",new JSONObject().put("type",effort.equals("off")?"disabled":"enabled"));if(!effort.equals("off"))body.put("reasoning_effort",effort);}
@@ -132,7 +132,7 @@ public final class ModelRequests {
         }
         if(assistantIntent||knowledgeNavigator)IntentReasoning.apply(body,protocol,url);
         if(multiTool){
-            JSONArray functions=p.getJSONArray("tools");if(functions.length()<1||functions.length()>8||chat.toString().length()>250000)throw new Exception("智能体工具请求超出范围");
+            JSONArray functions=p.getJSONArray("tools");if(functions.length()<1||functions.length()>12||chat.toString().length()>250000)throw new Exception("智能体工具请求超出范围");
             body.put("tools",functions).put("tool_choice","auto").put("max_tokens",knowledgeNavigator?8192:4096);
             String forced=finance?p.optString("forceTool"):"";if(!forced.isEmpty()){
                 if(!forced.equals("review_statistics_scope")||functions.length()!=1||!functions.getJSONObject(0).getJSONObject("function").getString("name").equals(forced))throw new Exception("统计复核工具无效");

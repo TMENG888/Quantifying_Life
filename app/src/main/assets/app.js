@@ -105,6 +105,13 @@
       case 'saveImageSettings':case 'createIllustration':case 'refreshIllustration':case 'ackIllustration':throw Error('笔记生图请使用安卓安装版，浏览器预览不保存密钥');
       case 'openCredentialVault':throw Error('账号库需要在安卓安装版中打开');
       case 'credentialVaultMetadata':return [];
+      case 'memoryRecordDetails':return {recordId:payload.recordId,status:{status:'not_queued'},entities:[],events:[],facts:[],observations:[],relations:[],evidence:[]};
+      case 'memoryPersonProfile':throw Error('人物档案需要在安卓安装版中读取');
+      case 'memoryRelationGraph':return {nodes:[],edges:[]};
+      case 'searchLifeContext':return {query:payload.query||'',families:{knowledge:0,memory:0,wiki:0,records:0},knowledge:[],memory:[],wiki:[],records:[],coverage:{searched:[]}};
+      case 'readLifeSource':throw Error('知识和人物来源需要在安卓安装版中读取');
+      case 'verifyLifeSources':return true;
+      case 'reviewLifeMemory':throw Error('记忆确认需要在安卓安装版中执行');
       case 'assistantPreferences':if(['list','active'].includes(payload.command))return [];throw Error('偏好管理请使用安卓安装版');
       case 'ask':throw Error('浏览器用于界面预览；请在安卓 App 中配置密钥后使用 AI');
       default:throw Error('未知操作');
@@ -167,7 +174,7 @@
 
   function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。恢复可合并记录、知识卡、SOP、任务、作息、禅定和考核。对话与 Wiki 仅供导出，轨迹需单独导出，模型密钥需重新填写。</p><div class="actions"><button class="secondary" id="record-export" title="导出备份" data-glyph="export"><span class="action-caption">导出备份</span></button><button class="secondary" id="record-import" title="恢复记录" data-glyph="import"><span class="action-caption">恢复记录</span></button></div><p class="hint">版本 2.0.5 · 从 1.x 迁移时，先在旧版导出备份，再在这里选择「恢复记录」。请保留旧版并核对数据。</p><button class="text-button" id="open-source-notices" title="开源许可" data-glyph="document"><span class="action-caption">开源许可</span></button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
   function recordTabs(){return '<div class="record-tabs" role="tablist" aria-label="记录分类">'+[['notes','笔记'],['work','工作'],['thoughts','随笔'],['learning','学习'],['xinyi','心易']].map(([v,l])=>`<button role="tab" aria-selected="${state.recordTab===v}" class="${state.recordTab===v?'active':''}" data-record-tab="${v}" data-glyph="${({notes:'document',work:'work',thoughts:'edit',learning:'book',xinyi:'xinyi'})[v]}" aria-label="${l}" title="${l}"><span class="action-caption">${l}</span></button>`).join('')+'</div>';}
-  function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'<button type="button" class="secondary record-vault-entry" data-action="open-credential-vault" data-glyph="vault" aria-label="账号和密码" title="账号和密码"></button></div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
+  function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'<button type="button" class="secondary record-memory-entry" data-action="open-memory-graph" data-glyph="graph" aria-label="人物与关系" title="人物与关系"></button><button type="button" class="secondary record-vault-entry" data-action="open-credential-vault" data-glyph="vault" aria-label="账号和密码" title="账号和密码"></button></div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
   function todayMeditationPage(){return todayPage();}
   function viewKey(){return state.page==='tasks'?'tasks:'+GoalTasksUI.viewKey():state.page==='records'?'records:'+state.recordTab+':'+'list':state.page;}
   function render(options={}){
@@ -253,6 +260,7 @@
   function editRecord(record=null,candidateIndex=null){if(record?.type==='work')return WorkAttendance.edit(record,candidateIndex);if(record?.type==='work_note')return WorkNotes.edit(record,candidateIndex);if(record&&D.isThought(record))return ThoughtsUI.edit(record,candidateIndex);return RecordEditor.open(record,candidateIndex,record?.type||'learning');}
   async function action(name){
     if(name==='open-credential-vault')return api('openCredentialVault');
+    if(name==='open-memory-graph'){LifeMemoryUI.init(env);return LifeMemoryUI.openGraph();}
     if(name==='quick-add')return quickAdd();if(name==='record-tools')return recordTools();
     if(name==='user-guide'){
       const response=await fetch('user-guide.html');
@@ -420,7 +428,7 @@
      }catch(e){state.candidates=priorCandidates;state.changes=priorChanges;usageFailed=!e.workStatus;const text=e.workStatus||financeActive?e.message:e.knowledgeAgent?knowledgeErrorReply(e):'本次没有写入记录。'+e.message;if(!e.workStatus)toast(text);const msg={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,financeAgent:e.financeAgent,knowledgeAgent:e.knowledgeAgent,citations:e.citations||[],createdAt:Date.now()};state.messages.push(msg);await api('saveMessage',{message:msg});}
     finally{if(!state.candidates.length&&priorCandidates.length)state.candidates=priorCandidates;UsageTelemetry.chatResult(!usageFailed);state.busy=false;try{const c=await api('getChat',{sessionId:state.chatSession.id});state.chatSession=c.session;state.chatSessions=c.sessions;}catch{}render();}
   }
-  async function saveCandidate(i){const r=state.candidates[i];if(!r)return;if(r.type!=='work'&&!RecordDocument.hasBody(r.note)){await RecordEditor.open(r,i,r.type);throw Error('请补充正文内容后保存；仅有链接或时长不能代替笔记');}const dup=D.duplicate(r,state.records),near=D.similar(r,state.records);let allow=false;if(dup||near.length){allow=await confirm('确认不是重复记录？',`已有相关记录「${(dup||near[0].record).title}」。是否仍保存这条？`,'另存一条');if(!allow)return;}await save(r,allow);state.candidates.splice(i,1);render();toast('已保存 1 条记录');}
+  async function saveCandidate(i){const r=state.candidates[i];if(!r)return;if(r.type!=='work'&&!RecordDocument.hasBody(r.note)){await RecordEditor.open(r,i,r.type);throw Error('请补充正文内容后保存；仅有链接或时长不能代替笔记');}const dup=D.duplicate(r,state.records),near=D.similar(r,state.records);let allow=false;if(dup||near.length){allow=await confirm('确认不是重复记录？',`已有相关记录「${(dup||near[0].record).title}」。是否仍保存这条？`,'另存一条');if(!allow)return;}const source=[...state.messages].reverse().find(m=>m.sessionId===state.chatSession.id&&m.role==='user'&&!m.delivery);await save(r._sourceMessageId?r:{...r,_sourceMessageId:source?.id||''},allow);state.candidates.splice(i,1);render();toast('已保存 1 条记录');}
   window.nativeEvent=(name,data)=>safe(async()=>{
     if(name==='mapToolProgress'){if(state.busy&&activeMapProgress&&data.id===activeMapProgress)progress(data.label);return;}
     if(name==='readerExplain'){RecordExplain.receive(data);return;}

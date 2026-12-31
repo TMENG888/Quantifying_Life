@@ -281,5 +281,11 @@
   for(const img of images){const box=document.createElement('div');box.innerHTML=imageHTML(img,true);last=box.firstChild;range.insertNode(last);range.setStartAfter(last);range.collapse(true);}
   s.record.images=merged;getSelection().removeAllRanges();getSelection().addRange(range);rememberSelection();sync();s.imageDeliveries=[...(s.imageDeliveries||[]),delivery].slice(-100);bindImages();await persist();last?.scrollIntoView({block:'center'});e.toast('插画已插入，可撤销或点击放大');
  }
+ const baseShowReader=showReader;
+ showReader=function(){const result=baseShowReader.apply(this,arguments);if(root.LifeMemoryUI){root.LifeMemoryUI.init(e);root.LifeMemoryUI.attach(s?.record?.id,!!s?.read&&s?.expectedVersion!==null);}return result;};
+ const baseShowEdit=showEdit;
+ showEdit=function(){root.LifeMemoryUI?.detach();return baseShowEdit.apply(this,arguments);};
+ const baseDispose=dispose;
+ dispose=function(){root.LifeMemoryUI?.detach();return baseDispose.apply(this,arguments);};
  root.RecordEditor={init:env=>{e=env;root.RecordRewrite?.init(env);root.RecordExplain?.init(env);root.StudyAssessment?.init(env);document.addEventListener('selectionchange',readerSelectionChanged);},canExplain,explainTarget,fullExplainTarget,assessmentTarget,selectReaderAll,rewriteTarget,replaceSelection,open,active,close,back,dispose,image,cancelImage,completeCandidates,metadata,persist,illustrationTarget,imageTarget,suspendSelection,pickImage,previewImage,insertIllustrations,illustrationRecordId:()=>s?.record.id};
 })(window);

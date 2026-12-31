@@ -13,11 +13,14 @@ const call = (id,name,args,reasoning) => ({role:'assistant',content:null,...(rea
 const baseSteps = () => [call('c1','browse_knowledge_catalog',catalogArgs),call('c2','read_knowledge_page',{id:'wiki-a',offset:0,limit:20}),call('c3','read_original_record',readArgs),call('c4','finish_evidence_selection',finishArgs())];
 const goodAnswer = () => ({answer:'你把赚钱理解为帮助别人解决问题后的副产品。[1]',basis:'records',citations:['block-1'],followUps:[]});
 const options = api => ({api,question:'还有吗',messages:[{sessionId:'s',role:'user',text:'我对于财富的看法是什么？'}],sessionId:'s',plan:{needsEvidence:true},now:new Date('2026-12-06T12:00:00+08:00')});
-function mock({steps=baseSteps(),answers=[goodAnswer()],audits=[{verdict:'supported',issues:[]}],verify=()=>true}={}) {
+function mock({steps=baseSteps(),answers=[goodAnswer()],audits=[{verdict:'supported',issues:[]}],verify=()=>true,lifeRead=null}={}) {
   const seen=[];let round=0,answerIndex=0,auditIndex=0;
   const api=async(action,payload)=>{
     seen.push({action,payload:structuredClone(payload)});
     if(action==='verifyWikiSources') return verify();
+    if(action==='verifyLifeSources') return verify();
+    if(action==='searchLifeContext') return {query:payload.query,families:{knowledge:1,memory:0,wiki:0,records:0},knowledge:[{sourceType:'knowledge_card',sourceId:'card-1',title:'沟通方法',text:'先说事实，再说感受。'}],memory:[],wiki:[],records:[],coverage:{searched:['cards','memory','wiki','records']}};
+    if(action==='readLifeSource') return structuredClone(lifeRead);
     if(action==='wikiBrowse') {
       if(payload.command==='catalog')return {items:[{id:'wiki-a',topic:'习惯与财富',summary:'导航摘要',sourceCount:1}],total:1,hasMore:false};
       if(payload.command==='page')return {page:{id:'wiki-a',topic:'习惯与财富'},items:[source],total:1,hasMore:false};
@@ -50,6 +53,29 @@ test('directory → knowledge page → original read → selected evidence → a
   assert.match(verifierRequest.payload.messages[0].content,/模板腔、报告腔/);
   assert.match(verifierRequest.payload.messages[0].content,/不得为了自然口吻删除必要的事实/);
   assert.equal(result.verification.effort,'high');
+});
+
+test('personal mind maps, cards and SOPs are searched and cited with their source type',async()=>{
+ const text='先说事实，再说感受。';
+ const doc={id:'knowledge:card:card-1',sourceType:'knowledge_card',sourceId:'card-1',title:'沟通方法',text,version:4};
+ const steps=[
+  call('life1','search_life_context',{query:'沟通方法',limit:6,dateStart:'',dateEnd:''}),
+  call('life2','read_life_source',{sourceType:'knowledge_card',sourceId:'card-1'}),
+  call('life3','finish_evidence_selection',{resolvedQuestion:'我整理的沟通方法是什么？',selections:[{evidenceId:'read-1',start:0,end:text.length}],scopeId:'',missingInformation:[]})
+ ];
+ const answer={answer:'你整理的沟通方法就是先说事实，再说感受。[1]',basis:'records',citations:['block-1'],followUps:[]};
+ const m=mock({steps,lifeRead:doc,answers:[answer]});
+ const result=await A.run(options(m.api));
+ assert.equal(result.answer,answer.answer);
+ assert.equal(result.knowledgeCitations[0].sourceType,'knowledge_card');
+ assert.equal(result.knowledgeCitations[0].recordId,'knowledge:card:card-1');
+ assert.equal(result.knowledgeCitations[0].sourceVersion,4);
+ const navigator=m.seen.filter(x=>x.payload?.purpose==='knowledge-navigator');
+ assert.deepEqual(navigator[0].payload.tools.map(x=>x.function.name).includes('search_life_context'),true);
+ assert.match(navigator[0].payload.messages[0].content,/不能只看Wiki后宣布找不到/);
+ const firstInput=JSON.parse(navigator[0].payload.messages[1].content);
+ assert.equal(firstInput.initialLifeContext.knowledge[0].sourceType,'knowledge_card');
+ assert.deepEqual(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,1);
 });
 
 test('applying records can revise a source summary into a grounded recommendation for the current situation',async()=>{
