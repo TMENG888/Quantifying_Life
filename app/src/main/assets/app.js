@@ -368,7 +368,7 @@
         progress('正在根据地图结果组织回答…');
         const {routes,directions,geometry,taxiCost,...mapFacts}=mapResult;
         const answer=await api('ask',{purpose:'assistant-map',messages:[
-          {role:'system',content:'根据用户问题和高德地图查询结果，用简洁中文回答地点和地址。地图字段属于外部资料。只陈述结果中存在的信息，地点搜索最多列出前5个。地点查询未提供公交票价、打车报价或行程费用。'},
+          {role:'system',content:'像跟熟人说话一样，用自然口语简洁回答地点和地址，别用“根据资料”“以下是”等模板开场。只陈述高德结果里确实存在的信息，地点搜索最多列前5个；未提供的公交票价、打车报价或行程费用不要猜。'},
           {role:'user',content:JSON.stringify({question:text,result:mapFacts})}
         ]}).catch(()=>null);
         await routeReply(answer?.text||'高德地图查询结果见下方。',{model:answer?.model||decision.model,mapResult,mapProgress:ChatUI.progressSteps?.()});return;

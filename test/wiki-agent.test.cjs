@@ -41,7 +41,15 @@ test('directory → knowledge page → original read → selected evidence → a
   assert.deepEqual(m.seen.filter(x=>x.action==='wikiBrowse').map(x=>x.payload.command),['catalog','page','read']);
   assert.deepEqual(m.seen.filter(x=>x.action==='ask').map(x=>x.payload.purpose),['knowledge-navigator','knowledge-navigator','knowledge-navigator','knowledge-navigator','knowledge-answer','knowledge-verifier']);
   assert.deepEqual(result.grounding.sourceVersions,[{id:source.id,updatedAt:200}]);
-  assert.equal(result.knowledgeAgent.navigatorEffort,'high');assert.equal(result.knowledgeAgent.answerEffort,'off');
+  assert.equal(result.knowledgeAgent.navigatorEffort,'high');assert.equal(result.knowledgeAgent.answerEffort,'high');
+  const answerRequest=m.seen.find(x=>x.payload?.purpose==='knowledge-answer');
+  assert.match(answerRequest.payload.messages[0].content,/像和熟人面对面聊天/);
+  assert.match(answerRequest.payload.messages[0].content,/先说明一个限制/);
+  assert.doesNotMatch(answerRequest.payload.messages[0].content,/默认约300至600字/);
+  const verifierRequest=m.seen.find(x=>x.payload?.purpose==='knowledge-verifier');
+  assert.match(verifierRequest.payload.messages[0].content,/模板腔、报告腔/);
+  assert.match(verifierRequest.payload.messages[0].content,/不得为了自然口吻删除必要的事实/);
+  assert.equal(result.verification.effort,'high');
 });
 
 test('applying records can revise a source summary into a grounded recommendation for the current situation',async()=>{
@@ -56,7 +64,7 @@ test('applying records can revise a source summary into a grounded recommendatio
  const requests=purpose=>m.seen.filter(x=>x.payload.purpose===purpose);
  assert.match(requests('knowledge-navigator')[0].payload.messages[0].content,/可迁移的方法、实践的结果、失败的反例和适用边界/);
  const [initial,repair]=requests('knowledge-answer');
- assert.match(initial.payload.messages[0].content,/以实际判断、回答或可执行的做法开头/);
+ assert.match(initial.payload.messages[0].content,/直接说你的判断或眼下可执行的做法/);
  assert.match(repair.payload.messages.at(-1).content,/继续直接处理/);
  const [audit]=requests('knowledge-verifier');
  const auditInput=JSON.parse(audit.payload.messages[1].content);
