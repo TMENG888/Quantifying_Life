@@ -21,7 +21,7 @@ public final class CredentialVaultEntryTest extends Instrumentation {
             MainHost host = new MainHost(this);
             host.open();
             host.js("document.querySelector('.bottom-nav [data-page=records]').click()");
-            host.js("document.querySelector('[data-action=open-credential-vault]').click()");
+            host.js("(()=>{const button=document.querySelector('[data-action=open-credential-vault]');if(!button||button.textContent.trim()!=='')throw new Error('Vault entry must be icon-only');if(button.getAttribute('aria-label')!=='账号和密码'||button.title!=='账号和密码')throw new Error('Vault entry must retain its accessible name');button.click();})()");
             Activity list = requireVault(monitor);
             if (list.getIntent().getBooleanExtra("credentialAutoReveal", true)
                     || list.getIntent().hasExtra("credentialOpenId")) throw new AssertionError("List launched as direct reveal");
