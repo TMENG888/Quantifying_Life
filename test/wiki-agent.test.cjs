@@ -19,7 +19,7 @@ function mock({steps=baseSteps(),answers=[goodAnswer()],audits=[{verdict:'suppor
     seen.push({action,payload:structuredClone(payload)});
     if(action==='verifyWikiSources') return verify();
     if(action==='verifyLifeSources') return verify();
-    if(action==='searchLifeContext') return {query:payload.query,families:{knowledge:1,memory:0,wiki:0,records:0},knowledge:[{sourceType:'knowledge_card',sourceId:'card-1',title:'沟通方法',text:'先说事实，再说感受。'}],memory:[],wiki:[],records:[],coverage:{searched:['cards','memory','wiki','records']}};
+    if(action==='searchLifeContext') return lifeRead?{query:payload.query,families:{knowledge:1,memory:0,wiki:0,records:0},knowledge:[{sourceType:'knowledge_card',sourceId:'card-1',title:'沟通方法',text:'先说事实，再说感受。'}],memory:[],wiki:[],records:[],coverage:{searched:['cards','memory','wiki','records']}}:{query:payload.query,families:{knowledge:0,memory:0,wiki:0,records:0},knowledge:[],memory:[],wiki:[],records:[],coverage:{searched:['cards','memory','wiki','records']}};
     if(action==='readLifeSource') return structuredClone(lifeRead);
     if(action==='wikiBrowse') {
       if(payload.command==='catalog')return {items:[{id:'wiki-a',topic:'习惯与财富',summary:'导航摘要',sourceCount:1}],total:1,hasMore:false};
@@ -59,7 +59,7 @@ test('personal mind maps, cards and SOPs are searched and cited with their sourc
  const text='先说事实，再说感受。';
  const doc={id:'knowledge:card:card-1',sourceType:'knowledge_card',sourceId:'card-1',title:'沟通方法',text,version:4};
  const steps=[
-  call('life1','search_life_context',{query:'沟通方法',limit:6,dateStart:'',dateEnd:''}),
+  call('life1','search_life_context',{query:'沟通方法',keywords:['沟通'],limit:6,dateStart:'',dateEnd:''}),
   call('life2','read_life_source',{sourceType:'knowledge_card',sourceId:'card-1'}),
   call('life3','finish_evidence_selection',{resolvedQuestion:'我整理的沟通方法是什么？',selections:[{evidenceId:'read-1',start:0,end:text.length}],scopeId:'',missingInformation:[]})
  ];
@@ -75,7 +75,24 @@ test('personal mind maps, cards and SOPs are searched and cited with their sourc
  assert.match(navigator[0].payload.messages[0].content,/不能只看Wiki后宣布找不到/);
  const firstInput=JSON.parse(navigator[0].payload.messages[1].content);
  assert.equal(firstInput.initialLifeContext.knowledge[0].sourceType,'knowledge_card');
+ assert.equal(firstInput.initialLifeSources[0].evidenceId,'read-1');
+ assert.match(firstInput.initialLifeSources[0].text,/先说事实/);
  assert.deepEqual(m.seen.filter(x=>x.payload?.purpose==='knowledge-answer').length,1);
+});
+
+test('a matching mind map or knowledge card is preloaded into the navigator before it answers',async()=>{
+ const text='先复述事实，再说感受。';
+ const doc={id:'knowledge:mindmap_branch:theme-1:branch-1',sourceType:'knowledge_mindmap_branch',sourceId:'theme-1:branch-1',title:'沟通 · 汇报结构',text,version:7};
+ const steps=[call('finish','finish_evidence_selection',{resolvedQuestion:'毕业汇报怎么说？',selections:[{evidenceId:'read-1',start:0,end:text.length}],scopeId:'',missingInformation:[]})];
+ const m=mock({steps,lifeRead:doc,answers:[{answer:'你导图里写的是先复述事实，再说感受。[1]',basis:'records',citations:['block-1'],followUps:[]}]});
+ const result=await A.run({...options(m.api),plan:{needsEvidence:true,keywords:['毕业','汇报']}});
+ assert.equal(result.knowledgeCitations[0].sourceType,'knowledge_mindmap_branch');
+ assert.equal(result.knowledgeCitations[0].recordId,'knowledge:mindmap_branch:theme-1:branch-1');
+ const first=m.seen.find(x=>x.action==='ask'&&x.payload?.purpose==='knowledge-navigator');
+ const input=JSON.parse(first.payload.messages[1].content);
+ assert.equal(input.initialLifeSources[0].evidenceId,'read-1');
+ assert.match(input.initialLifeSources[0].text,/先复述事实/);
+ assert.deepEqual(m.seen.find(x=>x.action==='searchLifeContext').payload.keywords,['毕业','汇报']);
 });
 
 test('applying records can revise a source summary into a grounded recommendation for the current situation',async()=>{

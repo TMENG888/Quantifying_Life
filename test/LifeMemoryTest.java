@@ -70,6 +70,7 @@ public final class LifeMemoryTest extends Instrumentation {
             android.database.sqlite.SQLiteDatabase.deleteDatabase(context.getDatabasePath("life-memory-test.db"));
             db = context.openOrCreateDatabase("life-memory-test.db", android.content.Context.MODE_PRIVATE, null);
             db.execSQL("CREATE TABLE records(id TEXT PRIMARY KEY,type TEXT NOT NULL,date TEXT NOT NULL,title TEXT NOT NULL,platform TEXT NOT NULL,payload TEXT NOT NULL)");
+            db.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY,created INTEGER NOT NULL,session TEXT NOT NULL,payload TEXT NOT NULL)");
             LifeMemoryStore.create(db);
             String note1 = "昨天和小林一起吃饭，他看起来很高兴。聊到他在甲公司工作。";
             JSONObject record1 = new JSONObject().put("id", "memory-synthetic-1").put("type", "experience")
@@ -108,6 +109,28 @@ public final class LifeMemoryTest extends Instrumentation {
             check(secondDetails.getJSONArray("relations").getJSONObject(0).getString("confirmation").equals("ai_candidate"), "Inferred relationship stays pending");
             try (Cursor rows = db.rawQuery("SELECT id FROM memory_entities WHERE name='小林'", null)) {
                 check(rows.getCount() == 1, "Person entity is reused across records by alias");
+            }
+            String messageText = "我在实验室认识了一个同学叫小林，后来很少联系了。";
+            JSONObject messagePayload = new JSONObject().put("id", "memory-message-1").put("sessionId", "memory-session")
+                .put("role", "user").put("text", messageText).put("createdAt", 1798848000000L);
+            ContentValues messageValues = new ContentValues();
+            messageValues.put("id", messagePayload.getString("id")); messageValues.put("created", messagePayload.getLong("createdAt"));
+            messageValues.put("session", messagePayload.getString("sessionId")); messageValues.put("payload", messagePayload.toString());
+            db.insertOrThrow("messages", null, messageValues);
+            LifeMemoryExtraction.onMessageSaved(db, messagePayload.getString("id"));
+            check(LifeMemoryExtraction.stepNext(db, second), "User chat disclosure is extracted without waiting for a saved record");
+            try (Cursor evidence = db.rawQuery("SELECT source_kind,record_id,message_id FROM memory_evidence WHERE message_id=?", new String[]{messagePayload.getString("id")})) {
+                check(evidence.getCount() > 0, "Chat memory retains a message evidence link");
+                while (evidence.moveToNext()) {
+                    check("message".equals(evidence.getString(0)) && evidence.getString(1).isEmpty()
+                        && messagePayload.getString("id").equals(evidence.getString(2)), "Message evidence stores message id and no record id");
+                }
+            }
+            LifeMemoryStore.linkMessage(db, "memory-message-wrapper", messagePayload.getString("id"));
+            check(LifeMemoryStore.recordDetails(db, "memory-message-wrapper").getJSONArray("evidence").length() > 0, "Saved record can surface linked chat evidence");
+            LifeMemoryStore.deleteForMessage(db, messagePayload.getString("id"));
+            try (Cursor evidence = db.rawQuery("SELECT COUNT(*) FROM memory_evidence WHERE message_id=?", new String[]{messagePayload.getString("id")})) {
+                check(evidence.moveToFirst() && evidence.getInt(0) == 0, "Deleting source message removes message evidence");
             }
             LifeMemoryStore.deleteForRecord(db, record1.getString("id"));
             check(LifeMemoryStore.recordDetails(db, record1.getString("id")).getJSONArray("events").length() == 0, "Deleting source removes its derived event");

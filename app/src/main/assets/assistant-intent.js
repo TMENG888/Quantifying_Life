@@ -6,7 +6,7 @@
  const destinations=['notes','learning','thoughts','work_log','attendance'];
  const str={type:'string'},list={type:'array',items:str};
  const schema={type:'object',additionalProperties:false,properties:{
-  action:{type:'string',enum:actions},destination:{type:'string',enum:['',...destinations]},clarification:str,credentialId:{type:'string',enum:['']},urls:{...list,maxItems:3},
+  action:{type:'string',enum:actions},destination:{type:'string',enum:['',...destinations]},clarification:str,credentialId:{type:'string',enum:['']},urls:{...list,maxItems:3},memorySource:{type:'boolean'},
   preferenceTopics:{...list,maxItems:6,description:'本轮需要读取的偏好主题或用词。与个性化无关时留空。'},
   preferenceObservation:{type:'object',additionalProperties:false,properties:{topic:str,value:str,scope:str,quote:str,explicit:{type:'boolean'}},required:['topic','value','scope','quote','explicit']},
   plan:{type:'object',additionalProperties:false,properties:{intent:{type:'string',enum:['record','update','history','topic','insight','general']},purpose:{type:'string',enum:['record','record_evidence','record_overview','record_application','article','conversation','general','work_attendance']},topic:str,keywords:{...list,maxItems:8},dateStart:str,dateEnd:str,recordTypes:{type:'array',items:{type:'string',enum:['learning','work','work_note','idea','experience']}},recordCollection:{type:'string',enum:['','notes','learning']},retrievalMode:{type:'string',enum:['scope','search']},needsEvidence:{type:'boolean'},allowGeneral:{type:'boolean'}},required:['intent','purpose','topic','keywords','dateStart','dateEnd','recordTypes','recordCollection','retrievalMode','needsEvidence','allowGeneral']},
@@ -37,6 +37,7 @@ plan：基于本地时间和会话理解日期，dateStart/dateEnd 是 yyyy-MM-d
 clarify 返回简短 clarification，其他 action clarification 留空。除了 records 以外不需要 plan，除了 meihua 不需要 divination。
 可选 preferenceTopics：仅在个性化确实可帮助本轮任务时返回至多6个词，包含较宽的主题词和具体场景词，例如出行、骑行、交通，饮食、午餐，作息、学习安排。查事实、导入、账号库、记录写入不使用偏好。地图的出行方式只按用户这次明确要求或当前行程确定。
 可选 preferenceObservation：只有 question 这条用户原话明确表达可持续的个人喜好、习惯，或亲自选用了某种方式时才提取一条。topic 是简短开放主题，value 是可长期复用的肯定偏好描述，scope 保留适用场景，没说则空，quote 必须逐字摘自 question。以规范简洁的词表述同义喜好，例如 topic=出行、value=喜欢骑行、scope=短途出行。explicit 只在本轮明确要求记住时为 true。询问某种方式、偶然提到、引用附件或他人意见均不属于观察。禁止提取登录凭据、证件、住址、精确位置、健康情况、宗教身份等敏感属性；用户说喜欢阅读某类主题可以作为阅读兴趣。删除、否定旧偏好、仅限这次的条件不生成观察。不存在合适观察时省略整个字段。观察从不直接启用，由用户在偏好页核对。
+memorySource：本轮用户原话是否包含值得后台生活记忆保存的个人陈述，例如介绍认识的人、关系变化、发生的事件、稳定事实、情绪或状态观察。满足时设为 true，即使本轮还需要向用户澄清要如何回复、或同时准备一条记录；纯命令、问候、提问、引用他人文章、登录凭据和操作方法说明设为 false。该字段只决定是否把用户这条原话送入后台统一记忆抽取，不改变当前回复，不自动把 AI 推断升级为确认事实。用户只是在叙述自己的生活、人物或关系而没有提出其它问题时，同时选择 records 的 plan.intent=record、destination=thoughts、purpose=record、needsEvidence=false，直接准备待确认个人记录，不要先追问“记录还是聊聊”；后台记忆自动执行，记录候选仍由用户确认保存。
 JSON 示例（问候）：{"action":"records","destination":"","clarification":"","urls":[],"plan":{"intent":"general","purpose":"conversation","topic":"","keywords":[],"dateStart":"","dateEnd":"","recordTypes":[],"recordCollection":"","retrievalMode":"search","needsEvidence":false,"allowGeneral":false}}。不检索时 retrievalMode 也填 search，不能返回 none 或空值。`;
  function scoped(options){return (options.messages||[]).filter(m=>(!options.sessionId||m.sessionId===options.sessionId)&&!m.delivery);}
  function context(options){
@@ -53,6 +54,7 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
  function validate(value,options){
   const p=typeof value==='string'?W.parseJSON(value):value;
   if(!p||!actions.includes(p.action)||!['',...destinations].includes(p.destination)||typeof p.clarification!=='string'||!Array.isArray(p.urls)||p.urls.length>3)throw Error('意图识别格式无效，请重试');
+  if(p.memorySource!==undefined&&typeof p.memorySource!=='boolean')throw Error('生活记忆来源标识格式无效');if(p.memorySource===undefined)p.memorySource=false;
   if(Array.isArray(p.preferenceTopics))p.preferenceTopics=p.preferenceTopics.filter(term=>typeof term==='string'&&term.length<=40).slice(0,6);
   else delete p.preferenceTopics;
   const observation=p.preferenceObservation;

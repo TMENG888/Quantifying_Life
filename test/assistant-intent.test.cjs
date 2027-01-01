@@ -8,6 +8,14 @@ test('personal knowledge and people-memory questions require evidence retrieval 
  assert.match(A.instructions,/最近一次、上次、现在/);
  assert.match(A.instructions,/records \+ needsEvidence=true/);
 });
+test('substantive personal disclosures are flagged for background memory even when the current reply needs clarification',()=>{
+ const decision=choice('clarify',{clarification:'你希望我帮你分析还是整理成记录？',memorySource:true});
+ assert.equal(A.validate(decision,{text:'我在实验室认识了一个同学，后来基本没再联系。'}).memorySource,true);
+ assert.equal(A.validate(choice('records',{plan:plan()}),{text:'帮我看看这段代码'}).memorySource,false);
+ assert.throws(()=>A.validate(choice('records',{memorySource:'yes'}),{text:'x'}),/生活记忆来源标识/);
+ assert.match(A.instructions,/不改变当前回复/);
+ assert.match(A.instructions,/不要先追问“记录还是聊聊”/);
+});
 test('every input, including links and keywords, goes through the model; no fallback',async()=>{
  for(const text of ['你好','导入 https://mp.weixin.qq.com/s/a','不是随笔，放工作日志','我想起卦','这周一到上上周二的工资']){
   let calls=0;const result=await A.run({text,api:async(op,p)=>{calls++;assert.equal(p.purpose,'assistant-intent');assert.equal(p.tool.name,'route_assistant_intent');return {text:JSON.stringify(choice('clarify',{clarification:'请确认需求'})),model:'deepseek'};}});

@@ -13,7 +13,7 @@
   function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),4500);}
   function knowledgeErrorReply(error){
     if(error?.sourceChanged)return '我刚准备回答时，相关记录发生了变化。你再问一次，我会按最新内容重新核对。';
-    if(error?.semanticMismatch)return '我核对到几处记录的时间或归属对不上，所以先不把它们说成确定结论。你可以让我按日期或某一条记录重新整理。';
+    if(error?.semanticMismatch)return '我刚才核对时发现回答和来源还不完全一致，所以没有把不确定的内容直接说成结论。你可以让我缩小问题范围，或指定某一条记录再问。';
     return '这次我没能把相关记录核对完整。你可以再问一次，也可以把问题缩小到一个主题或时间段。';
   }
   window.nativeReply=r=>{const p=pending.get(r.id);if(!p)return;clearTimeout(p.timer);pending.delete(r.id);r.error?p.reject(Error(r.error)):p.resolve(r.data);};
@@ -106,6 +106,7 @@
       case 'openCredentialVault':throw Error('账号库需要在安卓安装版中打开');
       case 'credentialVaultMetadata':return [];
       case 'memoryRecordDetails':return {recordId:payload.recordId,status:{status:'not_queued'},entities:[],events:[],facts:[],observations:[],relations:[],evidence:[]};
+      case 'queueMessageMemory':return true;
       case 'memoryPersonProfile':throw Error('人物档案需要在安卓安装版中读取');
       case 'memoryRelationGraph':return {nodes:[],edges:[]};
       case 'searchLifeContext':return {query:payload.query||'',families:{knowledge:0,memory:0,wiki:0,records:0},knowledge:[],memory:[],wiki:[],records:[],coverage:{searched:[]}};
@@ -331,6 +332,7 @@
       let credentialOptions=[];
       try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
       const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
+      if(decision.memorySource)await api('queueMessageMemory',{messageId:user.id}).catch(()=>{});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       const storedObservation=decision.preferenceObservation&&decision.action!=='credential_vault'
         ?await api('assistantPreferences',{command:'observe',item:decision.preferenceObservation,messageId:user.id,sessionId:user.sessionId}).catch(()=>false):false;

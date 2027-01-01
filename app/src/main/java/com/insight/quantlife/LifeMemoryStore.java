@@ -119,6 +119,28 @@ public final class LifeMemoryStore {
         }
     }
 
+    public static void deleteForMessage(SQLiteDatabase db, String messageId) throws Exception {
+        create(db);
+        String sourceKey = "message:" + messageId;
+        List<String> evidenceIds = new ArrayList<>();
+        try (Cursor rows = db.rawQuery("SELECT id FROM memory_evidence WHERE message_id=?", new String[]{messageId})) {
+            while (rows.moveToNext()) evidenceIds.add(rows.getString(0));
+        }
+        boolean own = !db.inTransaction();
+        if (own) db.beginTransaction();
+        try {
+            for (String evidenceId : evidenceIds) db.delete("memory_evidence_links", "evidence_id=?", new String[]{evidenceId});
+            db.delete("memory_evidence", "message_id=?", new String[]{messageId});
+            db.delete("memory_fact_assertions", "source_record_id=?", new String[]{sourceKey});
+            db.delete("memory_jobs", "record_id=?", new String[]{sourceKey});
+            db.delete("memory_record_messages", "message_id=?", new String[]{messageId});
+            recompute(db, true);
+            if (own) db.setTransactionSuccessful();
+        } finally {
+            if (own) db.endTransaction();
+        }
+    }
+
     private static void recompute(SQLiteDatabase db) throws Exception {
         recompute(db, true);
     }
@@ -185,8 +207,9 @@ public final class LifeMemoryStore {
         List<String> ids = new ArrayList<>();
         try (Cursor rows = db.rawQuery(
             "SELECT DISTINCT l.target_id FROM memory_evidence_links l JOIN memory_evidence e ON e.id=l.evidence_id "
-                + "WHERE e.record_id=? AND l.target_type=? AND l.revoked=0 ORDER BY l.created_at DESC",
-            new String[]{recordId, type}
+                + "WHERE (e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_messages WHERE record_id=?)) "
+                + "AND l.target_type=? AND l.revoked=0 ORDER BY l.created_at DESC",
+            new String[]{recordId, recordId, type}
         )) {
             while (rows.moveToNext()) ids.add(rows.getString(0));
         }
@@ -262,8 +285,9 @@ public final class LifeMemoryStore {
         try (Cursor rows = db.rawQuery(
             "SELECT l.id,l.role,l.modality,l.confirmation,e.id,e.source_kind,e.record_id,e.message_id,"
                 + "e.source_version,e.field,e.start_offset,e.end_offset FROM memory_evidence e "
-                + "LEFT JOIN memory_evidence_links l ON l.evidence_id=e.id AND l.revoked=0 WHERE e.record_id=?",
-            new String[]{recordId}
+                + "LEFT JOIN memory_evidence_links l ON l.evidence_id=e.id AND l.revoked=0 "
+                + "WHERE e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_messages WHERE record_id=?)",
+            new String[]{recordId, recordId}
         )) {
             while (rows.moveToNext()) out.put(evidenceJson(db, rows, true));
         }
@@ -342,16 +366,21 @@ public final class LifeMemoryStore {
     private static void addPersonEvidence(SQLiteDatabase db, Map<String, JSONObject> rows, String type, String id) throws Exception {
         try (Cursor cursor = db.rawQuery(
             "SELECT l.id,l.role,l.modality,l.confirmation,e.id,e.source_kind,e.record_id,e.message_id,"
-                + "e.source_version,e.field,e.start_offset,e.end_offset FROM memory_evidence_links l JOIN memory_evidence e ON e.id=l.evidence_id "
-                + "WHERE l.target_type=? AND l.target_id=? AND l.revoked=0 AND e.record_id!=''",
+                + "e.source_version,e.field,e.start_offset,e.end_offset,"
+                + "CASE WHEN e.record_id!='' THEN e.record_id ELSE (SELECT m.record_id FROM memory_record_messages m WHERE m.message_id=e.message_id LIMIT 1) END "
+                + "FROM memory_evidence_links l JOIN memory_evidence e ON e.id=l.evidence_id "
+                + "WHERE l.target_type=? AND l.target_id=? AND l.revoked=0 "
+                + "AND (e.record_id!='' OR EXISTS(SELECT 1 FROM memory_record_messages m WHERE m.message_id=e.message_id))",
             new String[]{type, id}
         )) {
             while (cursor.moveToNext()) {
+                String recordRef = cursor.getString(12);
                 JSONObject evidence = evidenceJson(db, cursor, true);
-                String key = cursor.getString(6) + "|" + cursor.getString(4);
+                evidence.put("recordId", recordRef);
+                String key = recordRef + "|" + cursor.getString(4);
                 if (!rows.containsKey(key)) {
                     String title = "";
-                    try (Cursor record = db.rawQuery("SELECT title,date FROM records WHERE id=?", new String[]{cursor.getString(6)})) {
+                    try (Cursor record = db.rawQuery("SELECT title,date FROM records WHERE id=?", new String[]{recordRef})) {
                         if (record.moveToFirst()) title = record.getString(1) + " · " + record.getString(0);
                     }
                     rows.put(key, evidence.put("recordTitle", title));
@@ -390,8 +419,20 @@ public final class LifeMemoryStore {
         if (!dateStart.isEmpty() && !dateStart.matches("\\d{4}-\\d{2}-\\d{2}")) throw new Exception("开始日期格式无效");
         if (!dateEnd.isEmpty() && !dateEnd.matches("\\d{4}-\\d{2}-\\d{2}")) throw new Exception("结束日期格式无效");
         if (!dateStart.isEmpty() && !dateEnd.isEmpty() && dateStart.compareTo(dateEnd) > 0) throw new Exception("开始日期不能晚于结束日期");
-        String needle = LifeKnowledgeIndex.normalize(query);
-        JSONObject knowledge = LifeKnowledgeIndex.search(db, query, limit);
+        List<String> terms = new ArrayList<>();
+        if (!query.isEmpty()) terms.add(query);
+        JSONArray keywords = p.optJSONArray("keywords");
+        if (keywords != null) for (int i = 0; i < keywords.length() && i < 8; i++) {
+            String value = keywords.optString(i).trim();
+            if (!value.isEmpty()) terms.add(value);
+        }
+        List<String> needles = new ArrayList<>();
+        for (String term : terms) {
+            String normalized = LifeKnowledgeIndex.normalize(term);
+            if (!normalized.isEmpty() && !needles.contains(normalized)) needles.add(normalized);
+        }
+        String needle = LifeKnowledgeIndex.normalize(query + " " + String.join(" ", terms));
+        JSONObject knowledge = LifeKnowledgeIndex.search(db, terms, limit);
         List<JSONObject> memory = new ArrayList<>();
         int memoryTotal = 0;
         String[][] memoryTypes = {
@@ -406,7 +447,7 @@ public final class LifeMemoryStore {
                         if (!Arrays.asList("entity", "fact").contains(memoryType[1])
                             && !withinDate(item, memoryType[1], dateStart, dateEnd)) continue;
                     }
-                    int score = LifeKnowledgeIndex.score(item.toString(), needle);
+                    int score = multiScore(item.toString(), needles);
                     if (score <= 0) continue;
                     memoryTotal++;
                     JSONObject result = new JSONObject().put("sourceType", "memory_" + memoryType[1])
@@ -442,7 +483,7 @@ public final class LifeMemoryStore {
             while (rows.moveToNext()) {
                 JSONObject page = new JSONObject(rows.getString(1));
                 String text = page.optString("topic") + "\n" + page.optString("summary");
-                int score = LifeKnowledgeIndex.score(text, needle);
+                int score = multiScore(text, needles);
                 if (score <= 0) continue;
                 wikiTotal++;
                 String snippet = page.optString("summary");
@@ -461,7 +502,7 @@ public final class LifeMemoryStore {
                 String recordDate = record.optString("date");
                 if ((!dateStart.isEmpty() && recordDate.compareTo(dateStart) < 0)
                     || (!dateEnd.isEmpty() && recordDate.compareTo(dateEnd) > 0)) continue;
-                int score = LifeKnowledgeIndex.score(rows.getString(2), needle);
+                int score = multiScore(rows.getString(2), needles);
                 if (score <= 0) continue;
                 recordTotal++;
                 if (records.length() < limit) records.put(new JSONObject().put("sourceType", "record")
@@ -477,6 +518,12 @@ public final class LifeMemoryStore {
             .put("coverage", new JSONObject().put("knowledgeRevision", knowledge.optInt("revision"))
                 .put("dateStart", dateStart).put("dateEnd", dateEnd)
                 .put("searched", new JSONArray(Arrays.asList("mindmap", "cards", "knowledge_graph", "sop", "memory", "wiki", "records"))));
+    }
+
+    private static int multiScore(String text, List<String> needles) {
+        int score = 0;
+        for (String needle : needles) score += LifeKnowledgeIndex.score(text, needle);
+        return score;
     }
 
     private static boolean withinDate(JSONObject item, String kind, String start, String end) {
@@ -526,7 +573,7 @@ public final class LifeMemoryStore {
             JSONArray records = profile.optJSONArray("records");
             if (records != null) for (int i = 0; i < records.length(); i++) summary.append("相关记录：")
                 .append(records.getJSONObject(i).optString("recordTitle")).append('\n');
-            profile.put("sourceType", sourceType).put("id", "memory:entity:" + sourceId)
+            profile.put("sourceType", sourceType).put("sourceId", sourceId).put("id", "memory:entity:" + sourceId)
                 .put("version", personVersion(db, sourceId)).put("title", profile.optString("name", "人物档案"))
                 .put("text", summary.toString());
             return profile;
@@ -540,7 +587,7 @@ public final class LifeMemoryStore {
         if (body.isEmpty()) body = item.optString("objectText");
         if (body.isEmpty()) body = item.optString("label");
         if (body.isEmpty()) body = item.optString("predicate");
-        item.put("sourceType", sourceType).put("id", "memory:" + type + ":" + sourceId)
+        item.put("sourceType", sourceType).put("sourceId", sourceId).put("id", "memory:" + type + ":" + sourceId)
             .put("version", item.optLong("updatedAt", 0)).put("title", title).put("text", body);
         return item;
     }

@@ -95,7 +95,9 @@
   if(evidence.recordId){
    await e.closeEditor(true);
    await e.showRecord(evidence.recordId,{recordId:evidence.recordId,sourceVersion:Number(evidence.sourceVersion||0),start:Number(evidence.start||0),end:Number(evidence.end||0),text:evidence.text||'',blockId:''});
-  }else e.toast('这条证据来自消息，原文位置已记录');
+  }else if(evidence.messageId||evidence.text){
+   e.editorFrame('对话原文证据',`<p class="memory-hint">来自你发送的对话消息</p><div class="memory-detail-text">${esc(evidence.text||'原文内容当前无法读取')}</div>`);
+  }else e.toast('这条证据的来源当前无法读取');
  }
  async function openPerson(id){
   currentPerson=id;

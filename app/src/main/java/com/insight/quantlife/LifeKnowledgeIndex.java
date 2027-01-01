@@ -56,13 +56,24 @@ final class LifeKnowledgeIndex {
     }
 
     static JSONObject search(SQLiteDatabase db, String query, int max) throws Exception {
+        return search(db, Collections.singletonList(query), max);
+    }
+
+    static JSONObject search(SQLiteDatabase db, List<String> terms, int max) throws Exception {
         int revision = ensureCurrent(db);
-        String needle = normalize(query);
+        LinkedHashSet<String> needles = new LinkedHashSet<>();
+        for (String term : terms) {
+            String normalized = normalize(term);
+            if (!normalized.isEmpty()) needles.add(normalized);
+        }
+        if (needles.isEmpty()) return new JSONObject().put("revision", revision).put("total", 0).put("items", new JSONArray());
         List<JSONObject> hits = new ArrayList<>();
         int total = 0;
         try (Cursor rows = db.rawQuery("SELECT doc_id,kind,source_id,title,body,metadata FROM life_knowledge_docs", null)) {
             while (rows.moveToNext()) {
-                int score = score(rows.getString(3) + "\n" + rows.getString(4), needle);
+                String searchable = rows.getString(3) + "\n" + rows.getString(4);
+                int score = 0;
+                for (String needle : needles) score += score(searchable, needle);
                 if (score <= 0) continue;
                 total++;
                 String body = rows.getString(4);

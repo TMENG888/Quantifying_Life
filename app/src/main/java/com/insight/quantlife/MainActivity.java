@@ -504,6 +504,7 @@ public class MainActivity extends Activity {
             case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "memoryRecordDetails": return LifeMemoryStore.recordDetails(store.getReadableDatabase(),p.getString("recordId"));
+            case "queueMessageMemory": LifeMemoryExtraction.onMessageSaved(store.getWritableDatabase(),p.getString("messageId"));WikiBackgroundService.schedule(this);return true;
             case "memoryPersonProfile": return LifeMemoryStore.personProfile(store.getReadableDatabase(),p.getString("entityId"));
             case "memoryRelationGraph": return LifeMemoryStore.graph(store.getReadableDatabase());
             case "searchLifeContext": return LifeMemoryStore.search(store.getReadableDatabase(),p);
@@ -634,7 +635,7 @@ public class MainActivity extends Activity {
             case "trackBackgroundPermission": if(!TrackingService.precise(this))throw new Exception("请先开启记录并允许精确定位，再申请始终允许");if(android.os.Build.VERSION.SDK_INT>=29&&!TrackingService.background(this))main.post(()->requestPermissions(new String[]{android.Manifest.permission.ACCESS_BACKGROUND_LOCATION},242));return true;
             case "trackLocationSettings": main.post(()->startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)));return true;
             case "trackBatterySettings": main.post(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}catch(Exception e){startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}});return true;
-            case "saveRecord": {JSONObject input=p.getJSONObject("record");String sourceMessage=p.optString("sourceMessageId",input.optString("_sourceMessageId",""));input.remove("_sourceMessageId");JSONObject saved=store.save(input,p.optBoolean("allowDuplicate"));if(!sourceMessage.isEmpty())LifeMemoryStore.linkMessage(store.getWritableDatabase(),saved.getString("id"),sourceMessage);return saved;}
+            case "saveRecord": {JSONObject input=p.getJSONObject("record");String sourceMessage=p.optString("sourceMessageId",input.optString("_sourceMessageId",""));input.remove("_sourceMessageId");JSONObject saved=store.save(input,p.optBoolean("allowDuplicate"));if(!sourceMessage.isEmpty()){LifeMemoryStore.linkMessage(store.getWritableDatabase(),saved.getString("id"),sourceMessage);LifeMemoryExtraction.preferMessageSource(store.getWritableDatabase(),saved.getString("id"),sourceMessage);}return saved;}
             case "deleteRecord": return store.deleteRecord(p.getString("id"));
             case "saveMessage": store.saveMessage(p.getJSONObject("message"));return true;
             case "getChat": return ChatStore.get(store.getWritableDatabase(),this,p.optString("sessionId"));
