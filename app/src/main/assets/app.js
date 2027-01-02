@@ -459,8 +459,8 @@
       state.candidates=priorCandidates;state.changes=priorChanges;state.busy=false;render();return;
     }
     const uploadedFiles=[];
-    const resolveMaterials=async official=>{
-      const materials=await ChatAttachments.resolve(attachments,{api,official,onUpload:id=>uploadedFiles.push(id),progress});
+    const resolveMaterials=async (official,items=attachments)=>{
+      const materials=await ChatAttachments.resolve(items,{api,official,onUpload:id=>uploadedFiles.push(id),progress});
       if(mayContainCredential.test(ChatAttachments.documentText(materials)))throw Error('附件里含有疑似密码或验证码，请移除相关内容后重试。');
       return materials;
     };
@@ -480,53 +480,68 @@
       const decision=!attachments.length&&pendingCapture&&text.length<60&&LifeCapture.immediate(text)
         ?{action:'life_capture_reply',destination:'',captureReply:{id:pendingCapture.id,operation:'finish'}}
         :await AssistantIntent.run({text,attachments,officialAttachments,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,pendingCapture,mount:RecordMountUI.mount(),credentialOptions,memoryOptions,api,progress});
+      const transcriptSource=decision.transcriptSourceId?state.messages.find(m=>m.id===decision.transcriptSourceId&&m.sessionId===user.sessionId):null;
+      const captureAttachments=transcriptSource?ChatAttachments.originalTexts(transcriptSource):attachments;
       const captureTurn=decision.action==='records'&&decision.plan?.intent==='record'&&decision.destination==='thoughts'
-        &&(attachments.length||decision.lifeCapture===true);
+        &&(captureAttachments.length||decision.lifeCapture===true);
       if(!captureTurn&&decision.action!=='life_capture_reply'&&decision.memorySource&&decision.action!=='relationship_clarification')
         await api('queueMessageMemory',{messageId:user.id}).catch(()=>{});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
+      const supplementCapture=async(draft,message,finish=false)=>{
+        const existing=state.records?.find(r=>r.id===draft.id);
+        const saved=existing?await api('getRecord',{id:existing.id}):null;
+        if(saved&&draft._captureExpectedVersion!==undefined&&draft._captureExpectedVersion!==saved.updatedAt)
+          throw Error('这条随笔后来有过改动，已保留你刚发的补充。请先打开随笔核对。');
+        const hasStagedUpdate=!!saved&&draft._captureExpectedVersion===saved.updatedAt;
+        const current=hasStagedUpdate?draft:saved||draft;
+        if(saved&&finish&&!hasStagedUpdate)return {record:saved,committed:true,unchanged:true};
+        const record=finish?current:LifeCapture.supplement(current,message.text,message.id);
+        const others=priorCandidates.filter(r=>r.id!==record.id);
+        if(saved||LifeCapture.immediate(message.text)){
+          const savedRecord=await saveCaptureCandidate(saved?{...record,_captureExpectedVersion:saved.updatedAt,_sourceMessageId:message.id}:record);
+          state.candidates=others;finishedCapture=true;
+          return {record:savedRecord,committed:true};
+        }
+        state.candidates=[...others,record];return {record,committed:false};
+      };
       if(captureTurn){
         const records=state.records||[];
         const recent=LifeCapture.recentCaptures(LifeCapture.candidates(state.messages,records),records,user.createdAt,user.id);
-        const context=native?await api('lifeCaptureContext',{messageId:user.id,recent:recent.map(({id,sourceId})=>({id,sourceId}))}).catch(()=>({})):{};
+        const context=native?await api('lifeCaptureContext',{messageId:user.id,includeArea:true,
+          recent:recent.map(({id,sourceId})=>({id,sourceId}))}).catch(()=>({})):{};
         let materials=[],limited=false;
-        try{materials=await resolveMaterials(officialAttachments);}catch(error){
+        try{materials=await resolveMaterials(officialAttachments,captureAttachments);}catch(error){
           if(/密码|验证码/.test(error.message))throw error;
           limited=true;
-          materials=attachments.map(item=>['pdf','document'].includes(item.kind)?{kind:'unreadable',name:item.name}:item);
+          materials=captureAttachments.map(item=>['pdf','document'].includes(item.kind)?{kind:'unreadable',name:item.name}:item);
         }
         const saveNow=LifeCapture.immediate(text);
-        const {record,model,reviewed,relationshipQuestion}=await LifeCapture.prepare({text,attachments,materials,user,now:requestedNow,related:recent,
-          context,official:officialAttachments,noQuestions:saveNow||decision.skipLifeQuestion===true,api,progress});
+        const {record,model,reviewed,relationshipQuestion}=await LifeCapture.prepare({text,attachments:captureAttachments,materials,user,now:requestedNow,related:recent,
+          context,transcriptSourceId:transcriptSource?.id,official:officialAttachments,noQuestions:saveNow||decision.skipLifeQuestion===true,api,progress});
         if(native&&record._captureFiles.length)record.capture.files=await api('lifeCaptureFiles',{files:record._captureFiles});
         delete record._captureFiles;
         if(saveNow){
           await save(record,true);state.candidates=priorCandidates;
-          if(attachments.length&&(!reviewed||limited))await routeReply('原话和附件已保存。部分附件暂时无法识别。');
+          if(captureAttachments.length&&(!reviewed||limited))await routeReply('原话和附件已保存。部分附件暂时无法识别。');
           return;
         }
         state.candidates=[...priorCandidates,record];
         const question=relationshipQuestion?.question||record.capture.question;
-        const intro=attachments.length&&(!reviewed||limited)?'原话和附件已放进草稿。部分附件暂时无法识别，你可以先保存。':'已整理成随笔，你可以直接保存。';
+        const intro=captureAttachments.length&&(!reviewed||limited)?'原话和附件已放进草稿。部分附件暂时无法识别，你可以先保存。':'已整理成随笔，你可以直接保存。';
         await routeReply(intro+(question?'\n\n'+question:''),{lifeCaptureDraft:record,model:model||decision.model,
           relationshipQuestion:relationshipQuestion?{...relationshipQuestion,sourceMessageId:user.id}:undefined});
         return;
       }
       if(decision.action==='life_capture_reply'){
-        const existing=state.records?.find(r=>r.id===pendingCapture.id);
-        const draft=existing?await api('getRecord',{id:existing.id}):pendingCapture;
-        const finish=decision.captureReply.operation==='finish',saveNow=LifeCapture.immediate(text);
-        const record=finish?draft:LifeCapture.supplement(draft,text,user.id);
-        if(existing&&finish){await routeReply('这条随笔已经保存。');return;}
-        if(existing&&!finish)record._captureExpectedVersion=Number(draft.updatedAt);
-        const others=priorCandidates.filter(r=>r.id!==record.id);
-        if(saveNow){await saveCaptureCandidate(record);state.candidates=others;finishedCapture=true;return;}
-        state.candidates=[...others,record];
-        await routeReply(finish?'可以直接保存这条随笔。':'已把你补充的内容放进这条随笔。',{lifeCaptureDraft:record});
+        const finish=decision.captureReply.operation==='finish';
+        const update=await supplementCapture(pendingCapture,user,finish);
+        if(update.unchanged)await routeReply('这条随笔已经保存。');
+        else if(update.committed&&!finish)await routeReply('补充已保存到原随笔，正在更新人物和关系。',{lifeCaptureDraft:update.record});
+        else if(!update.committed)await routeReply(finish?'可以直接保存这条随笔。':'补充已放进随笔草稿。确认保存后会一起提取。',{lifeCaptureDraft:update.record});
         return;
       }
       if(decision.action==='attachment_analysis'){
-        const materials=await resolveMaterials(officialAttachments);
+        const materials=await resolveMaterials(officialAttachments,captureAttachments);
         const result=await analyzeMaterials(text||'请逐份阅读本轮附件，概括其中的重要信息，并说明它们之间的联系（如果有）。',materials,ChatMemory.context(state.messages,state.chatSession));
         await routeReply(result.text,{model:result.model});return;
       }
@@ -594,7 +609,11 @@
         const {questionId,operation}=decision.relationshipClarification;
         if(operation==='answer'){
           await api('queueRelationshipClarification',{questionId,messageId:user.id});
-          await routeReply('收到，我会用你的补充更新人物关系。',{resolvedRelationshipQuestion:questionId});
+          const draft=state.messages.find(m=>m.id===questionId)?.lifeCaptureDraft;
+          const update=draft?await supplementCapture(pendingCapture?.id===draft.id?pendingCapture:draft,user):null;
+          await routeReply(update?.committed?'补充已保存到原随笔，正在更新人物关系。':
+            update?'已补充人物信息。保存这条随笔后，原话和这次回答会一起关联。':'收到，正在用你的补充更新这条人物关系。',
+            {resolvedRelationshipQuestion:questionId,lifeCaptureDraft:update?.record});
         }else await routeReply('好，这次先不补关系。',{resolvedRelationshipQuestion:questionId});
         return;
       }
@@ -604,7 +623,10 @@
         await routeReply({correct:'已按你的说明纠正这条记忆。',revoke:'已撤销这条记忆关联。',confirm:'已确认这条记忆。'}[r.operation]||'已更新这条记忆。');
         return;
       }
-      if(decision.action==='clarify'){await routeReply(decision.clarification);return;}
+      if(decision.action==='clarify'){
+        await routeReply(decision.clarification,ChatAttachments.transcriptSpeakers(attachments).length?{transcriptQuestion:user.id}:{});
+        return;
+      }
       if(decision.action==='candidate_revision'){
         const revision=await CandidateRevision.run({candidates:priorCandidates,text,messages:state.messages.filter(m=>m.sessionId===state.chatSession.id&&m.id!==user.id),api,progress});
         if(!revision.handled)throw Error('草稿调整未形成明确操作，原草稿已保留，请重试');

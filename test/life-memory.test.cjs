@@ -12,7 +12,7 @@ test('record memory panel shows people, timed events, facts, observations and an
   relations:[],evidence
  });
  assert.match(html,/小王/);assert.match(html,/2026-12-31/);assert.match(html,/AI 推断 · 待确认/);assert.match(html,/你的观察/);
- assert.match(html,/记录没有涉及人际关系信息，未生成关系/);assert.match(html,/查看原文/);
+ assert.match(html,/暂无可确认的人物关系/);assert.match(html,/查看原文/);
  assert.doesNotMatch(html,/data-memory-correct|data-memory-revoke|data-memory-confirm|撤销关联|确认这条信息/);
 });
 

@@ -12,7 +12,7 @@ import java.util.*;
 
 /** One bounded durable extraction job for people, relations, events, facts and observations. */
 public final class LifeMemoryExtraction {
-    public static final int EXTRACTOR_VERSION = 1;
+    public static final int EXTRACTOR_VERSION = 2;
     public static final int CHUNK = 12000;
     private static final String SELF = "ent-self";
     public interface Model { JSONObject ask(JSONObject request) throws Exception; }
@@ -25,10 +25,31 @@ public final class LifeMemoryExtraction {
         LifeMemoryStore.create(db);
         db.delete("memory_jobs", "record_id=?", new String[]{id});
         if (!eligible) return;
+        enqueueRecord(db,record,false);
+    }
+
+    static boolean retryRecord(SQLiteDatabase db,String id) throws Exception {
+        db.beginTransaction();
+        try{
+            JSONObject original=record(db,id);
+            if(original==null||!LifeMemoryStore.eligible(original))throw new Exception("找不到可重新提取的生活记录");
+            String state=LifeMemoryStore.status(db,id).optString("status");
+            if(!Arrays.asList("pending","retry").contains(state)){
+                db.delete("memory_jobs","record_id=?",new String[]{id});
+                enqueueRecord(db,original,true);
+            }
+            db.setTransactionSuccessful();
+            return true;
+        }finally{db.endTransaction();}
+    }
+
+    private static void enqueueRecord(SQLiteDatabase db,JSONObject record,boolean refresh) throws Exception {
+        String id=record.getString("id");
         long version = record.optLong("updatedAt", 0);
         String sourceHash = sourceHash(record);
         ContentValues values = new ContentValues();
-        values.put("id", "memjob-" + LifeMemoryStore.hash(id + "|" + version + "|" + EXTRACTOR_VERSION).substring(0, 24));
+        values.put("id", "memjob-" + LifeMemoryStore.hash(id + "|" + version + "|" + EXTRACTOR_VERSION
+            +(refresh?"|"+UUID.randomUUID():"")).substring(0, 24));
         values.put("record_id", id);
         values.put("record_version", version);
         values.put("source_hash", sourceHash);
@@ -36,7 +57,7 @@ public final class LifeMemoryExtraction {
         values.put("status", "pending");
         values.put("attempts", 0);
         values.put("next_attempt", 0);
-        values.put("payload", "{}");
+        values.put("payload", refresh?new JSONObject().put("refresh",true).toString():"{}");
         values.put("error", "");
         values.put("created_at", System.currentTimeMillis());
         values.put("updated_at", System.currentTimeMillis());
@@ -189,17 +210,18 @@ public final class LifeMemoryExtraction {
         JSONObject capture=record.optJSONObject("capture");
         JSONArray sources;
         if(capture!=null){
-            String original=capture.optString("statement");
-            int userEnd=note.startsWith(original)?original.length():0;
-            int boundary=Math.min(chunk.length(),Math.max(0,userEnd-offset));
-            sources=QwenLabels.sources(chunk.substring(0,boundary),offset);
-            JSONArray observationSpans=QwenLabels.sources(chunk.substring(boundary),offset+boundary);
-            for(int i=0;i<observationSpans.length();i++)sources.put(observationSpans.get(i));
-            for(int i=0;i<sources.length();i++){
-                JSONObject span=sources.getJSONObject(i);
-                span.put("origin",span.optInt("end")<=userEnd?"user_statement":"model_attachment_observation");
+            sources=captureSources(note,capture,offset,end);
+            if(chunkIndex==0)for(JSONObject reply:confirmedOlderReplies(db,record,capture)){
+                String replyId=reply.getString("id"),text=reply.getString("text");
+                JSONArray words=QwenLabels.sources(text,0);
+                for(int i=0;i<words.length();i++){
+                    JSONObject span=words.getJSONObject(i);
+                    span.put("id","reply:"+replyId+":"+span.getInt("start")).put("origin","user_statement").put("replyMessageId",replyId);
+                    sources.put(span);
+                }
             }
-        }else sources=QwenLabels.sources(chunk,offset);
+        }
+        else sources=QwenLabels.sources(chunk,offset);
         JSONObject input = new JSONObject()
             .put("recordId", record.getString("id"))
             .put("sourceKind", record.optString("_sourceKind", "record"))
@@ -216,12 +238,19 @@ public final class LifeMemoryExtraction {
             .put("chunkIndex", chunkIndex)
             .put("offset", offset)
             .put("totalCharacters", note.length());
-        if(capture!=null)input.put("captureRecordedAt",capture.optLong("at"));
+        if(capture!=null){
+            input.put("captureRecordedAt",capture.optLong("at"));
+            JSONObject location=capture.optJSONObject("location");
+            if(location!=null)input.put("recordedArea",location.optString("area"));
+            JSONArray speakers=transcriptSpeakers(db,capture);
+            if(speakers.length()>0)input.put("transcriptSpeakerLabels",speakers);
+        }
         JSONObject clarification = relationshipContext(db, record.optString("_messageId"));
         if (clarification != null) input.put("relationshipContext", clarification);
         String instructions = prompt();
         if(capture!=null)instructions+=" 生活随笔有用户原话和 AI 附件观察。只有 user_statement 能证明人物、参与者、关系和事实。"
-            +"附件观察可支持待确认的事件或观察；不从画面猜名字、地点或同行者。captureRecordedAt 是记录时刻，不是拍摄时间。";
+            +"附件观察可支持待确认的事件或观察；不从画面猜名字、地点或同行者。captureRecordedAt 是记录时刻，recordedArea 是记录时的行政区，两者均不能用于证明历史事件的时地。"
+            +"同一随笔后面的用户补充可以解释前面的称呼。用户明确补充了姓名时，将明确对应的角色归到该人物。transcriptSpeakerLabels 只是原始发言者的称呼提示，不能独立证明姓名、昵称归属或关系。用户声明自己的昵称时归到 self，不另立人物。";
         if (clarification != null) instructions +=
             " 这是用户对一条人物关系追问的答复。relationshipContext 仅用于消解上一条随笔和问题中的指代；"
                 + "只提取答复实际确认的人物与明确关系，全部证据必须来自本轮答复。"
@@ -265,6 +294,106 @@ public final class LifeMemoryExtraction {
             return;
         }
         commit(db, record, job, accumulated);
+    }
+
+    /** Preserve the offsets of user paragraphs even when supplements follow an AI observation. */
+    static JSONArray captureSources(String note,JSONObject capture,int start,int end) throws Exception {
+        JSONArray spans=new JSONArray();
+        String statement=capture.optString("statement");
+        int cursor=start,search=0;
+        List<int[]> observations=new ArrayList<>();
+        JSONArray existing=capture.optJSONArray("observations");
+        int heading=note.indexOf("## 附件观察（AI）");
+        if(existing!=null&&heading>=0)for(int i=0;i<existing.length();i++){
+            JSONObject item=existing.optJSONObject(i);
+            if(item==null||item.optString("text").isEmpty())continue;
+            String quote=item.optString("text");
+            int at=note.indexOf(quote,heading);
+            if(at>=0)observations.add(new int[]{at,at+quote.length()});
+        }
+        if(!statement.isEmpty()){
+            for(String paragraph:statement.split("\\n[ \\t]*\\n")){
+                if(paragraph.trim().isEmpty())continue;
+                int at=note.indexOf(paragraph,search);
+                while(at>=0&&overlaps(observations,at,at+paragraph.length()))at=note.indexOf(paragraph,at+paragraph.length());
+                if(at<0)continue;
+                search=at+paragraph.length();
+                int from=Math.max(at,start),until=Math.min(search,end);
+                if(from>=until)continue;
+                addCaptureSpans(spans,note,cursor,from,"model_attachment_observation");
+                addCaptureSpans(spans,note,from,until,"user_statement");
+                cursor=until;
+            }
+        }
+        addCaptureSpans(spans,note,cursor,end,"model_attachment_observation");
+        return spans;
+    }
+
+    private static boolean overlaps(List<int[]> ranges,int start,int end){
+        for(int[] range:ranges)if(range[0]<end&&start<range[1])return true;
+        return false;
+    }
+
+    private static void addCaptureSpans(JSONArray target,String note,int start,int end,String origin) throws Exception {
+        if(start>=end||note.substring(start,end).trim().isEmpty())return;
+        JSONArray spans=QwenLabels.sources(note.substring(start,end),start);
+        for(int i=0;i<spans.length();i++)target.put(spans.getJSONObject(i).put("origin",origin));
+    }
+
+    private static JSONArray transcriptSpeakers(SQLiteDatabase db,JSONObject capture) throws Exception{
+        String originalId=capture.optString("sourceId");
+        String sourceId=capture.optString("attachmentMessageId",originalId);
+        JSONObject source=message(db,sourceId);
+        if(source==null||!"user".equals(source.optString("role")))return new JSONArray();
+        if(!sourceId.equals(originalId)){
+            JSONObject original=message(db,originalId);
+            if(original==null||!source.optString("sessionId").equals(original.optString("sessionId")))return new JSONArray();
+        }
+        return transcriptSpeakers(source.optString("attachmentText"));
+    }
+
+    /** Recover legacy supplements only after a save receipt for this same draft. */
+    private static List<JSONObject> confirmedOlderReplies(SQLiteDatabase db,JSONObject record,JSONObject capture) throws Exception {
+        String originalId=capture.optString("sourceId"),recordId=record.getString("id");
+        JSONObject original=message(db,originalId);
+        if(original==null)return Collections.emptyList();
+        String session=original.optString("sessionId");
+        Set<String> staged=new LinkedHashSet<>(),confirmed=new LinkedHashSet<>();
+        try(Cursor rows=db.rawQuery("SELECT payload FROM messages WHERE session=? AND instr(payload,?)>0 "
+            +"AND (instr(payload,'lifeCaptureDraft')>0 OR instr(payload,'recordEvent')>0) ORDER BY created,rowid",
+            new String[]{session,recordId})){
+            while(rows.moveToNext()){
+                JSONObject assistant=new JSONObject(rows.getString(0));
+                if(!"assistant".equals(assistant.optString("role")))continue;
+                JSONObject draft=assistant.optJSONObject("lifeCaptureDraft"),receipt=assistant.optJSONObject("recordEvent");
+                if(draft!=null&&recordId.equals(draft.optString("id"))){
+                    JSONObject saved=draft.optJSONObject("capture");
+                    if(saved!=null&&originalId.equals(saved.optString("sourceId"))&&!saved.optString("replyId").isEmpty())
+                        staged.add(saved.optString("replyId"));
+                }
+                if(receipt!=null&&"saved".equals(receipt.optString("kind"))&&recordId.equals(receipt.optString("recordId")))confirmed.addAll(staged);
+            }
+        }
+        List<JSONObject> out=new ArrayList<>();
+        String statement=capture.optString("statement");
+        for(String id:confirmed){
+            JSONObject reply=message(db,id);
+            if(reply==null||!"user".equals(reply.optString("role"))||!session.equals(reply.optString("sessionId")))continue;
+            String text=reply.optString("text");
+            if(text.trim().isEmpty()||statement.contains(text)||text.length()>1600)continue;
+            out.add(reply);
+            if(out.size()==6)break;
+        }
+        return out;
+    }
+
+    static JSONArray transcriptSpeakers(String text){
+        Map<String,Integer> counts=new LinkedHashMap<>();
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(?:^|\\r?\\n[ \\t]*\\r?\\n)([^\\s:：][^\\r\\n:：]{0,55})[:：][ \\t]*(?=\\S|\\r?\\n\\S)").matcher(text);
+        while(matcher.find())counts.merge(matcher.group(1).trim(),1,Integer::sum);
+        JSONArray repeated=new JSONArray();
+        for(Map.Entry<String,Integer> label:counts.entrySet())if(label.getValue()>=2)repeated.put(label.getKey());
+        return repeated.length()>=2&&repeated.length()<=12?repeated:new JSONArray();
     }
 
     private static void filterCaptureEvidence(JSONObject result,JSONArray sources) throws Exception {
@@ -463,6 +592,7 @@ public final class LifeMemoryExtraction {
                 return;
             }
         }
+        if(job.getJSONObject("payload").optBoolean("refresh"))LifeMemoryStore.clearRecordEvidence(db,recordId,false);
         long now = System.currentTimeMillis();
         Map<String, JSONObject> spans = new HashMap<>();
         JSONArray spanArray = accumulated.optJSONArray("spans");
@@ -476,7 +606,24 @@ public final class LifeMemoryExtraction {
             JSONObject item = entityRows.getJSONObject(i);
             String[] entityEvidence = quotedEvidenceIds(db, record, version, spans, item.optJSONArray("evidence"));
             if (entityEvidence.length == 0) continue;
-            if (SELF.equals(item.optString("existingId"))) continue;
+            if(SELF.equals(item.optString("existingId"))||"self".equals(item.optString("ref"))){
+                personRef(db,entities,"self",entityEvidence,now);
+                entities.put(item.optString("ref"),SELF);
+                JSONArray aliases=item.optJSONArray("aliases");
+                if(aliases!=null)for(int a=0;a<aliases.length();a++){
+                    String alias=aliases.optString(a);
+                    if(!LifePeople.usable(alias))continue;
+                    JSONArray refs=item.optJSONArray("evidence");
+                    for(int q=0;q<refs.length();q++){
+                        JSONObject span=spans.get(refs.optString(q));
+                        if(span!=null&&!"model_attachment_observation".equals(span.optString("origin"))&&span.optString("text").contains(alias)){
+                            addAlias(db,SELF,alias);
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
             String entityId = resolveEntity(db, item);
             if (entityId.isEmpty()) continue;
             entities.put(item.optString("ref"), entityId);
@@ -585,6 +732,12 @@ public final class LifeMemoryExtraction {
         String sourceId = "message".equals(sourceKind) ? source.optString("_messageId") : source.optString("id");
         String recordId = "message".equals(sourceKind) ? "" : source.optString("id");
         String messageId = "message".equals(sourceKind) ? source.optString("_messageId") : "";
+        if(!span.optString("replyMessageId").isEmpty()){
+            messageId=span.optString("replyMessageId");
+            sourceId=recordId+"|"+messageId;
+            sourceKind="message";
+            field="capture_reply_text";
+        }
         String id = "ev-" + LifeMemoryStore.hash(sourceKind + "|" + sourceId + "|" + field + "|" + start + "|" + end + "|" + version).substring(0, 28);
         ContentValues values = new ContentValues();
         values.put("id", id); values.put("source_kind", sourceKind); values.put("source_id", sourceId);
@@ -595,11 +748,18 @@ public final class LifeMemoryExtraction {
         return id;
     }
 
-    private static String[] quotedEvidenceIds(SQLiteDatabase db, JSONObject source, long version, Map<String, JSONObject> spans, JSONArray refs) {
+    private static String[] quotedEvidenceIds(SQLiteDatabase db, JSONObject source, long version, Map<String, JSONObject> spans, JSONArray refs) throws Exception {
         if (refs == null) return new String[0];
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         for (int i = 0; i < refs.length(); i++) {
-            String id = ensureEvidence(db, source, version, "note", spans.get(refs.optString(i)));
+            JSONObject span=spans.get(refs.optString(i));
+            if(span!=null&&!span.optString("replyMessageId").isEmpty()){
+                JSONObject reply=message(db,span.getString("replyMessageId"));
+                String text=reply==null?"":reply.optString("text");
+                int start=span.optInt("start",-1),end=span.optInt("end",-1);
+                if(start<0||end<=start||end>text.length()||!text.substring(start,end).equals(span.optString("text")))continue;
+            }
+            String id = ensureEvidence(db, source, version, "note", span);
             if (!id.isEmpty()) ids.add(id);
         }
         return ids.toArray(new String[0]);

@@ -65,9 +65,59 @@ public final class LifeMemoryTest extends Instrumentation {
         JSONObject message = new JSONObject().put("id",id).put("sessionId","memory-session").put("role",role)
             .put("text",text).put("createdAt",at);
         if (question != null) message.put("relationshipQuestion",question);
+        insertMessage(db,message);
+    }
+
+    void insertMessage(SQLiteDatabase db,JSONObject message) throws Exception {
         ContentValues values = new ContentValues();
-        values.put("id",id); values.put("created",at); values.put("session","memory-session"); values.put("payload",message.toString());
+        values.put("id",message.getString("id")); values.put("created",message.getLong("createdAt")); values.put("session",message.getString("sessionId")); values.put("payload",message.toString());
         db.insertOrThrow("messages",null,values);
+    }
+
+    void checkSavedSupplement(SQLiteDatabase db) throws Exception {
+        String original="之前聊到我的社团学姐。",answer="我刚才说的学姐是沈明棠。",second="我们都是辩论社的成员。",ai="观察里的名字不能当关系证据";
+        JSONObject capture=new JSONObject().put("sourceId","old-capture-input").put("statement",original+"\n\n"+second)
+            .put("observations",new JSONArray().put(new JSONObject().put("text",ai)));
+        JSONObject note=new JSONObject().put("id","old-capture-record").put("date","2027-01-01").put("createdAt",1798772400000L)
+            .put("updatedAt",123L).put("type","idea").put("title","社团关系")
+            .put("note",original+"\n\n## 附件观察（AI）\n\n- 附件 1 · "+ai+"\n\n"+second).put("capture",capture);
+        insertRecord(db,note);
+        insertMessage(db,new JSONObject().put("id","old-capture-input").put("role","user").put("sessionId","memory-session")
+            .put("text",original).put("createdAt",1).put("attachmentText","作者:你好\n\n沈明棠(社团):在\n\n作者:有空吗\n\n沈明棠(社团):有"));
+        insertMessage(db,"old-capture-answer","user",answer,2L,null);
+        JSONObject oldDraft=new JSONObject().put("id",note.getString("id")).put("capture",new JSONObject()
+            .put("sourceId","old-capture-input").put("replyId","old-capture-answer").put("statement",original+"\n\n"+answer));
+        insertMessage(db,new JSONObject().put("id","old-capture-draft").put("role","assistant").put("sessionId","memory-session")
+            .put("text","补进随笔").put("createdAt",3).put("lifeCaptureDraft",oldDraft));
+        insertMessage(db,new JSONObject().put("id","old-capture-receipt").put("role","assistant").put("sessionId","memory-session")
+            .put("text","已确认保存").put("createdAt",4).put("recordEvent",new JSONObject().put("recordId",note.getString("id")).put("kind","saved")));
+        LifeMemoryExtraction.onRecordSaved(db,note,false);
+        check(LifeMemoryExtraction.stepNext(db,request->{
+            JSONObject input=new JSONObject(request.getJSONArray("messages").getJSONObject(1).getString("content"));
+            check(input.getJSONArray("transcriptSpeakerLabels").toString().contains("沈明棠(社团)"),"Chat participants come from actual message headers");
+            JSONArray spans=input.getJSONArray("sources");
+            String answerId="",originalId="";
+            boolean intactSecond=false,markedAi=false;
+            for(int i=0;i<spans.length();i++){
+                JSONObject span=spans.getJSONObject(i);
+                if(!"user_statement".equals(span.optString("origin")))markedAi|=span.optString("text").contains(ai);
+                else{
+                    if(span.getString("text").contains(answer))answerId=span.getString("id");
+                    if(span.getString("text").contains(original))originalId=span.getString("id");
+                    intactSecond|=span.getString("text").contains(second);
+                }
+            }
+            check(!answerId.isEmpty()&&!originalId.isEmpty()&&markedAi&&intactSecond,"An archived reply and a paragraph after AI observations retain their provenance");
+            JSONObject output=extractionTwo();
+            JSONObject person=output.getJSONArray("entities").getJSONObject(1).put("name","沈明棠").put("evidence",new JSONArray().put(answerId));
+            output.put("entities",new JSONArray().put(person));
+            output.getJSONArray("relationships").getJSONObject(0).put("from","b").put("to","self")
+                .put("predicate","社团学姐").put("modality","user_explicit").put("evidence",new JSONArray().put(originalId).put(answerId));
+            return new JSONObject().put("text",output.toString());
+        }),"The saved capture can be re-extracted with its explicit chat supplement");
+        JSONObject details=LifeMemoryStore.recordDetails(db,note.getString("id"));
+        check(details.getJSONArray("relations").toString().contains("沈明棠"),"The confirmed person and relation reach the graph read model");
+        check(details.getJSONArray("evidence").toString().contains(answer),"The quote links to the actual supplement text");
     }
 
     void seedLegacyNode(SQLiteDatabase db,String id,String name,String kind,String source) throws Exception {
@@ -207,6 +257,7 @@ public final class LifeMemoryTest extends Instrumentation {
             }
             LifeMemoryStore.deleteForRecord(db, record1.getString("id"));
             check(LifeMemoryStore.recordDetails(db, record1.getString("id")).getJSONArray("events").length() == 0, "Deleting source removes its derived event");
+            checkSavedSupplement(db);
             ok = true;
             out.putString("stream", "PASS LifeMemoryTest: extraction, evidence, time, inference, idempotency and cleanup\n");
         } catch (Throwable error) {

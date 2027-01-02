@@ -23,6 +23,25 @@
  function metadata(value){
   return list(value).map(({kind,name,text})=>({kind,name,...(kind==='text'?{text}:{})}));
  }
+ function transcriptSpeakers(items){
+  const labels=new Set();
+  for(const item of texts(items)){
+   const counts=new Map();
+   for(const match of item.text.matchAll(/(?:^|\r?\n[ \t]*\r?\n)([^\s:：][^\r\n:：]{0,55})[:：][ \t]*(?=\S|\r?\n\S)/gu)){
+    const label=match[1].trim();
+    counts.set(label,(counts.get(label)||0)+1);
+   }
+   const repeated=[...counts].filter(([,count])=>count>=2);
+   if(repeated.length>=2&&repeated.length<=12)for(const [label] of repeated)labels.add(label);
+  }
+  return [...labels].slice(0,12);
+ }
+ function originalTexts(message){
+  const items=texts(message?.chatAttachments);
+  if(items.length)return items;
+  if(!message?.attachmentText||!message.chatFiles?.some(file=>file.kind==='text'))return [];
+  return [{kind:'text',name:message.chatFiles.find(file=>file.kind==='text').name,text:message.attachmentText}];
+ }
  function saved(items){
   return list(items).map(item=>{
    if(item.kind==='image')return {kind:'image',name:item.name,imageId:item.imageId};
@@ -106,6 +125,6 @@
   if(failure)throw failure;
   return validate(resolved);
  }
- const api={maxItems,list,images,hasOfficial,validate,documentText,metadata,saved,original,content,readText,resolve};
+ const api={maxItems,list,images,hasOfficial,validate,documentText,metadata,transcriptSpeakers,originalTexts,saved,original,content,readText,resolve};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChatAttachments=api;
 })(typeof window!=='undefined'?window:globalThis);

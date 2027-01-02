@@ -113,6 +113,14 @@ public final class LifeMemoryStore {
     }
 
     static void deleteForRecord(SQLiteDatabase db, String recordId, boolean pruneEntities) throws Exception {
+        clearRecordEvidence(db,recordId,pruneEntities,true);
+    }
+
+    static void clearRecordEvidence(SQLiteDatabase db,String recordId,boolean pruneEntities) throws Exception {
+        clearRecordEvidence(db,recordId,pruneEntities,false);
+    }
+
+    private static void clearRecordEvidence(SQLiteDatabase db,String recordId,boolean pruneEntities,boolean deleteJobs) throws Exception {
         create(db);
         List<String> evidenceIds = new ArrayList<>();
         try (Cursor rows = db.rawQuery("SELECT id FROM memory_evidence WHERE record_id=?", new String[]{recordId})) {
@@ -124,7 +132,7 @@ public final class LifeMemoryStore {
             for (String evidenceId : evidenceIds) db.delete("memory_evidence_links", "evidence_id=?", new String[]{evidenceId});
             db.delete("memory_evidence", "record_id=?", new String[]{recordId});
             db.delete("memory_fact_assertions", "source_record_id=?", new String[]{recordId});
-            db.delete("memory_jobs", "record_id=?", new String[]{recordId});
+            if(deleteJobs)db.delete("memory_jobs", "record_id=?", new String[]{recordId});
             if (pruneEntities) db.delete("memory_record_messages", "record_id=?", new String[]{recordId});
             recompute(db, pruneEntities);
             if (own == 1) db.setTransactionSuccessful();
@@ -331,7 +339,7 @@ public final class LifeMemoryStore {
 
     private static String quote(SQLiteDatabase db, String recordId, String messageId, String field, int start, int end) {
         String source = "";
-        if (recordId != null && !recordId.isEmpty()) {
+        if (recordId != null && !recordId.isEmpty() && !"capture_reply_text".equals(field)) {
             try (Cursor row = db.rawQuery("SELECT payload FROM records WHERE id=?", new String[]{recordId})) {
                 if (row.moveToFirst()) source = new JSONObject(row.getString(0)).optString(field, "");
             } catch (Exception ignored) {}

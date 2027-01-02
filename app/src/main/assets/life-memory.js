@@ -15,7 +15,7 @@
  function evidenceHTML(list){
   if(!Array.isArray(list)||!list.length)return '<p class="memory-muted">暂无可查看的原文证据</p>';
   return '<div class="memory-evidence">'+list.map(ev=>{
-   const value=esc(JSON.stringify({recordId:ev.recordId,messageId:ev.messageId||'',sourceVersion:Number(ev.sourceVersion||0),start:Number(ev.start||0),end:Number(ev.end||0),text:ev.text||'',sourceType:ev.sourceKind||'record'}));
+   const value=esc(JSON.stringify({recordId:ev.recordId,messageId:ev.messageId||'',sourceVersion:Number(ev.sourceVersion||0),start:Number(ev.start||0),end:Number(ev.end||0),text:ev.text||'',sourceType:ev.sourceKind||'record',field:ev.field||''}));
    return `<span class="memory-source"><button type="button" class="memory-evidence-button" data-memory-evidence="${value}">查看原文</button></span>`;
   }).join('')+'</div>';
  }
@@ -44,13 +44,15 @@
   const observationCards=observations.map(x=>card('observation',x,x.label||'观察',x.label||'',`<span>${timeText(x)}</span><span>${esc(x.category||'状态')}</span>`));
   const relationCards=relations.map(x=>card('relation',x,(x.fromName||'人物')+' → '+(x.toName||'人物'),x.predicate||'',`<span>${timeText(x)}</span><span>${esc(CONFIRM[x.confirmation]||x.confirmation||'')}</span>`));
   return `<div class="memory-status memory-status-${esc(status.status||'none')}" role="status"><span>${esc(label)}</span>${status.status==='failed'&&status.error?`<small>${esc(status.error)}</small>`:''}</div>`
+   +(data.recordId&&['completed','failed','not_queued'].includes(status.status)?
+    `<button type="button" class="secondary" data-memory-retry="${esc(data.recordId)}">重新提取人物与事件</button>`:'')
    +(loggedAt?`<p class="memory-meta">记录于 ${esc(loggedAt)}${capture.located?' · 已记录本机位置':''}</p>`:'')
    +(files.length?section('原附件',files,''):'')+(related.length?section('可能相关的生活记录',related,''):'')
    +section('关联人物',people,'这条记录没有提取到人物')
    +section('事件',eventCards,'没有识别到具体事件')
    +section('提取事实',factCards,'没有稳定事实')
    +section('观察',observationCards,'没有情绪或状态观察')
-   +section('关联关系',relationCards,'记录没有涉及人际关系信息，未生成关系')
+   +section('关联关系',relationCards,'暂无可确认的人物关系')
    +`<section class="memory-section memory-evidence-section"><h3>原始证据</h3>${evidenceHTML(data.evidence||[])}${(data.sourceMessages||[]).length?'<p class="memory-muted">已保留 '+data.sourceMessages.length+' 条原始对话消息来源。</p>':''}</section>`;
  }
  function renderPerson(profile){
@@ -151,6 +153,11 @@
   try{return JSON.parse(button.dataset.memoryCitation||'{}');}catch{return null;}
  }
  function bind(container,refresh){
+  container.querySelectorAll('[data-memory-retry]').forEach(button=>button.onclick=()=>e.safe(async()=>{
+   button.disabled=true;
+   try{await e.api('retryMemoryRecord',{recordId:button.dataset.memoryRetry});await refresh?.();}
+   finally{if(button.isConnected)button.disabled=false;}
+  }));
   container.querySelectorAll('[data-capture-file]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('exportLifeCaptureFile',{
    fileId:button.dataset.captureFile,recordId:button.dataset.captureRecord
   })));
@@ -163,7 +170,7 @@
   }));
  }
  async function openEvidence(evidence){
-  if(evidence.recordId){
+  if(evidence.recordId&&evidence.field!=='capture_reply_text'){
    await e.closeEditor(true);
    await e.showRecord(evidence.recordId,{recordId:evidence.recordId,sourceVersion:Number(evidence.sourceVersion||0),start:Number(evidence.start||0),end:Number(evidence.end||0),text:evidence.text||'',blockId:''});
   }else if(evidence.messageId||evidence.text){
@@ -206,9 +213,11 @@
   active={recordId,timer:null,container:details.querySelector('#doc-memory-body'),details};
   const load=async(open)=>{
    if(!active||active.recordId!==recordId)return;
+   if(active.timer)clearTimeout(active.timer);
    const data=await e.api('memoryRecordDetails',{recordId});
    if(!active||active.recordId!==recordId)return;
-   const statusLabel=STATUS[data.status?.status]||data.status?.status||'尚未提取';
+   const statusLabel=data.status?.status==='completed'&&!(data.relations||[]).length
+    ?'提取完成，暂无可确认关系':STATUS[data.status?.status]||data.status?.status||'尚未提取';
    details.querySelector('summary').textContent=(data.capture?'人物、事件与附件':'人物与事件')+' · '+statusLabel;
    active.container.innerHTML=renderRecordDetails(data);bind(active.container,()=>load(true));
    if(['pending','retry'].includes(data.status?.status))active.timer=setTimeout(()=>load(details.open),3000);

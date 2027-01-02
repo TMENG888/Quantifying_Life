@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.location.Address;
+import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationManager;
 import android.os.Build;
@@ -16,13 +18,20 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.UUID;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 final class LifeCaptureStore {
     private static final long MAX_AGE=120000, LINK_WINDOW=90*60000;
     private static final String FILE_ID="[a-f0-9]{32}";
+    private static final ThreadPoolExecutor LEGACY_GEOCODER=new ThreadPoolExecutor(0,1,10,TimeUnit.SECONDS,
+        new SynchronousQueue<>(),task->{Thread thread=new Thread(task,"life-area");thread.setDaemon(true);return thread;});
 
     static void create(SQLiteDatabase db){
         db.execSQL("CREATE TABLE IF NOT EXISTS life_capture_fixes(message_id TEXT PRIMARY KEY,lat REAL NOT NULL,lon REAL NOT NULL,"
@@ -65,7 +74,42 @@ final class LifeCaptureStore {
             if(distance+uncertainty<=350)comparisons.put(entry.getString("id"),"nearby");
             else if(distance-uncertainty>=450)comparisons.put(entry.getString("id"),"moved");
         }
-        return new JSONObject().put("located",current!=null).put("comparisons",comparisons).put("recent",historical);
+        JSONObject result=new JSONObject().put("located",current!=null).put("comparisons",comparisons).put("recent",historical);
+        if(current!=null&&foreground&&request.optBoolean("includeArea")&&Math.abs(System.currentTimeMillis()-current.getTime())<=MAX_AGE){
+            String area=localArea(context,current);
+            if(!area.isEmpty())result.put("currentArea",area).put("locatedAt",current.getTime());
+        }
+        return result;
+    }
+
+    private static String localArea(Context context,Location fix){
+        if(!Geocoder.isPresent())return "";
+        Geocoder geocoder=new Geocoder(context,Locale.SIMPLIFIED_CHINESE);
+        try{
+            List<Address> addresses;
+            if(Build.VERSION.SDK_INT>=33){
+                CountDownLatch done=new CountDownLatch(1);
+                AtomicReference<List<Address>> result=new AtomicReference<>();
+                geocoder.getFromLocation(fix.getLatitude(),fix.getLongitude(),1,new Geocoder.GeocodeListener(){
+                    @Override public void onGeocode(List<Address> value){result.set(value);done.countDown();}
+                    @Override public void onError(String message){done.countDown();}
+                });
+                if(!done.await(1800,TimeUnit.MILLISECONDS))return "";
+                addresses=result.get();
+            }else{
+                Future<List<Address>> pending=LEGACY_GEOCODER.submit(()->geocoder.getFromLocation(fix.getLatitude(),fix.getLongitude(),1));
+                try{addresses=pending.get(1800,TimeUnit.MILLISECONDS);}finally{pending.cancel(true);}
+            }
+            if(addresses==null||addresses.isEmpty())return "";
+            Address address=addresses.get(0);
+            java.util.LinkedHashSet<String> names=new java.util.LinkedHashSet<>();
+            String city=address.getLocality(),district=address.getSubLocality();
+            if(city==null||city.isEmpty())city=address.getAdminArea();
+            if(city!=null&&!city.isEmpty())names.add(city);
+            if(district!=null&&district.matches("[\\p{L}]{1,28}(?:市|区|县|旗)"))names.add(district);
+            return String.join(" ",names);
+        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return "";}
+        catch(Exception unavailable){return "";}
     }
 
     private static JSONArray recent(SQLiteDatabase db,String id,long at) throws Exception {
@@ -88,30 +132,31 @@ final class LifeCaptureStore {
     }
 
     private static Location foregroundFix(Context context,long at) throws InterruptedException {
-        if(context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return null;
+        boolean precise=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+        if(!precise&&context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return null;
         LocationManager manager=context.getSystemService(LocationManager.class);
         if(manager==null)return null;
         Location latest=null;
         for(String provider:manager.getProviders(true))try{
             Location location=manager.getLastKnownLocation(provider);
-            if(valid(location,at)&&(latest==null||location.getTime()>latest.getTime()))latest=location;
+            if(valid(location,at,precise)&&(latest==null||location.getTime()>latest.getTime()))latest=location;
         }catch(SecurityException|IllegalArgumentException ignored){}
         if(latest!=null||Build.VERSION.SDK_INT<30)return latest;
         CancellationSignal signal=new CancellationSignal();
         CountDownLatch done=new CountDownLatch(1);
         AtomicReference<Location> value=new AtomicReference<>();
         try{
-            String provider=manager.isProviderEnabled(LocationManager.GPS_PROVIDER)?LocationManager.GPS_PROVIDER:LocationManager.NETWORK_PROVIDER;
+            String provider=precise&&manager.isProviderEnabled(LocationManager.GPS_PROVIDER)?LocationManager.GPS_PROVIDER:LocationManager.NETWORK_PROVIDER;
             if(!manager.isProviderEnabled(provider))return null;
             manager.getCurrentLocation(provider,signal,context.getMainExecutor(),location->{value.set(location);done.countDown();});
             done.await(5,TimeUnit.SECONDS);
-            return valid(value.get(),at)?value.get():null;
+            return valid(value.get(),at,precise)?value.get():null;
         }catch(SecurityException|IllegalArgumentException ignored){return null;}
         finally{signal.cancel();}
     }
 
-    private static boolean valid(Location fix,long at){
-        return TrackStore.valid(fix)&&!fix.isFromMockProvider()&&fix.hasAccuracy()&&fix.getAccuracy()<=200
+    private static boolean valid(Location fix,long at,boolean precise){
+        return TrackStore.valid(fix)&&!fix.isFromMockProvider()&&fix.hasAccuracy()&&fix.getAccuracy()<=(precise?200:5000)
             &&fix.getTime()>=at-MAX_AGE&&fix.getTime()<=at+12000;
     }
 

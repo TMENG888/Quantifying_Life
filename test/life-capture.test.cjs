@@ -65,3 +65,43 @@ test('an ambiguous identity in a photo caption can be clarified after saving the
  assert.equal((await Capture.prepare({...args,noQuestions:true,api})).relationshipQuestion,undefined);
  assert.equal((await Capture.prepare({...args,text:'只说了和姐姐见面',api})).relationshipQuestion,undefined);
 });
+
+test('the save receipt resumes its own draft even when a different capture intervened',()=>{
+ const first={id:'a',capture:{sourceId:'a1'}},second={id:'b',capture:{sourceId:'b1'}};
+ const messages=[
+  {role:'assistant',sessionId:'s',lifeCaptureDraft:first},
+  {role:'assistant',sessionId:'s',lifeCaptureDraft:second},
+  {role:'assistant',sessionId:'s',recordEvent:{kind:'saved',recordId:'a'}}
+ ];
+ assert.equal(Capture.pending(messages,'s'),first);
+ assert.equal(Capture.pending(messages.concat({role:'assistant',sessionId:'s',recordEvent:{kind:'saved',recordId:'unknown'}}),'s'),null);
+});
+
+test('capture can ask about a grounded speaker and supplies approximate current location separately',async()=>{
+ const transcript={kind:'text',name:'测试导出.txt',text:'我：\n你好\n\n陈南：\n在的\n\n我：\n收到\n\n陈南：\n好'};
+ const caption='帮我整理前面说的那位同学的关系';
+ const result=await Capture.prepare({text:caption,attachments:[transcript],materials:[transcript],user,now,
+  context:{located:true,currentArea:'海棠市 南岸区',locatedAt:now.getTime(),lat:23.01,lon:113.23},api:async(action,request)=>{
+   const payload=request.messages[1].content;
+   assert.match(payload,/海棠市 南岸区/);assert.match(payload,/utcOffsetMinutes/);
+   assert.doesNotMatch(payload,/23\.01|113\.23/);
+   assert.match(payload,/"transcriptSpeakers":\["我","陈南"\]/);
+   return {text:JSON.stringify({observations:[],relationshipQuestion:{question:'那位同学是陈南吗？',mentions:['同学','陈南']}})};
+  }});
+ assert.equal(result.record.capture.statement,caption);
+ assert.equal(result.record.capture.location.area,'海棠市 南岸区');
+ assert.equal(result.relationshipQuestion.question,'那位同学是陈南吗？');
+ assert.equal(Intent.relationshipQuestion({question:'那位同学是林北吗？',mentions:['同学','林北']},caption,['陈南','我']),undefined);
+ assert.equal(Intent.relationshipQuestion({question:'你说的同学叫什么？',mentions:['同学']},caption).question,'你说的同学叫什么？');
+ assert.equal(Intent.relationshipQuestion({question:'那位同学就是陈南吗？',mentions:['同学','陈南']},'我说的同学就是陈南（小木）。',['电工班陈南(小木)','我']),undefined);
+});
+
+test('a purpose clarification can reuse only the transcript that was offered in the same chat',()=>{
+ const source={id:'tx',sessionId:'s',role:'user',chatAttachments:[{kind:'text',name:'原文件.txt',
+  text:'我：\n你好\n\n小林：\n在\n\n我：\n好\n\n小林：\n嗯'}]};
+ const reply={sessionId:'s',role:'assistant',transcriptQuestion:'tx'};
+ const options={sessionId:'s',messages:[source,reply],text:'只看摘要'};
+ assert.equal(Intent.context(options).pendingTranscript.id,'tx');
+ assert.equal(Intent.validate({action:'attachment_analysis',destination:'',clarification:'',urls:[],transcriptSourceId:'tx'},options).transcriptSourceId,'tx');
+ assert.throws(()=>Intent.validate({action:'attachment_analysis',destination:'',clarification:'',urls:[],transcriptSourceId:'unrelated'},options),/没有可继续处理/);
+});

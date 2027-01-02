@@ -506,6 +506,11 @@ public class MainActivity extends Activity {
             case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "memoryRecordDetails": return LifeMemoryStore.recordDetails(store.getReadableDatabase(),p.getString("recordId"));
+            case "retryMemoryRecord": {
+                boolean queued=LifeMemoryExtraction.retryRecord(store.getWritableDatabase(),p.getString("recordId"));
+                WikiBackgroundService.schedule(this);
+                return queued;
+            }
             case "lifeCaptureContext": return LifeCaptureStore.context(this,store.getWritableDatabase(),p,activityResumed);
             case "lifeCaptureFiles": return LifeCaptureStore.archive(this,p.getJSONArray("files"));
             case "lifeCaptureLocationPermission": {
@@ -875,6 +880,13 @@ public class MainActivity extends Activity {
                     LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);
                     if(preferMessage&&!saved.has("capture"))LifeMemoryExtraction.preferMessageSource(db,saved.getString("id"),sourceId);
                     ChatEdits.remember(db,sourceId,before,saved,sources);
+                }
+                JSONObject capture=saved.optJSONObject("capture");
+                if(capture!=null){
+                    LifeMemoryStore.linkMessage(db,saved.getString("id"),capture.optString("sourceId"));
+                    LifeMemoryStore.linkMessage(db,saved.getString("id"),capture.optString("attachmentMessageId"));
+                    JSONArray replies=capture.optJSONArray("replyIds");
+                    if(replies!=null)for(int i=0;i<replies.length();i++)LifeMemoryStore.linkMessage(db,saved.getString("id"),replies.optString(i));
                 }
                 if(own)db.setTransactionSuccessful();return saved;
             }finally{if(own)db.endTransaction();}
