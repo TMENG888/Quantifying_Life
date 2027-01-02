@@ -98,7 +98,7 @@ public final class ModelRequests {
         JSONObject settings=settings(context),profiles=settings.optJSONObject("profiles");String active=settings.optString("activeProfile");
         boolean assistantIntent="assistant-intent".equals(p.optString("purpose")),assistantRecord="assistant-record".equals(p.optString("purpose"));
         boolean officialAttachments=p.optBoolean("officialAttachments");
-        boolean attachmentAnalysis="assistant-attachments".equals(p.optString("purpose"));
+        boolean attachmentAnalysis="assistant-attachments".equals(p.optString("purpose"))||"life-capture".equals(p.optString("purpose"));
         if(officialAttachments&&!assistantIntent&&!assistantRecord&&!attachmentAnalysis&&!"mounted-record".equals(p.optString("purpose")))
             throw new Exception("附件模型请求用途无效");
         if(assistantIntent&&(p.optJSONObject("tool")==null||!"route_assistant_intent".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("意图识别请求无效");

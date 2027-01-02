@@ -81,6 +81,7 @@ public final class LifeMemoryStore {
             + "SELECT m.record_id,r.reply_id FROM memory_record_messages m "
             + "JOIN memory_relationship_replies r ON r.original_id=m.message_id");
         LifeEventDeduplication.create(db);
+        LifeCaptureStore.create(db);
         LifeKnowledgeIndex.create(db);
     }
 
@@ -147,6 +148,7 @@ public final class LifeMemoryStore {
             db.delete("memory_fact_assertions", "source_record_id=?", new String[]{sourceKey});
             db.delete("memory_jobs", "record_id=?", new String[]{sourceKey});
             db.delete("memory_record_messages", "message_id=?", new String[]{messageId});
+            db.delete("life_capture_fixes","message_id=? AND NOT EXISTS(SELECT 1 FROM life_capture_records WHERE source_id=?)",new String[]{messageId,messageId});
             db.delete("memory_relationship_replies", "reply_id=? OR original_id=? OR question_id=?",
                 new String[]{messageId,messageId,messageId});
             recompute(db, true);
@@ -205,6 +207,7 @@ public final class LifeMemoryStore {
             out.put(field, readByType(db, tableForType(type), type, targetIds(db, recordId, type)));
         }
         out.put("evidence", evidenceForRecord(db, recordId));
+        out.put("capture",LifeCaptureStore.details(db,recordId));
         return out;
     }
 
@@ -343,44 +346,57 @@ public final class LifeMemoryStore {
 
     public static JSONObject personProfile(SQLiteDatabase db, String entityId) throws Exception {
         create(db);
-        try (Cursor row = db.rawQuery("SELECT payload FROM memory_entities WHERE id=?", new String[]{entityId})) {
+        LifePeople people=LifePeople.load(db);
+        String personId=people.id(entityId);
+        if(personId.isEmpty())throw new Exception("此线索没有明确指向某位人物，请查看原记录");
+        try (Cursor row = db.rawQuery("SELECT payload FROM memory_entities WHERE id=?",new String[]{personId})) {
             if (!row.moveToFirst()) throw new Exception("人物不存在");
-            JSONObject out = new JSONObject(row.getString(0)).put("id", entityId).put("kind", "person");
-            JSONArray aliases = new JSONArray();
-            try (Cursor a = db.rawQuery("SELECT alias FROM memory_entity_aliases WHERE entity_id=? ORDER BY alias", new String[]{entityId})) {
-                while (a.moveToNext()) aliases.put(a.getString(0));
+            JSONObject out=new JSONObject(row.getString(0)).put("id",personId).put("kind","person");
+            Set<String> aliases=new LinkedHashSet<>(),relations=new LinkedHashSet<>(),events=new LinkedHashSet<>(),
+                facts=new LinkedHashSet<>(),observations=new LinkedHashSet<>();
+            JSONArray evidence=new JSONArray();
+            List<String> members=people.members(personId);
+            Map<String,JSONObject> records=new LinkedHashMap<>();
+            for(String member:members){
+                collectIds(db,aliases,"SELECT alias FROM memory_entity_aliases WHERE entity_id=? ORDER BY alias",member);
+                collectIds(db,relations,"SELECT id FROM memory_relations WHERE from_entity_id=? OR to_entity_id=? ORDER BY updated_at DESC",member,member);
+                collectIds(db,events,"SELECT DISTINCT event_id FROM memory_event_participants WHERE entity_id=? ORDER BY event_id DESC",member);
+                collectIds(db,facts,"SELECT id FROM memory_facts WHERE subject_entity_id=? ORDER BY updated_at DESC",member);
+                collectIds(db,observations,"SELECT id FROM memory_observations WHERE subject_entity_id=? ORDER BY updated_at DESC",member);
+                JSONArray source=evidenceForTarget(db,"entity",member);
+                for(int i=0;i<source.length();i++)evidence.put(source.get(i));
+                addPersonEvidence(db,records,"entity",member);
             }
-            out.put("aliases", aliases).put("evidence", evidenceForTarget(db, "entity", entityId));
-            List<String> relationIds = new ArrayList<>(), eventIds = new ArrayList<>(), factIds = new ArrayList<>(), observationIds = new ArrayList<>();
-            try (Cursor r = db.rawQuery("SELECT id FROM memory_relations WHERE from_entity_id=? OR to_entity_id=? ORDER BY updated_at DESC", new String[]{entityId, entityId})) {
-                while (r.moveToNext()) relationIds.add(r.getString(0));
+            aliases.removeIf(alias->!LifePeople.usable(alias));
+            JSONArray visibleRelations=new JSONArray();
+            Set<String> relationKeys=new HashSet<>();
+            for(String relationId:relations){
+                JSONObject edge=readItem(db,"memory_relations","relation",relationId);
+                if(edge==null||!projectRelation(people,edge,relationKeys))continue;
+                visibleRelations.put(edge);addPersonEvidence(db,records,"relation",relationId);
             }
-            try (Cursor e = db.rawQuery("SELECT DISTINCT event_id FROM memory_event_participants WHERE entity_id=? ORDER BY event_id DESC", new String[]{entityId})) {
-                while (e.moveToNext()) eventIds.add(e.getString(0));
-            }
-            try (Cursor f = db.rawQuery("SELECT id FROM memory_facts WHERE subject_entity_id=? ORDER BY updated_at DESC", new String[]{entityId})) {
-                while (f.moveToNext()) factIds.add(f.getString(0));
-            }
-            try (Cursor o = db.rawQuery("SELECT id FROM memory_observations WHERE subject_entity_id=? ORDER BY updated_at DESC", new String[]{entityId})) {
-                while (o.moveToNext()) observationIds.add(o.getString(0));
-            }
-            out.put("relations", readByType(db, "memory_relations", "relation", relationIds));
-            out.put("events", readByType(db, "memory_events", "event", eventIds));
-            out.put("facts", readByType(db, "memory_facts", "fact", factIds));
-            out.put("observations", readByType(db, "memory_observations", "observation", observationIds));
-            out.put("records", recordsForPerson(db, entityId, relationIds, eventIds, factIds, observationIds));
-            return out;
+            for(String id:events)addPersonEvidence(db,records,"event",id);
+            for(String id:facts)addPersonEvidence(db,records,"fact",id);
+            for(String id:observations)addPersonEvidence(db,records,"observation",id);
+            return out.put("aliases",new JSONArray(aliases)).put("evidence",evidence)
+                .put("relations",visibleRelations).put("events",readByType(db,"memory_events","event",new ArrayList<>(events)))
+                .put("facts",readByType(db,"memory_facts","fact",new ArrayList<>(facts)))
+                .put("observations",readByType(db,"memory_observations","observation",new ArrayList<>(observations)))
+                .put("records",new JSONArray(records.values()));
         }
     }
 
-    private static JSONArray recordsForPerson(SQLiteDatabase db, String entityId, List<String> relationIds, List<String> eventIds, List<String> factIds, List<String> observationIds) throws Exception {
-        Map<String, JSONObject> rows = new LinkedHashMap<>();
-        addPersonEvidence(db, rows, "entity", entityId);
-        for (String id : relationIds) addPersonEvidence(db, rows, "relation", id);
-        for (String id : eventIds) addPersonEvidence(db, rows, "event", id);
-        for (String id : factIds) addPersonEvidence(db, rows, "fact", id);
-        for (String id : observationIds) addPersonEvidence(db, rows, "observation", id);
-        return new JSONArray(rows.values());
+    private static void collectIds(SQLiteDatabase db,Set<String> out,String query,String... arguments){
+        try(Cursor rows=db.rawQuery(query,arguments)){while(rows.moveToNext())out.add(rows.getString(0));}
+    }
+
+    private static boolean projectRelation(LifePeople people,JSONObject edge,Set<String> keys) throws Exception {
+        String from=people.id(edge.optString("fromEntityId")),to=people.id(edge.optString("toEntityId"));
+        if(from.isEmpty()||to.isEmpty()||from.equals(to)||isSharedActivity(edge.optString("predicate")))return false;
+        String key=from+"|"+to+"|"+LifeKnowledgeIndex.normalize(edge.optString("predicate"));
+        if(!keys.add(key))return false;
+        edge.put("fromEntityId",from).put("toEntityId",to).put("fromName",people.name(from)).put("toName",people.name(to));
+        return true;
     }
 
     private static void addPersonEvidence(SQLiteDatabase db, Map<String, JSONObject> rows, String type, String id) throws Exception {
@@ -413,46 +429,55 @@ public final class LifeMemoryStore {
 
     public static JSONObject graph(SQLiteDatabase db) throws Exception {
         create(db);
-        JSONArray nodes = new JSONArray(), edges = new JSONArray();
-        try (Cursor rows = db.rawQuery("SELECT id,kind,name,payload FROM memory_entities WHERE status='active' ORDER BY name", null)) {
-            while (rows.moveToNext()) {
-                JSONArray evidence = evidenceForTarget(db, "entity", rows.getString(0));
-                if (evidence.length() == 0) continue;
-                nodes.put(new JSONObject(rows.getString(3)).put("kind", rows.getString(1)).put("evidenceCount", evidence.length()));
+        LifePeople people=LifePeople.load(db);
+        Map<String,Integer> counts=new LinkedHashMap<>();
+        JSONArray nodes=new JSONArray(),edges=new JSONArray();
+        Set<String> relationKeys=new HashSet<>();
+        try(Cursor rows=db.rawQuery("SELECT id FROM memory_entities WHERE status='active' AND kind='person' ORDER BY name",null)){
+            while(rows.moveToNext()){
+                String raw=rows.getString(0),id=people.id(raw);
+                if(id.isEmpty())continue;
+                int count=evidenceForTarget(db,"entity",raw).length();
+                if(count>0)counts.merge(id,count,Integer::sum);
             }
         }
-        try (Cursor rows = db.rawQuery("SELECT payload FROM memory_relations WHERE lifecycle IN ('active','candidate') ORDER BY updated_at DESC", null)) {
-            while (rows.moveToNext()) {
-                JSONObject edge = new JSONObject(rows.getString(0));
-                if (isSharedActivity(edge.optString("predicate"))) continue;
-                edge.put("fromName", entityName(db, edge.optString("fromEntityId")));
-                edge.put("toName", entityName(db, edge.optString("toEntityId")));
-                edge.put("kind", "relation");
-                edge.put("evidence", evidenceForTarget(db, "relation", edge.optString("id")));
-                edges.put(edge);
+        for(Map.Entry<String,Integer> entry:counts.entrySet())nodes.put(new JSONObject().put("id",entry.getKey())
+            .put("kind","person").put("name",people.name(entry.getKey())).put("evidenceCount",entry.getValue()));
+        try(Cursor rows=db.rawQuery("SELECT payload FROM memory_relations WHERE lifecycle IN ('active','candidate') "
+            +"ORDER BY CASE WHEN confirmation='ai_candidate' THEN 1 ELSE 0 END,updated_at DESC",null)){
+            while(rows.moveToNext()){
+                JSONObject edge=new JSONObject(rows.getString(0));
+                if(!projectRelation(people,edge,relationKeys))continue;
+                String from=edge.getString("fromEntityId"),to=edge.getString("toEntityId");
+                if(!counts.containsKey(from)||!counts.containsKey(to))continue;
+                edges.put(edge.put("kind","relation").put("evidence",evidenceForTarget(db,"relation",edge.optString("id"))));
             }
         }
-        try (Cursor rows = db.rawQuery(
-            "SELECT e.id,e.payload FROM memory_events e WHERE "
-                + "(SELECT COUNT(*) FROM memory_event_participants p WHERE p.event_id=e.id)>=2 "
-                + "ORDER BY e.updated_at DESC LIMIT 120", null
-        )) {
-            while (rows.moveToNext()) {
-                JSONObject event = new JSONObject(rows.getString(1));
-                JSONArray participants = participants(db, event.getString("id"));
-                for (int i = 0; i < participants.length(); i++) for (int j = i + 1; j < participants.length(); j++) {
-                    JSONObject a = participants.getJSONObject(i), b = participants.getJSONObject(j);
-                    if (a.getString("entityId").equals(b.getString("entityId"))) continue;
-                    edges.put(new JSONObject().put("kind", "event").put("id", "event:" + event.getString("id") + ":" + i + ":" + j)
-                        .put("fromEntityId", a.getString("entityId")).put("toEntityId", b.getString("entityId"))
-                        .put("fromName", a.optString("name")).put("toName", b.optString("name"))
-                        .put("predicate", event.optString("title", "共同事件")).put("label", event.optString("title", "共同事件"))
-                        .put("localDate", event.optString("localDate", ""))
-                        .put("evidence", evidenceForTarget(db, "event", event.getString("id"))));
+        try(Cursor rows=db.rawQuery(
+            "SELECT e.id,e.payload FROM memory_events e WHERE e.confirmation NOT IN ('ai_candidate') AND "
+                +"(SELECT COUNT(*) FROM memory_event_participants p WHERE p.event_id=e.id)>=2 "
+                +"ORDER BY e.updated_at DESC LIMIT 120",null)){
+            while(rows.moveToNext()){
+                JSONObject event=new JSONObject(rows.getString(1));
+                JSONArray participants=participants(db,event.getString("id"));
+                Set<String> matched=new LinkedHashSet<>();
+                for(int i=0;i<participants.length();i++){
+                    String id=people.id(participants.getJSONObject(i).getString("entityId"));
+                    if(counts.containsKey(id))matched.add(id);
+                }
+                List<String> ids=new ArrayList<>(matched);
+                for(int i=0;i<ids.size();i++)for(int j=i+1;j<ids.size();j++){
+                    String from=ids.get(i),to=ids.get(j);
+                    edges.put(new JSONObject().put("kind","event").put("id","event:"+event.getString("id")+":"+i+":"+j)
+                        .put("fromEntityId",from).put("toEntityId",to)
+                        .put("fromName",people.name(from)).put("toName",people.name(to))
+                        .put("predicate",event.optString("title","共同事件")).put("label",event.optString("title","共同事件"))
+                        .put("localDate",event.optString("localDate",""))
+                        .put("evidence",evidenceForTarget(db,"event",event.getString("id"))));
                 }
             }
         }
-        return new JSONObject().put("nodes", nodes).put("edges", edges);
+        return new JSONObject().put("nodes",nodes).put("edges",edges);
     }
 
     public static JSONObject search(SQLiteDatabase db, JSONObject p) throws Exception {
@@ -478,6 +503,8 @@ public final class LifeMemoryStore {
         String needle = LifeKnowledgeIndex.normalize(query + " " + String.join(" ", terms));
         JSONObject knowledge = LifeKnowledgeIndex.search(db, terms, limit);
         List<JSONObject> memory = new ArrayList<>();
+        LifePeople people=LifePeople.load(db);
+        Set<String> projectedRelations=new HashSet<>();
         int memoryTotal = 0;
         String[][] memoryTypes = {
             {"memory_entities", "entity"}, {"memory_facts", "fact"}, {"memory_events", "event"},
@@ -487,7 +514,8 @@ public final class LifeMemoryStore {
             try (Cursor rows = db.rawQuery("SELECT payload FROM " + memoryType[0], null)) {
                 while (rows.moveToNext()) {
                     JSONObject item = new JSONObject(rows.getString(0));
-                    if ("relation".equals(memoryType[1]) && isSharedActivity(item.optString("predicate"))) continue;
+                    if ("entity".equals(memoryType[1])&&"person".equals(item.optString("kind"))&&people.id(item.optString("id")).isEmpty())continue;
+                    if ("relation".equals(memoryType[1]) && !projectRelation(people,item,projectedRelations))continue;
                     if (!dateStart.isEmpty() || !dateEnd.isEmpty()) {
                         if (!Arrays.asList("entity", "fact").contains(memoryType[1])
                             && !withinDate(item, memoryType[1], dateStart, dateEnd)) continue;
@@ -597,7 +625,7 @@ public final class LifeMemoryStore {
         }
         String type = sourceType.substring(7);
         if (!Arrays.asList("entity", "fact", "event", "relation", "observation").contains(type)) throw new Exception("不支持的记忆来源");
-        if ("entity".equals(type)) {
+        if ("entity".equals(type) && !LifePeople.load(db).id(sourceId).isEmpty()) {
             JSONObject profile = personProfile(db, sourceId);
             StringBuilder summary = new StringBuilder();
             JSONArray facts = profile.optJSONArray("facts"), events = profile.optJSONArray("events");
@@ -633,6 +661,22 @@ public final class LifeMemoryStore {
         if (body.isEmpty()) body = item.optString("objectText");
         if (body.isEmpty()) body = item.optString("label");
         if (body.isEmpty()) body = item.optString("predicate");
+        if("event".equals(type)){
+            JSONArray evidence=item.optJSONArray("evidence");
+            Map<String,String> related=new LinkedHashMap<>();
+            Set<String> sources=new HashSet<>();
+            if(evidence!=null)for(int i=0;i<evidence.length();i++){
+                String recordId=evidence.getJSONObject(i).optString("recordId");
+                if(recordId.isEmpty()||!sources.add(recordId))continue;
+                JSONObject capture=LifeCaptureStore.details(db,recordId);
+                if(capture==null)continue;
+                JSONArray links=capture.getJSONArray("related");
+                for(int j=0;j<links.length()&&related.size()<5;j++){
+                    JSONObject link=links.getJSONObject(j);related.putIfAbsent(link.optString("id"),link.optString("title"));
+                }
+            }
+            if(!related.isEmpty())body+="\n可能相关的生活记录（用于回看，同行者和经过待核对）："+String.join("、",related.values());
+        }
         item.put("sourceType", sourceType).put("sourceId", sourceId).put("id", "memory:" + type + ":" + sourceId)
             .put("version", item.optLong("updatedAt", 0)).put("title", title).put("text", body);
         return item;

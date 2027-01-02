@@ -224,11 +224,11 @@ public class MainActivity extends Activity {
     private final Runnable photoChanged=()->{try{if(MainActivity.this.loaded&&TrackPhotos.enabled(this))event("trackPhotos",new JSONObject());}catch(Exception ignored){}};
     private byte[] exportBytes;
     private String pickKind = "attachment", pickRecordId="";
-    private volatile String imageExportId="";
+    private volatile String imageExportId="",captureExportId="";
     private final java.util.concurrent.atomic.AtomicBoolean imageExportBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private boolean loaded;
     private Intent pendingShare;
-    private static final int PICK = 10, EXPORT = 11, PICK_MAP=12, EXPORT_TRACK_FEEDBACK=13, PICK_ROADS=14, EXPORT_IMAGE=15, EXPORT_ANALYSIS=17, EXPORT_WIKI_DIAGNOSTIC=18;
+    private static final int PICK = 10, EXPORT = 11, PICK_MAP=12, EXPORT_TRACK_FEEDBACK=13, PICK_ROADS=14, EXPORT_IMAGE=15, EXPORT_ANALYSIS=17, EXPORT_WIKI_DIAGNOSTIC=18, EXPORT_CAPTURE_FILE=19;
     private final java.util.concurrent.atomic.AtomicBoolean feedbackBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean feedbackRunning=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile JSONObject feedbackStatus=new JSONObject();
@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         startupTrackingPending=state==null||!processMainCreated;
         processMainCreated=true;
         if(state!=null){pendingTrackStart=state.getBoolean("pendingTrackStart");pendingTrackAutomatic=state.getBoolean("pendingTrackAutomatic");}
-        if(state!=null){pickKind=state.getString("pickKind","attachment");pickRecordId=state.getString("pickRecordId","");imageExportId=state.getString("imageExportId","");}
+        if(state!=null){pickKind=state.getString("pickKind","attachment");pickRecordId=state.getString("pickRecordId","");imageExportId=state.getString("imageExportId","");captureExportId=state.getString("captureExportId","");}
         // Allow user-initiated system screenshots; never capture or upload the screen ourselves.
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store = new Store();
@@ -378,6 +378,8 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==244){try{event("notice",new JSONObject().put("message",TrackingService.precise(this)
+            ?"已允许生活记录读取前台定位":"本次未开启精确定位，仍可记录"));}catch(Exception ignored){}return;}
         if(request==243){observePhotos();try{event("trackPhotos",TrackPhotos.status(this));}catch(Exception ignored){}return;}
         if(request==240&&pendingTrackStart){boolean automatic=pendingTrackAutomatic;pendingTrackStart=false;if(TrackingService.precise(this))startTrackingUI(automatic);else TrackingService.prefs(this).edit().putString("message","未获得精确定位权限，未开始记录；可在轨迹页继续授权").apply();}
         if(request==241&&pendingTrackStart){pendingTrackStart=false;startTrackingService();}
@@ -504,6 +506,40 @@ public class MainActivity extends Activity {
             case "personalKnowledgeRead": return PersonalKnowledgeStore.read(store.getReadableDatabase());
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "memoryRecordDetails": return LifeMemoryStore.recordDetails(store.getReadableDatabase(),p.getString("recordId"));
+            case "lifeCaptureContext": return LifeCaptureStore.context(this,store.getWritableDatabase(),p,activityResumed);
+            case "lifeCaptureFiles": return LifeCaptureStore.archive(this,p.getJSONArray("files"));
+            case "lifeCaptureLocationPermission": {
+                main.post(()->{
+                    if(!activityResumed)return;
+                    if(!TrackingService.precise(this))requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},244);
+                    else try{event("notice",new JSONObject().put("message","生活记录已可读取前台定位"));}catch(Exception ignored){}
+                });
+                return true;
+            }
+            case "exportLifeCaptureFile": {
+                JSONObject record=store.record(p.getString("recordId"));
+                JSONObject capture=record==null?null:record.optJSONObject("capture");
+                JSONArray files=capture==null?null:capture.optJSONArray("files");
+                String id=p.getString("fileId"),name=null;
+                if(files!=null)for(int i=0;i<files.length();i++){
+                    JSONObject file=files.getJSONObject(i);
+                    if(id.equals(file.optString("id")))name=file.optString("name","附件");
+                }
+                if(name==null||!LifeCaptureStore.file(this,id).isFile())throw new Exception("记录的原附件当前无法读取");
+                synchronized(this){
+                    if(!captureExportId.isEmpty())throw new Exception("请先完成当前附件导出");
+                    captureExportId=id;
+                }
+                final String filename=name;
+                main.post(()->{
+                    try{
+                        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/octet-stream");
+                        intent.putExtra(Intent.EXTRA_TITLE,filename);startActivityForResult(intent,EXPORT_CAPTURE_FILE);
+                    }catch(Exception error){captureExportId="";try{event("notice",new JSONObject().put("message","无法打开附件保存位置"));}catch(Exception ignored){}}
+                });
+                return true;
+            }
             case "queueRelationshipClarification": {
                 LifeMemoryExtraction.queueRelationshipReply(store.getWritableDatabase(),p.getString("questionId"),p.getString("messageId"));
                 WikiBackgroundService.schedule(this);return true;
@@ -790,7 +826,7 @@ public class MainActivity extends Activity {
                 while(c.moveToNext()){JSONObject other=new JSONObject(c.getString(0));if("learning".equals(r.optString("type"))&&!r.optString("recordCollection").equals(other.optString("recordCollection","notes")))continue;if("work".equals(r.getString("type"))){if((r.optBoolean("attendance")||other.optBoolean("attendance"))?r.optString("date").equals(other.optString("date")):r.optString("workStart").equals(other.optString("workStart")))return true;}else if("work_note".equals(r.getString("type"))){if(r.optString("note").trim().equals(other.optString("note").trim()))return true;}else if(norm(r.optString("title")).equals(norm(other.optString("title")))&&norm(r.optString("platform")).equals(norm(other.optString("platform"))))return true;}
             }return false;
         }
-        synchronized JSONObject save(JSONObject r,boolean allow) throws Exception {SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{String sourceId=r.optString("_sourceMessageId");r.remove("_sourceMessageId");JSONObject saved=saveImpl(r,allow);if(!sourceId.isEmpty()){LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);LifeMemoryExtraction.preferMessageSource(db,saved.getString("id"),sourceId);}if(own)db.setTransactionSuccessful();return saved;}finally{if(own)db.endTransaction();}}
+        synchronized JSONObject save(JSONObject r,boolean allow) throws Exception {SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{String sourceId=r.optString("_sourceMessageId");r.remove("_sourceMessageId");JSONObject saved=saveImpl(r,allow);if(!sourceId.isEmpty()){LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);if(!saved.has("capture"))LifeMemoryExtraction.preferMessageSource(db,saved.getString("id"),sourceId);}if(own)db.setTransactionSuccessful();return saved;}finally{if(own)db.endTransaction();}}
         synchronized JSONObject studyTimer(JSONObject p)throws Exception{JSONObject result=StudyTimerStore.execute(getWritableDatabase(),p,MeditationStore.clock(MainActivity.this));if(result.has("draft")){JSONObject draft=result.getJSONObject("draft"),existing=record(draft.getString("id"));result.put("draft",existing!=null?existing:DocumentDrafts.seed(MainActivity.this,draft).getJSONObject("record"));result.put("committed",existing!=null);}return result;}
         synchronized JSONObject saveDocument(JSONObject r,boolean allow,Long expected)throws Exception{RecordIndex.requireFull(r);RecordCollections.normalize(r);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{JSONObject current=record(r.getString("id"));if(expected==null?current!=null:current==null||current.optLong("updatedAt")!=expected)throw new Exception("记录已变化，草稿已保留；请重新打开最新记录后合并，未覆盖原文");if(!r.optString("type").matches("learning|work_note|idea|experience|creation|xinyi")||!RecordMedia.hasBody(r.optString("note")))throw new Exception("请填写文字正文，图片不能代替正文");if(current!=null&&!current.getString("type").equals(r.getString("type")))throw new Exception("不能更换记录类型");String sourceId=r.optString("_sourceMessageId");r.remove("_sourceMessageId");JSONObject saved=saveImpl(r,allow);if(!sourceId.isEmpty())LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);db.setTransactionSuccessful();return saved;}finally{db.endTransaction();}}
         private JSONObject articleExisting(JSONObject s)throws Exception {
@@ -892,7 +928,7 @@ public class MainActivity extends Activity {
             }
             JSONObject previous=record(id);if(!r.has("createdAt"))r.put("createdAt",System.currentTimeMillis());r.put("updatedAt",Math.max(System.currentTimeMillis(),previous==null?0:previous.optLong("updatedAt")+1));
             android.content.ContentValues values=new android.content.ContentValues();values.put("id",id);values.put("type",type);values.put("date",date);values.put("title",title);values.put("platform",r.optString("platform"));values.put("payload",r.toString());
-            if(getWritableDatabase().insertWithOnConflict("records",null,values,SQLiteDatabase.CONFLICT_REPLACE)==-1)throw new Exception("记录写入失败");invalidateWikiJobs(db,id);db.delete("wiki_classification_jobs","id=?",new String[]{id});LifeMemoryExtraction.onRecordSaved(db,r,previous!=null);if(!type.equals("creation")&&!type.equals("xinyi"))WikiAutomation.enqueue(getWritableDatabase(),id,r.getLong("updatedAt"),"upsert");else db.delete("wiki_queue","id=?",new String[]{id});WikiClassificationService.schedule(MainActivity.this);WorkLogMigration.split(db,r);return r;
+            if(getWritableDatabase().insertWithOnConflict("records",null,values,SQLiteDatabase.CONFLICT_REPLACE)==-1)throw new Exception("记录写入失败");invalidateWikiJobs(db,id);db.delete("wiki_classification_jobs","id=?",new String[]{id});LifeCaptureStore.index(db,r);LifeMemoryExtraction.onRecordSaved(db,r,previous!=null);if(!type.equals("creation")&&!type.equals("xinyi"))WikiAutomation.enqueue(getWritableDatabase(),id,r.getLong("updatedAt"),"upsert");else db.delete("wiki_queue","id=?",new String[]{id});WikiClassificationService.schedule(MainActivity.this);WorkLogMigration.split(db,r);return r;
         }
         private JSONObject record(String id)throws Exception{try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM records WHERE id=?",new String[]{id})){return c.moveToFirst()?new JSONObject(c.getString(0)):null;}}
         private void invalidateWikiJobs(SQLiteDatabase db,String source)throws Exception{java.util.ArrayList<String> ids=new java.util.ArrayList<>();try(Cursor c=db.rawQuery("SELECT id,payload FROM wiki_jobs",null)){while(c.moveToNext()){JSONObject versions=new JSONObject(c.getString(1)).optJSONObject("versions");if(versions!=null&&versions.has(source))ids.add(c.getString(0));}}for(String id:ids)db.delete("wiki_jobs","id=?",new String[]{id});}
@@ -903,7 +939,7 @@ public class MainActivity extends Activity {
         synchronized int ackWikiQueue(JSONArray jobs)throws Exception{return WikiAutomation.acknowledge(getWritableDatabase(),jobs);}
         synchronized JSONArray assignTopics(JSONArray items)throws Exception{return WikiAutomation.assign(getWritableDatabase(),items);}
         synchronized int backfillWiki()throws Exception{return WikiAutomation.backfill(getWritableDatabase());}
-        synchronized boolean deleteRecord(String id)throws Exception{SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{JSONObject before=record(id);if(before!=null){StudyAssessmentStore.delete(db,id);ReaderChatStore.delete(db,id);db.delete("records","id=?",new String[]{id});db.delete("quant_label_jobs","id=?",new String[]{id});InformationUnits.delete(db,id);LifeMemoryStore.deleteForRecord(db,id);invalidateWikiJobs(db,id);if(!before.optString("type").equals("creation")&&!before.optString("type").equals("xinyi"))WikiAutomation.enqueue(db,id,Math.max(System.currentTimeMillis(),before.optLong("updatedAt")+1),"delete");else db.delete("wiki_queue","id=?",new String[]{id});}if(own)db.setTransactionSuccessful();WikiBackgroundService.schedule(MainActivity.this);return true;}finally{if(own)db.endTransaction();}}
+        synchronized boolean deleteRecord(String id)throws Exception{SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{JSONObject before=record(id);if(before!=null){StudyAssessmentStore.delete(db,id);ReaderChatStore.delete(db,id);db.delete("records","id=?",new String[]{id});db.delete("quant_label_jobs","id=?",new String[]{id});InformationUnits.delete(db,id);LifeMemoryStore.deleteForRecord(db,id);db.delete("life_capture_records","record_id=?",new String[]{id});invalidateWikiJobs(db,id);if(!before.optString("type").equals("creation")&&!before.optString("type").equals("xinyi"))WikiAutomation.enqueue(db,id,Math.max(System.currentTimeMillis(),before.optLong("updatedAt")+1),"delete");else db.delete("wiki_queue","id=?",new String[]{id});}if(own)db.setTransactionSuccessful();WikiBackgroundService.schedule(MainActivity.this);return true;}finally{if(own)db.endTransaction();}}
         synchronized Object applyAction(JSONObject action)throws Exception{SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{String id=action.getString("recordId"),kind=action.getString("kind");JSONObject current=record(id);if(current==null||current.optLong("updatedAt")!=action.getLong("expectedVersion"))throw new Exception("记录已被修改或删除，请重新检索并确认，未覆盖新数据");Object result;if(kind.equals("delete"))result=deleteRecord(id);else if(kind.equals("update")){JSONObject incoming=action.optJSONObject("patch");if(incoming==null){incoming=action.getJSONObject("record");if(!id.equals(incoming.getString("id"))||!current.getString("type").equals(incoming.getString("type")))throw new Exception("更新不能更换记录编号或类型");}JSONArray clear=action.optJSONArray("clearFields");for(String k:new String[]{"title","date","platform","contentType","tags","note","url","durationMinutes","occurredAt","workStart","workEnd","breaks"})if(incoming.has(k)){boolean explicit=false;if(clear!=null)for(int i=0;i<clear.length();i++)if(k.equals(clear.optString(i)))explicit=true;if(k.equals("note")&&!current.optString(k).isEmpty()&&(incoming.isNull(k)||incoming.optString(k).isEmpty())&&!explicit)continue;current.put(k,incoming.get(k));}result=save(current,false);}else throw new Exception("不允许的记录操作");db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
         synchronized void saveMessage(JSONObject m)throws Exception{ChatStore.message(getWritableDatabase(),MainActivity.this,m);}
     }
@@ -957,6 +993,20 @@ public class MainActivity extends Activity {
         }
         if(request==20){if(result==RESULT_OK)try{event("articleReady",new JSONObject());}catch(Exception ignored){}return;}
         if(request==16){if(result==RESULT_OK)tasks.execute(()->{try{JSONObject s=FeishuImport.pending(this);if(s!=null)event("feishuReady",store.feishuPreview(s));}catch(Exception ex){try{event("notice",new JSONObject().put("message",cleanError(ex)));}catch(Exception ignored){}}});return;}
+        if(request==EXPORT_CAPTURE_FILE){
+            String id=captureExportId;captureExportId="";
+            Uri destination=data==null?null:data.getData();
+            if(result!=RESULT_OK||destination==null||id.isEmpty())return;
+            tasks.execute(()->{
+                try(java.io.InputStream in=new java.io.FileInputStream(LifeCaptureStore.file(this,id));
+                    java.io.OutputStream out=getContentResolver().openOutputStream(destination)){
+                    if(out==null)throw new Exception("无法写入所选位置");
+                    byte[] buffer=new byte[16384];for(int n;(n=in.read(buffer))!=-1;)out.write(buffer,0,n);
+                    event("notice",new JSONObject().put("message","原附件已保存"));
+                }catch(Exception error){try{event("notice",new JSONObject().put("message",cleanError(error)));}catch(Exception ignored){}}
+            });
+            return;
+        }
         if(request==EXPORT_IMAGE){String imageId=imageExportId;imageExportId="";Uri destination=data==null?null:data.getData();
             if(result!=RESULT_OK||destination==null){try{event("notice",new JSONObject().put("message","已取消图片保存"));}catch(Exception ignored){}return;}
             tasks.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){RecordImageExport.write(this,imageId,out);event("notice",new JSONObject().put("message","图片已保存到所选位置"));}catch(Exception ex){try{event("notice",new JSONObject().put("message","图片保存失败："+cleanError(ex)));}catch(Exception ignored){}}});return;
@@ -1001,7 +1051,7 @@ public class MainActivity extends Activity {
         if(request==PICK_MAP){tasks.execute(()->{try{OfflineMap.importFile(this,uri);event("offlineMap",new JSONObject().put("message","离线地图已导入，不影响轨迹记录"));}catch(Exception e){try{event("notice",new JSONObject().put("message","地图导入失败："+cleanError(e)));}catch(Exception ignored){}}});}
         if(request==EXPORT){tasks.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri)){out.write(exportBytes);JSONObject o=new JSONObject();o.put("message",exportLabel);event("notice",o);}catch(Exception e){try{JSONObject o=new JSONObject();o.put("message","导出失败："+cleanError(e));event("notice",o);}catch(Exception ignored){}}});}
     }
-    @Override protected void onSaveInstanceState(Bundle out){out.putBoolean("pendingTrackStart",pendingTrackStart);out.putBoolean("pendingTrackAutomatic",pendingTrackAutomatic);out.putString("pickKind",pickKind);out.putString("pickRecordId",pickRecordId);out.putString("imageExportId",imageExportId);super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){out.putBoolean("pendingTrackStart",pendingTrackStart);out.putBoolean("pendingTrackAutomatic",pendingTrackAutomatic);out.putString("pickKind",pickKind);out.putString("pickRecordId",pickRecordId);out.putString("imageExportId",imageExportId);out.putString("captureExportId",captureExportId);super.onSaveInstanceState(out);}
     private String attachmentName(Uri uri) {
         String name=uri.getLastPathSegment()==null?"附件":uri.getLastPathSegment();
         try(Cursor cursor=getContentResolver().query(uri,null,null,null,null)) {

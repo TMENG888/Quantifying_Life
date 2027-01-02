@@ -186,7 +186,20 @@ public final class LifeMemoryExtraction {
         int end = Math.min(note.length(), offset + CHUNK);
         if (end < note.length() && Character.isHighSurrogate(note.charAt(end - 1))) end--;
         String chunk = note.substring(offset, end);
-        JSONArray sources = QwenLabels.sources(chunk, offset);
+        JSONObject capture=record.optJSONObject("capture");
+        JSONArray sources;
+        if(capture!=null){
+            String original=capture.optString("statement");
+            int userEnd=note.startsWith(original)?original.length():0;
+            int boundary=Math.min(chunk.length(),Math.max(0,userEnd-offset));
+            sources=QwenLabels.sources(chunk.substring(0,boundary),offset);
+            JSONArray observationSpans=QwenLabels.sources(chunk.substring(boundary),offset+boundary);
+            for(int i=0;i<observationSpans.length();i++)sources.put(observationSpans.get(i));
+            for(int i=0;i<sources.length();i++){
+                JSONObject span=sources.getJSONObject(i);
+                span.put("origin",span.optInt("end")<=userEnd?"user_statement":"model_attachment_observation");
+            }
+        }else sources=QwenLabels.sources(chunk,offset);
         JSONObject input = new JSONObject()
             .put("recordId", record.getString("id"))
             .put("sourceKind", record.optString("_sourceKind", "record"))
@@ -203,9 +216,12 @@ public final class LifeMemoryExtraction {
             .put("chunkIndex", chunkIndex)
             .put("offset", offset)
             .put("totalCharacters", note.length());
+        if(capture!=null)input.put("captureRecordedAt",capture.optLong("at"));
         JSONObject clarification = relationshipContext(db, record.optString("_messageId"));
         if (clarification != null) input.put("relationshipContext", clarification);
         String instructions = prompt();
+        if(capture!=null)instructions+=" 生活随笔有用户原话和 AI 附件观察。只有 user_statement 能证明人物、参与者、关系和事实。"
+            +"附件观察可支持待确认的事件或观察；不从画面猜名字、地点或同行者。captureRecordedAt 是记录时刻，不是拍摄时间。";
         if (clarification != null) instructions +=
             " 这是用户对一条人物关系追问的答复。relationshipContext 仅用于消解上一条随笔和问题中的指代；"
                 + "只提取答复实际确认的人物与明确关系，全部证据必须来自本轮答复。"
@@ -235,6 +251,7 @@ public final class LifeMemoryExtraction {
             .put("entities", new JSONArray()).put("relationships", new JSONArray())
             .put("events", new JSONArray()).put("facts", new JSONArray())
             .put("observations", new JSONArray()).put("spans", new JSONArray());
+        if(capture!=null)filterCaptureEvidence(result,sources);
         accumulate(accumulated, result, sources, chunkIndex);
         if (end < note.length()) {
             payload.put("offset", end).put("chunkIndex", chunkIndex + 1).put("accumulated", accumulated);
@@ -248,6 +265,36 @@ public final class LifeMemoryExtraction {
             return;
         }
         commit(db, record, job, accumulated);
+    }
+
+    private static void filterCaptureEvidence(JSONObject result,JSONArray sources) throws Exception {
+        Set<String> statements=new HashSet<>();
+        StringBuilder namedSource=new StringBuilder();
+        for(int i=0;i<sources.length();i++){
+            JSONObject source=sources.getJSONObject(i);
+            if("user_statement".equals(source.optString("origin"))){
+                statements.add(source.optString("id"));namedSource.append(source.optString("text")).append(' ');
+            }
+        }
+        for(String field:Arrays.asList("entities","relationships","facts","events","observations")){
+            JSONArray list=result.optJSONArray(field),keep=new JSONArray();
+            if(list==null)continue;
+            for(int i=0;i<list.length();i++){
+                JSONObject item=list.getJSONObject(i);JSONArray evidence=item.optJSONArray("evidence");
+                boolean human=evidence!=null&&evidence.length()>0;
+                if(human)for(int j=0;j<evidence.length();j++)human&=statements.contains(evidence.optString(j));
+                if(field.equals("entities")&&"person".equals(item.optString("kind"))
+                    &&(!human||!namedSource.toString().contains(item.optString("name"))))continue;
+                if((field.equals("relationships")||field.equals("facts"))&&!human)continue;
+                if(!human){
+                    item.put("modality","ai_inference");
+                    if(field.equals("events"))item.put("participants",new JSONArray());
+                    if(field.equals("observations"))continue;
+                }
+                keep.put(item);
+            }
+            result.put(field,keep);
+        }
     }
 
     private static JSONObject relationshipContext(SQLiteDatabase db, String replyId) throws Exception {
@@ -271,7 +318,7 @@ public final class LifeMemoryExtraction {
             + "用户明确写到的关系用 user_explicit，用户观察到互动用 user_observation，推测只能标 ai_inference。ai_inference 永远不会直接成为确认事实。"
             + "每条派生信息必须有 evidence 数组，元素只能选择 sources 中真实存在的 id。不得写起止位置，不得抄造原文。"
             + "人物、地点、组织使用 kind=person/place/organization/other。entities 的 ref 是本段临时编号。已有实体优先复用 existingEntities 中的 id。"
-            + "relationships 的 from/to 和 events 的 participants 可以引用实体 ref、已有 id 或 self；self 仅指用户本人，明确由用户参与的事件或“我哥”等明确相对于用户的关系应使用 self；不要为第一人称另建实体。facts 的 subjectRef 使用实体 ref、已有 id 或 self。"
+            + "relationships 的 from/to 和 events 的 participants 可以引用实体 ref、已有 id 或 self；self 仅指用户本人，明确由用户参与的事件或“我哥”等明确相对于用户的关系应使用 self；不要为第一人称另建实体。人物必须是确有身份的人。无法指代到具体人时，“老师/同学”等称谓留在原文；全名旁的老师、教授等是称谓，不是另一个人物。课程、赛事、地点、文件名或图标题不能当人物；活动和课程内容放到 events、facts 或 observations 中。facts 的 subjectRef 使用实体 ref、已有 id 或 self。"
             + "时间必须同时保留 raw 原文表达、可确定的 start/end（ISO 日期或日期时间）和 precision=instant/day/week/month/season/year/unknown。"
             + "今天、昨天、上周等相对时间可以给出 raw，程序会按提供的相对时间基准解析；不确定时不要编造具体日期。"
             + "facts 用 predicate 表示稳定谓词，objectText 为值，change=assert/correct/end。observations 用于有范围的情绪、行为和状态。"
@@ -449,10 +496,25 @@ public final class LifeMemoryExtraction {
 
     private static String resolveEntity(SQLiteDatabase db, JSONObject item) throws Exception {
         String existing = item.optString("existingId");
-        if (!existing.isEmpty() && entityExists(db, existing)) return existing;
         String kind = item.optString("kind", "other"), name = item.optString("name").trim();
-        if (name.isEmpty()) return "";
-        String normalized = LifeKnowledgeIndex.normalize(name);
+        if (name.isEmpty()||"person".equals(kind)&&!LifePeople.usable(name)) return "";
+        String normalized = "person".equals(kind)?LifePeople.identity(name):LifeKnowledgeIndex.normalize(name);
+        if(!"person".equals(kind)&&!existing.isEmpty()&&entityExists(db,existing))return existing;
+        if("person".equals(kind)){
+            LifePeople people=LifePeople.load(db);
+            Set<String> matches=new LinkedHashSet<>();
+            try(Cursor peopleRows=db.rawQuery("SELECT id,name FROM memory_entities WHERE kind='person' AND status='active'",null)){
+                while(peopleRows.moveToNext()){
+                    String id=people.id(peopleRows.getString(0));
+                    if(!id.isEmpty()&&normalized.equals(LifePeople.identity(peopleRows.getString(1))))matches.add(id);
+                }
+            }
+            if(matches.size()==1){
+                String match=matches.iterator().next();addAlias(db,match,name);
+                return match;
+            }
+            if(matches.size()>1)return "";
+        }
         try (Cursor row = db.rawQuery(
             "SELECT a.entity_id FROM memory_entity_aliases a JOIN memory_entities e ON e.id=a.entity_id "
                 + "WHERE a.normalized_alias=? AND e.kind=? AND e.status='active' GROUP BY a.entity_id LIMIT 2",
@@ -542,6 +604,7 @@ public final class LifeMemoryExtraction {
 
     private static String resolveRef(SQLiteDatabase db, Map<String, String> entityMap, String ref) throws Exception {
         if (ref == null || ref.isEmpty()) return "";
+        if ("self".equals(ref)&&entityExists(db,SELF))return SELF;
         String mapped = entityMap.get(ref);
         if (mapped != null && !mapped.isEmpty()) return mapped;
         return entityExists(db, ref) ? ref : "";
@@ -574,7 +637,7 @@ public final class LifeMemoryExtraction {
         }
         Collections.sort(participantIds);
         String keySource = item.optString("kind") + "|" + LifeKnowledgeIndex.normalize(item.optString("title")) + "|"
-            + time.localStart + "|" + participantIds
+            + time.localStart + ("instant".equals(time.precision)?"|"+time.startAt:"") + "|" + participantIds
             + (time.localStart.isEmpty() ? "|" + record.getString("id") + "|" + time.raw : "");
         String key = LifeMemoryStore.hash(keySource);
         String id = LifeEventDeduplication.canonicalId(db, "evt-" + key.substring(0, 24));
@@ -610,6 +673,9 @@ public final class LifeMemoryExtraction {
         String from = personRef(db, entityMap, item.optString("from"), evidence, now);
         String to = personRef(db, entityMap, item.optString("to"), evidence, now);
         if (from == null || from.isEmpty() || to == null || to.isEmpty() || from.equals(to)) return;
+        LifePeople people=LifePeople.load(db);
+        if(people.id(from).isEmpty()||people.id(to).isEmpty()||people.id(from).equals(people.id(to)))return;
+        from=people.id(from);to=people.id(to);
         String modality = validModality(item.optString("modality")), confirmation = confirmation(modality);
         TimeRange time = resolveTime(item.optJSONObject("time"), record);
         String key = LifeMemoryStore.hash(from + "|" + item.optString("predicate") + "|" + to);
@@ -783,13 +849,15 @@ public final class LifeMemoryExtraction {
         if (start == null) start = relativeStart(raw, anchor, precision);
         LocalDateTime end = parseDateTime(explicitEnd, anchor.toLocalDate());
         if (end == null && start != null) {
-            if ("day".equals(precision) || "instant".equals(precision)) end = start.toLocalDate().atTime(23, 59, 59);
+            if ("instant".equals(precision)) end=start;
+            else if ("day".equals(precision)) end = start.toLocalDate().atTime(23, 59, 59);
             else if ("week".equals(precision)) end = start.toLocalDate().plusDays(6).atTime(23, 59, 59);
             else if ("month".equals(precision)) end = start.toLocalDate().plusMonths(1).minusDays(1).atTime(23, 59, 59);
             else if ("year".equals(precision)) end = start.toLocalDate().plusYears(1).minusDays(1).atTime(23, 59, 59);
             else end = start;
         }
         if (start == null && !raw.isEmpty()) precision = "unknown";
+        if ("instant".equals(precision) && explicitStart.length()==10)precision="day";
         String basis = start == null ? "unknown" : (explicitStart.isEmpty() ? "record_date_relative" : "user_explicit");
         return new TimeRange(raw, precision, basis,
             start == null ? "" : start.toLocalDate().toString(),

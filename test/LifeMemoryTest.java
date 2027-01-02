@@ -70,6 +70,17 @@ public final class LifeMemoryTest extends Instrumentation {
         db.insertOrThrow("messages",null,values);
     }
 
+    void seedLegacyNode(SQLiteDatabase db,String id,String name,String kind,String source) throws Exception {
+        ContentValues values=new ContentValues();
+        values.put("id",id);values.put("kind",kind);values.put("name",name);values.put("normalized_name",name);
+        values.put("status","active");values.put("created_at",System.currentTimeMillis()+1000);values.put("updated_at",System.currentTimeMillis()+1000);
+        values.put("payload",new JSONObject().put("id",id).put("name",name).put("kind",kind).toString());
+        db.insertOrThrow("memory_entities",null,values);
+        db.execSQL("INSERT INTO memory_evidence_links(id,evidence_id,target_type,target_id,role,modality,confirmation,created_at) "
+            +"SELECT ?,evidence_id,target_type,?,role,modality,confirmation,created_at FROM memory_evidence_links "
+            +"WHERE target_type='entity' AND target_id=? LIMIT 1",new Object[]{"legacy-link-"+id,id,source});
+    }
+
     @Override public void onStart() {
         Bundle out = new Bundle();
         SQLiteDatabase db = null;
@@ -179,6 +190,17 @@ public final class LifeMemoryTest extends Instrumentation {
             check(canonical.getJSONArray("evidence").length()==2,"The original citation and both evidence links survive deduplication");
             check(LifeMemoryStore.recordDetails(db,"renamed-event").getJSONArray("events").getJSONObject(0).getString("id")
                 .equals(LifeMemoryStore.recordDetails(db,record1.getString("id")).getJSONArray("events").getJSONObject(0).getString("id")),"Both records point to one event");
+            String actualPerson;
+            try(Cursor rows=db.rawQuery("SELECT id FROM memory_entities WHERE name='小林'",null)){
+                check(rows.moveToFirst(),"The named person exists");actualPerson=rows.getString(0);
+            }
+            seedLegacyNode(db,"legacy-honorific","小林老师","person",actualPerson);
+            seedLegacyNode(db,"legacy-teacher","老师","person",actualPerson);
+            seedLegacyNode(db,"legacy-caption","老师聊天记录截图","person",actualPerson);
+            seedLegacyNode(db,"legacy-place","城东地铁站","place",actualPerson);
+            JSONArray graphPeople=LifeMemoryStore.graph(db).getJSONArray("nodes");
+            check(!graphPeople.toString().contains("legacy-"),"The graph omits generic people, filenames, places and duplicate honorific nodes");
+            check(LifeMemoryStore.personProfile(db,"legacy-honorific").getString("id").equals(actualPerson),"Old profile links open the same named person");
             LifeMemoryStore.deleteForMessage(db, messagePayload.getString("id"));
             try (Cursor evidence = db.rawQuery("SELECT COUNT(*) FROM memory_evidence WHERE message_id=?", new String[]{messagePayload.getString("id")})) {
                 check(evidence.moveToFirst() && evidence.getInt(0) == 0, "Deleting source message removes message evidence");

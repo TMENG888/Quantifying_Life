@@ -1,0 +1,46 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const Capture=require('../app/src/main/assets/life-capture.js');
+const D=require('../app/src/main/assets/domain.js');
+const now=new Date(2026,11,14,20,5),img={id:'a'.repeat(64),name:'本轮照片.jpg'};
+const photo={kind:'image',name:'本轮照片.jpg',data:'data:image/jpeg;base64,AAAA'};
+const user={id:'message-2',chatImages:[img]};
+
+test('photo capture keeps the exact caption and records visual observations separately',async()=>{
+ const text='我在这家店用餐',related=[{id:'valid',sourceId:'older',at:now.getTime()-1800000,title:'出了地铁',statement:'已经出站',scene:'地铁站入口'}];
+ const {record,reviewed}=await Capture.prepare({text,attachments:[photo],materials:[photo],user,now,related,context:{located:true,comparisons:{valid:'moved'},lat:23.01,lon:113.23},api:async(action,request)=>{
+  assert.equal(action,'ask');assert.equal(request.tool.name,'prepare_life_capture');
+  const parts=request.messages[1].content;
+  assert.ok(parts.some(p=>p.type==='image_url'));
+  assert.doesNotMatch(JSON.stringify(parts),/23\.01|113\.23/);
+  return {text:JSON.stringify({title:'外出用餐',date:'2026-12-14',occurredAt:'2026-12-14T20:31:00',observations:[{attachment:1,text:'室内餐桌和烤盘'},{attachment:2,text:'不存在'}],question:'这顿饭是和谁一起吃的？',previousId:'valid',connection:'possible'})};
+ }});
+ assert.equal(reviewed,true);
+ assert.equal(record.capture.statement,text);
+ assert.ok(record.note.startsWith(text+'\n\n## 附件观察（AI）'));
+ assert.match(record.note,/室内餐桌和烤盘/);assert.doesNotMatch(record.note,/不存在/);
+ assert.equal(record.occurredAt,'');assert.equal(record.timePrecision,'date');
+ assert.equal(record.capture.previousId,'valid');assert.equal(record.capture.located,true);
+ assert.equal(record.capture.question,'这顿饭是和谁一起吃的？');
+ assert.deepEqual(record.images,[img]);D.validate(record);
+});
+
+test('a parser failure retains the caption and image, and skip suppresses a question',async()=>{
+ const args={text:'我吃完了，就记这些',attachments:[photo],materials:[photo],user,now,noQuestions:true};
+ assert.equal(Capture.immediate(args.text),true);
+ assert.equal(Capture.immediate('要不要就记这些？'),false);
+ assert.equal(Capture.immediate('不要保存，就记这些'),false);
+ const fallback=await Capture.prepare({...args,api:async()=>{throw Error('provider timeout');}});
+ assert.equal(fallback.reviewed,false);assert.match(fallback.record.note,/我吃完了，就记这些/);assert.deepEqual(fallback.record.images,[img]);
+ const {record}=await Capture.prepare({...args,api:async()=>({text:'{"observations":[],"question":"去哪吃的？","previousId":"invented","connection":"possible"}'})});
+ assert.equal(record.capture.question,'');assert.equal(record.capture.previousId,undefined);
+});
+
+test('a reply augments a current draft, preserves earlier edits and never reassigns its source',()=>{
+ const capture={statement:'正在吃烧烤',sourceId:'message-1',question:'你和谁一起吃的？',observations:[],files:[]};
+ const draft={id:'capture-1',note:'我改过的正文',image:img,capture};
+ const messages=[{role:'assistant',sessionId:'a',lifeCaptureDraft:draft},{role:'assistant',sessionId:'a',recordEvent:{kind:'saved'}}];
+ assert.equal(Capture.pending(messages,'a'),draft);assert.equal(Capture.pending(messages,'b'),null);
+ const result=Capture.supplement(draft,'和小王一起。','reply-1');
+ assert.equal(result.capture.sourceId,'message-1');assert.equal(result.capture.replyId,'reply-1');
+ assert.match(result.note,/我改过的正文\n\n和小王一起/);assert.equal(result.capture.question,'');
+});

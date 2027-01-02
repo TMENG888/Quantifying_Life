@@ -28,8 +28,14 @@
  function renderRecordDetails(data){
   const status=data.status||{},label=STATUS[status.status]||status.status||'尚未提取';
   const entities=data.entities||[],events=data.events||[],facts=data.facts||[],observations=data.observations||[],relations=data.relations||[];
+  const capture=data.capture;
+  const files=(capture?.files||[]).filter(file=>/^[a-f0-9]{32}$/.test(file.id||'')).map(file=>
+   `<button type="button" class="memory-record-row" data-capture-file="${esc(file.id)}" data-capture-record="${esc(data.recordId)}"><strong>${esc(file.name||'附件')}</strong><small>保存原附件</small></button>`);
+  const related=(capture?.related||[]).map(item=>
+   `<button type="button" class="memory-record-row" data-memory-record="${esc(item.id)}" data-memory-citation="${esc(JSON.stringify({recordId:item.id}))}"><strong>${esc(item.title||'随笔')}</strong></button>`);
+  const loggedAt=Number(capture?.at)>0?new Date(Number(capture.at)).toLocaleString('zh-CN',{hour12:false}):'';
   const section=(name,items,empty)=>`<section class="memory-section"><h3>${name}</h3>${items.length?items.join(''):`<p class="memory-muted">${empty}</p>`}</section>`;
-  const people=entities.map(x=>`<button type="button" class="memory-person-chip" data-memory-person="${esc(x.id)}">${esc(x.name||'未命名人物')}</button>`);
+  const people=entities.filter(x=>!x.kind||x.kind==='person').map(x=>`<button type="button" class="memory-person-chip" data-memory-person="${esc(x.id)}">${esc(x.name||'未命名人物')}</button>`);
   const eventCards=events.map(x=>{
    const participants=(x.participants||[]).map(p=>p.name||p.entityId).filter(Boolean).join('、');
    return card('event',x,x.title||x.kind||'事件',x.description||x.title||'',`<span>${timeText(x)}</span>${participants?'<span>参与者：'+esc(participants)+'</span>':''}<span>${esc({completed:'已发生',planned:'计划中',ongoing:'进行中',cancelled:'已取消',unknown:'状态未知'}[x.status]||x.status||'状态未知')}</span>`);
@@ -38,6 +44,8 @@
   const observationCards=observations.map(x=>card('observation',x,x.label||'观察',x.label||'',`<span>${timeText(x)}</span><span>${esc(x.category||'状态')}</span>`));
   const relationCards=relations.map(x=>card('relation',x,(x.fromName||'人物')+' → '+(x.toName||'人物'),x.predicate||'',`<span>${timeText(x)}</span><span>${esc(CONFIRM[x.confirmation]||x.confirmation||'')}</span>`));
   return `<div class="memory-status memory-status-${esc(status.status||'none')}" role="status"><span>${esc(label)}</span>${status.status==='failed'&&status.error?`<small>${esc(status.error)}</small>`:''}</div>`
+   +(loggedAt?`<p class="memory-meta">记录于 ${esc(loggedAt)}${capture.located?' · 已记录本机位置':''}</p>`:'')
+   +(files.length?section('原附件',files,''):'')+(related.length?section('可能相关的生活记录',related,''):'')
    +section('关联人物',people,'这条记录没有提取到人物')
    +section('事件',eventCards,'没有识别到具体事件')
    +section('提取事实',factCards,'没有稳定事实')
@@ -143,6 +151,9 @@
   try{return JSON.parse(button.dataset.memoryCitation||'{}');}catch{return null;}
  }
  function bind(container,refresh){
+  container.querySelectorAll('[data-capture-file]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('exportLifeCaptureFile',{
+   fileId:button.dataset.captureFile,recordId:button.dataset.captureRecord
+  })));
   container.querySelectorAll('[data-memory-person]').forEach(button=>button.onclick=()=>e.safe(()=>openPerson(button.dataset.memoryPerson)));
   container.querySelectorAll('[data-memory-evidence]').forEach(button=>button.onclick=()=>e.safe(async()=>{
    const evidence=JSON.parse(button.dataset.memoryEvidence);await openEvidence(evidence);
@@ -198,7 +209,7 @@
    const data=await e.api('memoryRecordDetails',{recordId});
    if(!active||active.recordId!==recordId)return;
    const statusLabel=STATUS[data.status?.status]||data.status?.status||'尚未提取';
-   details.querySelector('summary').textContent='人物与事件 · '+statusLabel;
+   details.querySelector('summary').textContent=(data.capture?'人物、事件与附件':'人物与事件')+' · '+statusLabel;
    active.container.innerHTML=renderRecordDetails(data);bind(active.container,()=>load(true));
    if(['pending','retry'].includes(data.status?.status))active.timer=setTimeout(()=>load(details.open),3000);
   };
