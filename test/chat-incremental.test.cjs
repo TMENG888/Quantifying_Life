@@ -19,6 +19,21 @@ test('personal disclosures are queued for automatic memory even when the current
   assert.equal(h.writes.some(m=>m.role==='assistant'),true);
  }finally{Intent.run=original;}
 });
+test('memory corrections are executed through the AI chat entry with a selected local candidate',async()=>{
+ const Intent=require('../app/src/main/assets/assistant-intent.js'),original=Intent.run;
+ Intent.run=async()=>({action:'memory_review',destination:'',clarification:'',urls:[],memorySource:false,memoryReview:{targetType:'event',targetId:'event-1',operation:'correct',value:'见面沟通'},model:'synthetic'});
+ try{
+  const h=sending(),api=h.context.api;
+  h.context.api=async(name,payload)=>{if(name==='memoryReviewOptions'){h.requests.push(name);return [{id:'event-1',type:'event',label:'向老师展示截图',value:'向老师展示截图'}];}if(name==='reviewLifeMemory'){h.requests.push(name);h.reviewPayload=payload;return {ok:true};}return api(name,payload);};
+  h.input.value='把向老师展示截图那条事件改成见面沟通';
+  const pending=h.context.send();h.resolve();await pending;
+  assert.equal(h.reviewPayload.action,'correct');
+  assert.equal(h.reviewPayload.targetType,'event');
+  assert.equal(h.reviewPayload.targetId,'event-1');
+  assert.equal(h.reviewPayload.value,'见面沟通');
+  assert.equal(h.writes.at(-1).text,'已按你的说明纠正这条记忆。');
+ }finally{Intent.run=original;}
+});
 test('unsaved pending/failed messages do not enter AI history',()=>{const M=require('../app/src/main/assets/chat-memory');const messages=[{id:'old',role:'assistant',text:'已保存'},{id:'bad',role:'user',text:'尚未保存',delivery:'failed'},{id:'sending',role:'user',text:'仍在保存',delivery:'pending'}];assert.deepEqual(M.context(messages,{},false),[{role:'assistant',content:'已保存'}]);});
 
 test('record-linked card cache changes when its external saved/mount state changes',()=>{
@@ -42,7 +57,7 @@ test('password lookup provides a vault link without launching it from a model re
  const result=h.context.send();
  h.resolve();
  await result;
- assert.deepEqual(h.requests,['saveMessage','credentialVaultMetadata','ask','saveMessage','getChat']);
+ assert.deepEqual(h.requests,['saveMessage','credentialVaultMetadata','memoryReviewOptions','ask','saveMessage','getChat']);
  assert.equal(h.writes[1].credentialVault.id,'qq-personal');
  assert.equal(h.writes[1].credentialVault.label,'QQ');
  assert.equal(h.writes[1].role,'assistant');
@@ -95,6 +110,6 @@ test('an explicit fare question stops after intent routing without a quote or di
  const turn=h.context.send();
  h.resolve();
  await turn;
- assert.deepEqual(calls,['saveMessage','credentialVaultMetadata','ask','saveMessage','getChat']);
+ assert.deepEqual(calls,['saveMessage','credentialVaultMetadata','memoryReviewOptions','ask','saveMessage','getChat']);
  assert.equal(h.writes[1].text,'目前没有接入可核实的公交票价或打车报价。');
 });

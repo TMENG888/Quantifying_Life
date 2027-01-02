@@ -29,6 +29,14 @@ test('substantive personal disclosures are flagged for background memory even wh
  assert.match(A.instructions,/不改变当前回复/);
  assert.match(A.instructions,/不要先追问“记录还是聊聊”/);
 });
+test('memory corrections use a real candidate option instead of a free-form memory id',()=>{
+ const options={text:'把老师那条事件改成见面沟通',memoryOptions:[{id:'event-1',type:'event',label:'向老师展示截图',value:'向老师展示截图'}]};
+ const review=choice('memory_review',{memoryReview:{targetType:'event',targetId:'event-1',operation:'correct',value:'见面沟通'}});
+ assert.equal(A.validate(review,options).memoryReview.value,'见面沟通');
+ assert.throws(()=>A.validate(choice('memory_review',{memoryReview:{targetType:'event',targetId:'invented',operation:'correct',value:'x'}}),options),/记忆选项已变化/);
+ assert.throws(()=>A.validate(choice('memory_review',{memoryReview:{targetType:'event',targetId:'event-1',operation:'correct',value:''}}),options),/正确内容/);
+ assert.match(A.instructions,/所有纠正统一通过这里完成/);
+});
 test('every input, including links and keywords, goes through the model; no fallback',async()=>{
  for(const text of ['你好','导入 https://mp.weixin.qq.com/s/a','不是随笔，放工作日志','我想起卦','这周一到上上周二的工资']){
   let calls=0;const result=await A.run({text,api:async(op,p)=>{calls++;assert.equal(p.purpose,'assistant-intent');assert.equal(p.tool.name,'route_assistant_intent');return {text:JSON.stringify(choice('clarify',{clarification:'请确认需求'})),model:'deepseek'};}});

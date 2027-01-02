@@ -404,8 +404,29 @@ public final class LifeMemoryStore {
                 JSONObject edge = new JSONObject(rows.getString(0));
                 edge.put("fromName", entityName(db, edge.optString("fromEntityId")));
                 edge.put("toName", entityName(db, edge.optString("toEntityId")));
+                edge.put("kind", "relation");
                 edge.put("evidence", evidenceForTarget(db, "relation", edge.optString("id")));
                 edges.put(edge);
+            }
+        }
+        try (Cursor rows = db.rawQuery(
+            "SELECT e.id,e.payload FROM memory_events e WHERE "
+                + "(SELECT COUNT(*) FROM memory_event_participants p WHERE p.event_id=e.id)>=2 "
+                + "ORDER BY e.updated_at DESC LIMIT 120", null
+        )) {
+            while (rows.moveToNext()) {
+                JSONObject event = new JSONObject(rows.getString(1));
+                JSONArray participants = participants(db, event.getString("id"));
+                for (int i = 0; i < participants.length(); i++) for (int j = i + 1; j < participants.length(); j++) {
+                    JSONObject a = participants.getJSONObject(i), b = participants.getJSONObject(j);
+                    if (a.getString("entityId").equals(b.getString("entityId"))) continue;
+                    edges.put(new JSONObject().put("kind", "event").put("id", "event:" + event.getString("id") + ":" + i + ":" + j)
+                        .put("fromEntityId", a.getString("entityId")).put("toEntityId", b.getString("entityId"))
+                        .put("fromName", a.optString("name")).put("toName", b.optString("name"))
+                        .put("predicate", event.optString("title", "共同事件")).put("label", event.optString("title", "共同事件"))
+                        .put("localDate", event.optString("localDate", ""))
+                        .put("evidence", evidenceForTarget(db, "event", event.getString("id"))));
+                }
             }
         }
         return new JSONObject().put("nodes", nodes).put("edges", edges);
@@ -644,17 +665,30 @@ public final class LifeMemoryStore {
                 }
             } else {
                 String linkId = p.optString("linkId");
-                if (linkId.isEmpty()) throw new Exception("缺少要撤销的证据关联");
                 ContentValues v = new ContentValues(); v.put("revoked", 1); v.put("revoke_reason", p.optString("reason", "用户撤销"));
-                if (db.update("memory_evidence_links", v, "id=? AND target_type=? AND target_id=?", new String[]{linkId, type, id}) != 1)
-                    throw new Exception("证据关联不存在或已撤销");
-                if ("fact".equals(type)) {
-                    String evidence = "";
-                    try (Cursor row = db.rawQuery("SELECT evidence_id FROM memory_evidence_links WHERE id=?", new String[]{linkId})) {
-                        if (row.moveToFirst()) evidence = row.getString(0);
+                int changed = 0;
+                if (!linkId.isEmpty()) {
+                    if (db.update("memory_evidence_links", v, "id=? AND target_type=? AND target_id=?", new String[]{linkId, type, id}) != 1)
+                        throw new Exception("证据关联不存在或已撤销");
+                    changed = 1;
+                    if ("fact".equals(type)) {
+                        String evidence = "";
+                        try (Cursor row = db.rawQuery("SELECT evidence_id FROM memory_evidence_links WHERE id=?", new String[]{linkId})) {
+                            if (row.moveToFirst()) evidence = row.getString(0);
+                        }
+                        if (!evidence.isEmpty()) db.delete("memory_fact_assertions", "fact_id=? AND evidence_id=?", new String[]{id, evidence});
                     }
-                    if (!evidence.isEmpty()) db.delete("memory_fact_assertions", "fact_id=? AND evidence_id=?", new String[]{id, evidence});
+                } else {
+                    List<String> evidenceIds = new ArrayList<>();
+                    try (Cursor row = db.rawQuery(
+                        "SELECT evidence_id FROM memory_evidence_links WHERE target_type=? AND target_id=? AND revoked=0",
+                        new String[]{type, id}
+                    )) { while (row.moveToNext()) evidenceIds.add(row.getString(0)); }
+                    changed = db.update("memory_evidence_links", v, "target_type=? AND target_id=? AND revoked=0", new String[]{type, id});
+                    if ("fact".equals(type)) for (String evidence : evidenceIds)
+                        db.delete("memory_fact_assertions", "fact_id=? AND evidence_id=?", new String[]{id, evidence});
                 }
+                if (changed == 0) throw new Exception("证据关联不存在或已撤销");
                 recompute(db);
             }
             ContentValues log = new ContentValues(); log.put("id", "ov-" + UUID.randomUUID()); log.put("target_type", type);
@@ -663,6 +697,22 @@ public final class LifeMemoryStore {
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
         return new JSONObject().put("ok", true);
+    }
+
+    public static JSONArray reviewOptions(SQLiteDatabase db, String query) throws Exception {
+        JSONObject found = search(db, new JSONObject().put("query", query == null ? "" : query).put("limit", 12));
+        JSONArray out = new JSONArray(), memory = found.optJSONArray("memory");
+        if (memory == null) return out;
+        for (int i = 0; i < memory.length(); i++) {
+            JSONObject item = memory.getJSONObject(i);
+            String kind = item.optString("kind");
+            if (!Arrays.asList("fact", "relation", "observation", "event").contains(kind)) continue;
+            out.put(new JSONObject().put("id", item.optString("sourceId")).put("type", kind)
+                .put("label", item.optString("title")).put("value", item.optString("text"))
+                .put("localDate", item.optString("localDate", ""))
+                .put("confirmation", item.optString("confirmation", "")));
+        }
+        return out;
     }
 
     static boolean verifySources(SQLiteDatabase db, JSONArray sources) throws Exception {

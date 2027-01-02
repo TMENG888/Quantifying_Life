@@ -2,11 +2,12 @@
  'use strict';
  const node=typeof module==='object'&&module.exports,W=node?require('./wiki.js'):root.LifeWiki;
  const Trips=node?require('./trip-planner.js'):root.TripPlanner;
- const actions=['records','preferences','credential_vault','map','candidate_revision','mounted_record','article_import','feishu_import','open_editor','finance','goal','meihua','clarify'];
+ const actions=['records','preferences','credential_vault','map','candidate_revision','mounted_record','article_import','feishu_import','open_editor','finance','goal','meihua','memory_review','clarify'];
  const destinations=['notes','learning','thoughts','work_log','attendance'];
  const str={type:'string'},list={type:'array',items:str};
  const schema={type:'object',additionalProperties:false,properties:{
   action:{type:'string',enum:actions},destination:{type:'string',enum:['',...destinations]},clarification:str,credentialId:{type:'string',enum:['']},urls:{...list,maxItems:3},memorySource:{type:'boolean'},
+  memoryReview:{type:'object',additionalProperties:false,properties:{targetType:{type:'string',enum:['','fact','relation','observation','event']},targetId:str,operation:{type:'string',enum:['','confirm','correct','revoke']},value:str},required:['targetType','targetId','operation','value']},
   preferenceTopics:{...list,maxItems:6,description:'本轮需要读取的偏好主题或用词。与个性化无关时留空。'},
   preferenceObservation:{type:'object',additionalProperties:false,properties:{topic:str,value:str,scope:str,quote:str,explicit:{type:'boolean'}},required:['topic','value','scope','quote','explicit']},
   plan:{type:'object',additionalProperties:false,properties:{intent:{type:'string',enum:['record','update','history','topic','insight','general']},purpose:{type:'string',enum:['record','record_evidence','record_overview','record_application','article','conversation','general','work_attendance']},topic:str,keywords:{...list,maxItems:8},dateStart:str,dateEnd:str,recordTypes:{type:'array',items:{type:'string',enum:['learning','work','work_note','idea','experience']}},recordCollection:{type:'string',enum:['','notes','learning']},retrievalMode:{type:'string',enum:['scope','search']},needsEvidence:{type:'boolean'},allowGeneral:{type:'boolean'}},required:['intent','purpose','topic','keywords','dateStart','dateEnd','recordTypes','recordCollection','retrievalMode','needsEvidence','allowGeneral']},
@@ -34,6 +35,7 @@ plan：基于本地时间和会话理解日期，dateStart/dateEnd 是 yyyy-MM-d
 应用已有记录：用户要判断、对答案、比较做法、把所学用到眼前情况或得到具体建议时，选 records + intent=insight + purpose=record_application + needsEvidence=true + retrievalMode=search。即使没有说“查知识库”，也要按问题主动找相关记录。只是回顾写过什么、查原话、出处或罗列某段时间的记录时，选已有的 record_evidence 或 record_overview。应用类追问如果仍在比较、调整方案或对答案，保留 record_application；用户改问来源或记录清单时按实际新需求选择。
 忠于用户记录：一般知识问题默认 needsEvidence=true，从记录与学习资料查证；用户询问自己的烦恼、求职压力、心态如何调整等个人建议，也要优先查阅其原有笔记和随笔，使用 records + needsEvidence=true，不归为无需检索的闲聊。只有单纯表达情绪且没有询问或求助时，才可仅回应当前对话；允许训练知识补充只能由用户明确授权 allowGeneral=true。intent为history/topic/insight或purpose为record_evidence/record_overview时必须needsEvidence=true；“那几条随笔写了什么”“还有吗”若指向记录，即便历史助手列过标题，也必须重新读取真实原文，不能把回查记录误判为仅回顾聊天。记录创建/更新、问候、仅回顾对话说过的话、当前已提供文章原文的问题 needsEvidence=false；不要替用户扩展使用外部知识权限。返回完整 plan 时每个字段都要有合法值。
 个人知识与人物记忆：询问“我之前整理/写过/总结过什么”“思维导图/知识卡/知识关系/SOP里怎么说”时，选择 records、needsEvidence=true、intent=topic 或 history、purpose=record_evidence 或 record_application；不要因为不是原文记录就回答找不到。询问人物、关系、事件、事实、情绪或状态，尤其是“最近一次、上次、现在、记得谁、和谁做了什么”时，也选择 records + needsEvidence=true；问题中的相对时间由后续检索智能体结合当前本地时间与事件发生时间处理。仅查看当前对话记忆或单纯问候才可使用 general/conversation。
+memory_review：用户要求纠正、撤销错误关联或确认 AI 记住的人物事件、事实、关系、观察时使用。memoryOptions 提供本机真实候选的 id、type、label、value。必须选择 memoryOptions 中真实存在的一项，operation 使用 correct（附 value 新内容）、revoke（撤销）或 confirm（确认待定内容）。没有合适候选或有多个可能对象时选择 clarify 让用户指定，不能猜测 id，也不能把 memory_review 当作编辑原始记录。人物关系网本身不再显示纠正按钮，所有纠正统一通过这里完成。
 clarify 返回简短 clarification，其他 action clarification 留空。除了 records 以外不需要 plan，除了 meihua 不需要 divination。
 可选 preferenceTopics：仅在个性化确实可帮助本轮任务时返回至多6个词，包含较宽的主题词和具体场景词，例如出行、骑行、交通，饮食、午餐，作息、学习安排。查事实、导入、账号库、记录写入不使用偏好。地图的出行方式只按用户这次明确要求或当前行程确定。
 可选 preferenceObservation：只有 question 这条用户原话明确表达可持续的个人喜好、习惯，或亲自选用了某种方式时才提取一条。topic 是简短开放主题，value 是可长期复用的肯定偏好描述，scope 保留适用场景，没说则空，quote 必须逐字摘自 question。以规范简洁的词表述同义喜好，例如 topic=出行、value=喜欢骑行、scope=短途出行。explicit 只在本轮明确要求记住时为 true。询问某种方式、偶然提到、引用附件或他人意见均不属于观察。禁止提取登录凭据、证件、住址、精确位置、健康情况、宗教身份等敏感属性；用户说喜欢阅读某类主题可以作为阅读兴趣。删除、否定旧偏好、仅限这次的条件不生成观察。不存在合适观察时省略整个字段。观察从不直接启用，由用户在偏好页核对。
@@ -45,7 +47,8 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
   const history=scoped(options),recent=[];let size=0;
   for(const m of history.slice().reverse()){const content=String(m.contextText||m.text||'').slice(0,8000);if(recent.length>=24||size+content.length>48000)break;size+=content.length;recent.unshift({id:m.id,role:m.role,content,grounding:m.grounding,divination:m.divination?{status:m.divination.status,question:m.divination.question,methodOptions:m.divination.methodOptions}:undefined});}
   const credentialOptions=(options.credentialOptions||[]).filter(x=>x&&typeof x.id==='string'&&typeof x.label==='string').slice(0,100).map(x=>({id:x.id,label:x.label}));
-  return {now:options.now,question:options.text,trip:Trips.context(history),attachment:options.attachment?{kind:options.attachment.kind,name:options.attachment.name,text:options.attachment.text||''}:null,recentConversation:recent,memory:options.memory||null,credentialOptions,pendingCandidates:(options.candidates||[]).map(r=>({id:r.id,type:r.type,recordCollection:r.recordCollection,title:r.title,note:String(r.note||'').slice(0,2000)})),mountedRecord:options.mount||null};
+  const memoryOptions=(options.memoryOptions||[]).filter(x=>x&&typeof x.id==='string'&&x.id&&['fact','relation','observation','event'].includes(x.type)).slice(0,24).map(x=>({id:x.id,type:x.type,label:String(x.label||'').slice(0,300),value:String(x.value||'').slice(0,500),localDate:x.localDate||'',confirmation:x.confirmation||''}));
+  return {now:options.now,question:options.text,trip:Trips.context(history),attachment:options.attachment?{kind:options.attachment.kind,name:options.attachment.name,text:options.attachment.text||''}:null,recentConversation:recent,memory:options.memory||null,credentialOptions,memoryOptions,pendingCandidates:(options.candidates||[]).map(r=>({id:r.id,type:r.type,recordCollection:r.recordCollection,title:r.title,note:String(r.note||'').slice(0,2000)})),mountedRecord:options.mount||null};
  }
  function routedSchema(options){
   const out=JSON.parse(JSON.stringify(schema));
@@ -69,6 +72,14 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
    if(id&&!allowed.has(id))throw Error('账号库选项已变化，请重新选择');
    if((options.credentialOptions||[]).length&&!id)throw Error('请从账号库选项中选择平台');
    p.credentialId=id;
+  }
+  if(p.action==='memory_review'){
+   const r=p.memoryReview;
+   if(!r||!['fact','relation','observation','event'].includes(r.targetType)||typeof r.targetId!=='string'||!r.targetId||!['confirm','correct','revoke'].includes(r.operation)||typeof r.value!=='string')throw Error('记忆纠正格式无效');
+   const allowed=(options.memoryOptions||[]).some(x=>x.id===r.targetId&&x.type===r.targetType);
+   if(!allowed)throw Error('记忆选项已变化，请重新说明要修改哪一条');
+   if(r.operation==='correct'&&!r.value.trim())throw Error('请说明要改成的正确内容');
+   r.value=r.value.trim();
   }
   if(p.action==='map'){
    const m=p.map;if(!m||!['search_poi','geocode','regeocode','route','route_options','fare'].includes(m.operation))throw Error('地图操作格式无效');

@@ -107,6 +107,7 @@
       case 'credentialVaultMetadata':return [];
       case 'memoryRecordDetails':return {recordId:payload.recordId,status:{status:'not_queued'},entities:[],events:[],facts:[],observations:[],relations:[],evidence:[]};
       case 'queueMessageMemory':return true;
+      case 'memoryReviewOptions':return [];
       case 'memoryPersonProfile':throw Error('人物档案需要在安卓安装版中读取');
       case 'memoryRelationGraph':return {nodes:[],edges:[]};
       case 'searchLifeContext':return {query:payload.query||'',families:{knowledge:0,memory:0,wiki:0,records:0},knowledge:[],memory:[],wiki:[],records:[],coverage:{searched:[]}};
@@ -336,7 +337,8 @@
       await ChatUI.compact();
       let credentialOptions=[];
       try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
-      const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,api,progress});
+      let memoryOptions=[];try{memoryOptions=await api('memoryReviewOptions',{query:text});}catch{}
+      const decision=await AssistantIntent.run({text,attachment,now:D.localTime(requestedNow),messages:state.messages,sessionId:state.chatSession.id,memory:state.chatSession.memory?.summary,candidates:priorCandidates,mount:RecordMountUI.mount(),credentialOptions,memoryOptions,api,progress});
       if(decision.memorySource)await api('queueMessageMemory',{messageId:user.id}).catch(()=>{});
       const routeReply=async (text,extra={})=>{const reply={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text,model:decision.model,...extra,intentDecision:{action:decision.action,destination:decision.destination,effort:'high'},createdAt:Date.now()};await api('saveMessage',{message:reply});state.messages.push(reply);};
       const storedObservation=decision.preferenceObservation&&decision.action!=='credential_vault'
@@ -397,6 +399,12 @@
         const selected=credentialOptions.find(item=>item.id===decision.credentialId);
         const label=selected?.label||'';
         await routeReply(label?'已找到账号库中的「'+label+'」，点击查看后进行指纹、人脸或锁屏验证。':'没有匹配到唯一账号，请从账号库手动选择平台。',{credentialVault:selected?{id:selected.id,label:selected.label}:{}});
+        return;
+      }
+      if(decision.action==='memory_review'){
+        const r=decision.memoryReview;
+        await api('reviewLifeMemory',{action:r.operation,targetType:r.targetType,targetId:r.targetId,value:r.value});
+        await routeReply({correct:'已按你的说明纠正这条记忆。',revoke:'已撤销这条记忆关联。',confirm:'已确认这条记忆。'}[r.operation]||'已更新这条记忆。');
         return;
       }
       if(decision.action==='clarify'){await routeReply(decision.clarification);return;}

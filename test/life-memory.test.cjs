@@ -12,14 +12,17 @@ test('record memory panel shows people, timed events, facts, observations and an
   relations:[],evidence
  });
  assert.match(html,/小王/);assert.match(html,/2026-12-31/);assert.match(html,/AI 推断 · 待确认/);assert.match(html,/你的观察/);
- assert.match(html,/记录没有涉及人际关系信息，未生成关系/);assert.match(html,/查看原文/);assert.match(html,/撤销关联/);assert.match(html,/纠正/);assert.match(html,/确认这条信息/);
+ assert.match(html,/记录没有涉及人际关系信息，未生成关系/);assert.match(html,/查看原文/);
+ assert.doesNotMatch(html,/data-memory-correct|data-memory-revoke|data-memory-confirm|撤销关联|确认这条信息/);
 });
 
 test('person profile renders reverse record trace and graph renders no forced relationship',()=>{
  const profile=M.renderPerson({id:'p1',name:'小王',aliases:['王哥'],facts:[],events:[],relations:[],observations:[],records:[{recordId:'r1',recordTitle:'2026-12-31 · 吃饭',sourceVersion:2,start:0,end:5,text:'和小王吃饭'}]});
- assert.match(profile,/人物档案/);assert.match(profile,/相关记录/);assert.match(profile,/2026-12-31/);assert.match(profile,/和小王吃饭/);
+ assert.match(profile,/相关记录/);assert.match(profile,/2026-12-31/);assert.match(profile,/和小王吃饭/);assert.match(profile,/王哥/);
+ assert.doesNotMatch(profile,/人物档案|别名：|暂无事实|暂无事件|暂无关系|暂无观察/);
  assert.match(M.renderGraph({nodes:[],edges:[]}),/没有关系信息时不会生成关系/);
- assert.match(M.renderGraph({nodes:[{id:'p1',name:'小王',kind:'person',evidenceCount:2}],edges:[]}),/小王/);
+ const graph=M.renderGraph({nodes:[{id:'p1',name:'小王',kind:'person',evidenceCount:2},{id:'p2',name:'老师',kind:'person',evidenceCount:3}],edges:[{kind:'relation',fromEntityId:'p1',toEntityId:'p2',predicate:'师生'}]});
+ assert.match(graph,/memory-network-canvas/);assert.match(graph,/<svg/);assert.match(graph,/memory-network-relation/);assert.match(graph,/data-memory-person="p1"/);assert.match(graph,/data-memory-person="p2"/);
 });
 
 test('temporal labels preserve date ranges and unknown precision',()=>{

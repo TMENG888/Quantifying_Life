@@ -505,6 +505,7 @@ public class MainActivity extends Activity {
             case "personalKnowledgeSave": return PersonalKnowledgeStore.write(store.getWritableDatabase(),p);
             case "memoryRecordDetails": return LifeMemoryStore.recordDetails(store.getReadableDatabase(),p.getString("recordId"));
             case "queueMessageMemory": LifeMemoryExtraction.onMessageSaved(store.getWritableDatabase(),p.getString("messageId"));WikiBackgroundService.schedule(this);return true;
+            case "memoryReviewOptions": return LifeMemoryStore.reviewOptions(store.getReadableDatabase(),p.optString("query",""));
             case "memoryPersonProfile": return LifeMemoryStore.personProfile(store.getReadableDatabase(),p.getString("entityId"));
             case "memoryRelationGraph": return LifeMemoryStore.graph(store.getReadableDatabase());
             case "searchLifeContext": return LifeMemoryStore.search(store.getReadableDatabase(),p);

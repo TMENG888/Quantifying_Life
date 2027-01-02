@@ -16,14 +16,11 @@
   if(!Array.isArray(list)||!list.length)return '<p class="memory-muted">暂无可查看的原文证据</p>';
   return '<div class="memory-evidence">'+list.map(ev=>{
    const value=esc(JSON.stringify({recordId:ev.recordId,messageId:ev.messageId||'',sourceVersion:Number(ev.sourceVersion||0),start:Number(ev.start||0),end:Number(ev.end||0),text:ev.text||'',sourceType:ev.sourceKind||'record'}));
-   return `<span class="memory-source"><button type="button" class="memory-evidence-button" data-memory-evidence="${value}">查看原文</button>${ev.linkId?`<button type="button" class="memory-revoke" data-memory-revoke="${esc(ev.linkId)}" data-target-type="${esc(ev.targetType||'')}" data-target-id="${esc(ev.targetId||'')}">撤销关联</button>`:''}</span>`;
+   return `<span class="memory-source"><button type="button" class="memory-evidence-button" data-memory-evidence="${value}">查看原文</button></span>`;
   }).join('')+'</div>';
  }
  function reviewButton(type,item){
-  const candidate=(type==='fact'||type==='relation'||type==='observation'||type==='event')&&item.confirmation==='ai_candidate';
-  const current=type==='fact'?item.objectText:type==='relation'?item.predicate:type==='observation'?item.label:type==='event'?item.title:'';
-  return (candidate?`<button type="button" class="memory-confirm" data-memory-confirm="${esc(type)}" data-target-id="${esc(item.id)}">确认这条信息</button>`:'')
-   +(current?`<button type="button" class="memory-confirm" data-memory-correct="${esc(type)}" data-target-id="${esc(item.id)}" data-memory-current="${esc(current)}">纠正</button>`:'');
+  return '';
  }
  function card(type,item,title,body,extra=''){
   return `<article class="memory-card" data-memory-type="${esc(type)}"><header><strong>${esc(title)}</strong><small>${esc(MODALITY[item.modality]||MODALITY.user_explicit)}</small></header><p>${esc(body)}</p><div class="memory-meta">${extra}</div>${reviewButton(type,item)}${evidenceHTML(item.evidence)}</article>`;
@@ -49,41 +46,61 @@
    +`<section class="memory-section memory-evidence-section"><h3>原始证据</h3>${evidenceHTML(data.evidence||[])}${(data.sourceMessages||[]).length?'<p class="memory-muted">已保留 '+data.sourceMessages.length+' 条原始对话消息来源。</p>':''}</section>`;
  }
  function renderPerson(profile){
-  const facts=(profile.facts||[]).map(x=>card('fact',x,x.objectText||x.predicate,x.objectText||'',timeText(x)));
-  const events=(profile.events||[]).map(x=>card('event',x,x.title||x.kind,x.description||'',timeText(x)));
-  const relations=(profile.relations||[]).map(x=>card('relation',x,(x.fromName||'人物')+' → '+(x.toName||'人物'),x.predicate||'',timeText(x)));
-  const observations=(profile.observations||[]).map(x=>card('observation',x,x.label||'观察',x.label||'',timeText(x)));
-  const records=(profile.records||[]).map(x=>`<button type="button" class="memory-record-row" data-memory-record="${esc(x.recordId)}" data-memory-citation="${esc(JSON.stringify({recordId:x.recordId,sourceVersion:Number(x.sourceVersion||0),start:Number(x.start||0),end:Number(x.end||0),text:x.text||'',blockId:''}))}"><strong>${esc(x.recordTitle||x.recordId)}</strong><small>${esc((x.text||'').slice(0,90))}</small></button>`).join('');
-  return `<p class="memory-hint">人物档案</p><h2>${esc(profile.name||'未命名人物')}</h2><p class="memory-hint">别名：${esc((profile.aliases||[]).join('、')||'无')}</p>`
-   +`<section class="memory-section"><h3>相关记录</h3>${records||'<p class="memory-muted">暂无关联记录</p>'}</section>`
-   +`<section class="memory-section"><h3>稳定事实</h3>${facts.join('')||'<p class="memory-muted">暂无事实</p>'}</section>`
-   +`<section class="memory-section"><h3>共同事件</h3>${events.join('')||'<p class="memory-muted">暂无事件</p>'}</section>`
-   +`<section class="memory-section"><h3>人物关系</h3>${relations.join('')||'<p class="memory-muted">暂无关系</p>'}</section>`
-   +`<section class="memory-section"><h3>观察</h3>${observations.join('')||'<p class="memory-muted">暂无观察</p>'}</section>`;
+  const name=profile.name||'未命名人物';
+  const aliases=[...new Set((profile.aliases||[]).filter(x=>x&&x!==name))].slice(0,6);
+  const pending=x=>x.confirmation==='ai_candidate'?'<i class="memory-pending-dot" title="AI 推断，待确认"></i>':'';
+  const relations=(profile.relations||[]).map(x=>{
+   const other=x.fromEntityId===profile.id?{id:x.toEntityId,name:x.toName}:{id:x.fromEntityId,name:x.fromName};
+   return `<button type="button" class="memory-compact-row" data-memory-person="${esc(other.id||'')}"><span class="memory-row-main"><strong>${esc(other.name||'人物')}${pending(x)}</strong><em>${esc(x.predicate||'')}</em></span><small>${esc(compactDate(x))}</small></button>`;
+  });
+  const events=(profile.events||[]).slice().sort((a,b)=>String(b.localDate||b.localFrom||'').localeCompare(String(a.localDate||a.localFrom||''))).map(x=>
+   `<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.title||x.kind||'事件')}${pending(x)}</strong>${x.description?'<em>'+esc(x.description)+'</em>':''}</span><small>${esc(compactDate(x))}</small></div>`);
+  const facts=(profile.facts||[]).map(x=>`<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.objectText||x.predicate||'事实')}${pending(x)}</strong>${x.predicate&&x.objectText&&x.predicate!==x.objectText?'<em>'+esc(x.predicate)+'</em>':''}</span><small>${esc(compactDate(x))}</small></div>`);
+  const observations=(profile.observations||[]).map(x=>`<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.label||'观察')}${pending(x)}</strong></span><small>${esc(compactDate(x))}</small></div>`);
+  const records=(profile.records||[]).map(x=>`<button type="button" class="memory-record-row" data-memory-record="${esc(x.recordId)}" data-memory-citation="${esc(JSON.stringify({recordId:x.recordId,sourceVersion:Number(x.sourceVersion||0),start:Number(x.start||0),end:Number(x.end||0),text:x.text||'',blockId:''}))}"><strong>${esc(x.recordTitle||x.recordId)}</strong><small>${esc((x.text||'').slice(0,72))}</small></button>`);
+  const sections=[];
+  if(relations.length)sections.push(`<section class="memory-section"><h3>关系</h3><div class="memory-compact-list">${relations.join('')}</div></section>`);
+  if(events.length)sections.push(`<section class="memory-section"><h3>事件</h3><div class="memory-compact-list">${events.join('')}</div></section>`);
+  if(facts.length)sections.push(`<section class="memory-section"><h3>了解的事实</h3><div class="memory-compact-list">${facts.join('')}</div></section>`);
+  if(observations.length)sections.push(`<section class="memory-section"><h3>近期状态</h3><div class="memory-compact-list">${observations.join('')}</div></section>`);
+  if(records.length)sections.push(`<section class="memory-section"><h3>相关记录</h3>${records.join('')}</section>`);
+  return (aliases.length?`<div class="memory-alias-chips">${aliases.map(a=>'<span>'+esc(a)+'</span>').join('')}</div>`:'')
+   +(sections.length?sections.join(''):'<div class="memory-profile-empty">暂无可展示的记忆</div>');
  }
  function renderGraph(graph){
   const nodes=graph.nodes||[],edges=graph.edges||[];
   if(!nodes.length)return '<div class="memory-empty"><strong>还没有人物与关系</strong><p>保存生活记录后，AI 会提取其中明确出现的人物和关系。没有关系信息时不会生成关系。</p></div>';
-  return '<div class="memory-graph-list">'+nodes.map(node=>`<button type="button" class="memory-person-card" data-memory-person="${esc(node.id)}"><strong>${esc(node.name)}</strong><small>${esc(node.kind==='person'?'人物':node.kind==='organization'?'组织':node.kind||'实体')} · ${Number(node.evidenceCount||0)} 条证据</small></button>`).join('')+'</div>'
-   +(edges.length?'<section class="memory-section"><h3>已有关联</h3>'+edges.map(edge=>card('relation',edge,(edge.fromName||edge.fromEntityId)+' → '+(edge.toName||edge.toEntityId),edge.predicate||'',timeText(edge))).join('')+'</section>':'<p class="memory-muted">暂无已记录的人物关系</p>');
+  const width=360,height=300,cx=180,cy=150;
+  const connected=new Set(edges.flatMap(x=>[x.fromEntityId,x.toEntityId]));
+  const shown=[...nodes].sort((a,b)=>Number(connected.has(b.id))-Number(connected.has(a.id))||Number(b.evidenceCount||0)-Number(a.evidenceCount||0)).slice(0,12);
+  const ids=new Set(shown.map(x=>x.id)),positions=new Map();
+  shown.forEach((node,i)=>{
+   const angle=shown.length===1?-Math.PI/2:-Math.PI/2+(Math.PI*2*i)/shown.length;
+   const radius=shown.length===1?0:Math.min(112,42+shown.length*8);
+   positions.set(node.id,{x:cx+Math.cos(angle)*radius,y:cy+Math.sin(angle)*radius});
+  });
+  const visibleEdges=edges.filter(x=>ids.has(x.fromEntityId)&&ids.has(x.toEntityId));
+  const svgLines=visibleEdges.map((x,i)=>{
+   const a=positions.get(x.fromEntityId),b=positions.get(x.toEntityId);
+   const event=x.kind==='event',label=(x.predicate||x.label||'').slice(0,8),mx=(a.x+b.x)/2,my=(a.y+b.y)/2-5;
+   return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="${event?'memory-network-event':x.confirmation==='ai_candidate'?'memory-network-relation memory-network-candidate':'memory-network-relation'}"/>`
+    +(label&&i<10?`<text x="${mx}" y="${my}" class="memory-network-label">${esc(label)}</text>`:'');
+  }).join('');
+  const nodeButtons=shown.map(node=>{
+   const p=positions.get(node.id),type=node.kind==='organization'?'组织':node.kind==='place'?'地点':'人物';
+   return `<button type="button" class="memory-network-node memory-node-${esc(node.kind||'other')}" data-memory-person="${esc(node.id)}" style="left:${p.x/width*100}%;top:${p.y/height*100}%" aria-label="${esc(node.name+'，'+type)}"><span>${esc((node.name||'?').slice(0,1))}</span><strong>${esc(node.name||'未命名')}</strong></button>`;
+  }).join('');
+  return `<div class="memory-network-card"><div class="memory-network-canvas"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true">${svgLines}</svg>${nodeButtons}</div>${nodes.length>shown.length?`<p class="memory-network-more">显示 ${shown.length} / ${nodes.length} 个实体</p>`:''}</div>`;
+ }
+ function compactDate(item){
+  const value=item.localDate||item.localEndDate||item.localFrom||item.localTo||'';
+  return value?String(value).slice(0,10):'';
  }
  function citationOf(button){
   try{return JSON.parse(button.dataset.memoryCitation||'{}');}catch{return null;}
  }
  function bind(container,refresh){
   container.querySelectorAll('[data-memory-person]').forEach(button=>button.onclick=()=>e.safe(()=>openPerson(button.dataset.memoryPerson)));
-  container.querySelectorAll('[data-memory-confirm]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-   await e.api('reviewLifeMemory',{action:'confirm',targetType:button.dataset.memoryConfirm,targetId:button.dataset.targetId});e.toast('已确认');if(refresh)await refresh();
-  }));
-  container.querySelectorAll('[data-memory-correct]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-   const value=root.prompt('修改为',button.dataset.memoryCurrent||'');
-   if(value==null||!value.trim())return;
-   await e.api('reviewLifeMemory',{action:'correct',targetType:button.dataset.memoryCorrect,targetId:button.dataset.targetId,value:value.trim()});
-   e.toast('已纠正');if(refresh)await refresh();
-  }));
-  container.querySelectorAll('[data-memory-revoke]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-   await e.api('reviewLifeMemory',{action:'revoke',targetType:button.dataset.targetType,targetId:button.dataset.targetId,linkId:button.dataset.memoryRevoke});e.toast('已撤销这条证据关联');if(refresh)await refresh();
-  }));
   container.querySelectorAll('[data-memory-evidence]').forEach(button=>button.onclick=()=>e.safe(async()=>{
    const evidence=JSON.parse(button.dataset.memoryEvidence);await openEvidence(evidence);
   }));
@@ -102,7 +119,7 @@
  async function openPerson(id){
   currentPerson=id;
   const profile=await e.api('memoryPersonProfile',{entityId:id});
-  e.editorFrame('人物档案 · '+(profile.name||''),renderPerson(profile));
+  e.editorFrame(profile.name||'人物',renderPerson(profile));
   bind(document.querySelector('#editor-content'),()=>openPerson(id));
  }
  async function openGraph(){
