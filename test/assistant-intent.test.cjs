@@ -8,6 +8,19 @@ test('personal knowledge and people-memory questions require evidence retrieval 
  assert.match(A.instructions,/最近一次、上次、现在/);
  assert.match(A.instructions,/records \+ needsEvidence=true/);
 });
+test('an uploaded image and the user text are sent together to DeepSeek intent recognition',async()=>{
+ let captured;
+ const result=await A.run({
+  text:'你看下',attachment:{kind:'image',name:'Screenshot.jpg',data:'data:image/jpeg;base64,AAAA'},
+  api:async(_op,payload)=>{captured=payload;return {model:'synthetic',text:JSON.stringify(choice('records',{plan:{...plan(),intent:'record',purpose:'record',needsEvidence:false}}))};}
+ });
+ assert.equal(result.action,'records');
+ assert.ok(Array.isArray(captured.messages[1].content));
+ assert.deepEqual(captured.messages[1].content.map(x=>x.type),['text','image_url']);
+ assert.match(captured.messages[1].content[0].text,/你看下/);
+ assert.equal(captured.messages[1].content[1].image_url.url,'data:image/jpeg;base64,AAAA');
+ assert.match(A.instructions,/同时收到图片和用户文字/);
+});
 test('substantive personal disclosures are flagged for background memory even when the current reply needs clarification',()=>{
  const decision=choice('clarify',{clarification:'你希望我帮你分析还是整理成记录？',memorySource:true});
  assert.equal(A.validate(decision,{text:'我在实验室认识了一个同学，后来基本没再联系。'}).memorySource,true);

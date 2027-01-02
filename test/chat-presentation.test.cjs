@@ -1,10 +1,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const D=require('../app/src/main/assets/domain.js');
 function fixture(){const state={messages:[],records:[],candidates:[],changes:[],chatSession:{id:'qa'},chatSessions:[],wikiPages:[],busy:false};
- const nodes={};const c={window:{ChatDrawer:{create:()=>({dispose(){},isOpen(){return false;},close(){},open(){}})},addEventListener(){}},ChatMarkdown:{render:s=>s},document:{querySelector:s=>nodes[s]}};
+ const nodes={};const c={window:{ChatDrawer:{create:()=>({dispose(){},isOpen(){return false;},close(){},open(){}})},RecordMountUI:{imageHTML:img=>`<img class="mounted-image" alt="${img.name||'聊天图片'}">`,strip:()=>'',card:()=>''},addEventListener(){}},ChatMarkdown:{render:s=>s},document:{querySelector:s=>nodes[s]}};
  vm.runInNewContext(fs.readFileSync(__dirname+'/../app/src/main/assets/chat-ui.js','utf8'),c);
  const ui=c.window.ChatUI;ui.init({state,profile:()=>({model:'deepseek-flash'}),esc:s=>String(s??'').replace(/[<>&"]/g,v=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[v]))});return{state,nodes,ui};}
 test('turn metadata stays accessible without a centered timeline or repeated reply status',()=>{const {state,ui}=fixture();state.messages=[{id:'user',role:'user',text:'今天学习了哪些知识？',createdAt:Date.now()},{id:'answer',role:'assistant',text:'这里是本轮回答。',followUps:['这几个要点之间有什么关系？','如何实践今天学到的方法？']}];const html=ui.page();assert.match(html,/chat-turn-time sr-only/);assert.match(html,/assistant-mark/);assert.ok(!html.includes('已回复'));assert.match(html,/chat-followups/);assert.match(html,/data-followup="如何实践/);assert.match(html,/composer-main/);assert.ok(html.indexOf('id="chat-input"')<html.indexOf('data-action="attach"'));});
+test('uploaded images use a separate media row and attachment annotations are not rendered',()=>{
+ const {state,ui}=fixture();
+ state.messages=[{id:'img',role:'user',text:'你看下\n[附件：Screenshot.jpg]',chatImage:{id:'a'.repeat(64),name:'Screenshot.jpg'},createdAt:Date.now()}];
+ const html=ui.page();
+ assert.match(html,/chat-user-media"><img class="mounted-image"/);
+ assert.match(html,/<\/div><div class="message-content plain">你看下<\/div>/);
+ assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/\[附件：|Screenshot\.jpg/);
+ state.messages=[];state.attachment={kind:'image',name:'Screenshot-annotation.png',data:'data:image/jpeg;base64,AA'};
+ const composer=ui.page();
+ assert.match(composer,/class="attachment attachment-image"><img/);
+ assert.doesNotMatch(composer,/Screenshot-annotation\.png/);
+});
 test('place search offers one route action and the map stays inline',()=>{const {state,ui}=fixture();state.messages=[{id:'map',role:'assistant',text:'找到图书馆。',mapResult:{operation:'search_poi',pois:[{name:'图书馆',address:'北京市',location:'116.397,39.908'}]}}];const html=ui.page();assert.match(html,/chat-map-card/);assert.match(html,/data-map-select-place="0"/);assert.match(html,/<div class="chat-map-preview"/);assert.doesNotMatch(html,/打开地图|data-map-open|data-map-route/);});
 test('travel reply shows the station map and independent routes even when one mode fails',()=>{
  const {state,ui}=fixture();
