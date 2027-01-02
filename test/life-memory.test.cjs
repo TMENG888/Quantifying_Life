@@ -23,6 +23,34 @@ test('person profile renders reverse record trace and graph renders no forced re
  assert.match(M.renderGraph({nodes:[],edges:[]}),/没有关系信息时不会生成关系/);
  const graph=M.renderGraph({nodes:[{id:'p1',name:'小王',kind:'person',evidenceCount:2},{id:'p2',name:'老师',kind:'person',evidenceCount:3}],edges:[{kind:'relation',fromEntityId:'p1',toEntityId:'p2',predicate:'师生'}]});
  assert.match(graph,/memory-network-canvas/);assert.match(graph,/<svg/);assert.match(graph,/memory-network-relation/);assert.match(graph,/data-memory-person="p1"/);assert.match(graph,/data-memory-person="p2"/);
+ assert.match(graph,/<text[^>]*>师生<\/text>/);
+});
+
+test('graph prioritizes relationship labels, keeps full text and avoids overlapping lines for the same pair',()=>{
+ const nodes=[{id:'a',name:'小陈'},{id:'b',name:'小林'}];
+ const link={fromEntityId:'a',toEntityId:'b'};
+ const html=M.renderGraph({nodes,edges:[
+  {...link,kind:'event',label:'一起聚餐'},
+  {...link,kind:'relation',predicate:'也许是邻居',confirmation:'ai_candidate'},
+  {...link,kind:'relation',predicate:'曾经在同一家公司共事的同事'}
+ ]});
+ assert.equal((html.match(/<line /g)||[]).length,1);
+ assert.match(html,/<text[^>]*>曾经在同一家公司… \+1<\/text>/);
+ assert.match(html,/曾经在同一家公司共事的同事/);
+ assert.match(html,/也许是邻居<small>待确认/);
+ assert.match(html,/<summary>共同事件<\/summary>.*一起聚餐/);
+ const unlinked=M.renderGraph({nodes,edges:[]});
+ assert.doesNotMatch(unlinked,/<line |<text /);
+ assert.match(unlinked,/暂无已提取的人物关系/);
+});
+
+test('large graphs select whole pairs and keep off-canvas relations accessible',()=>{
+ const nodes=Array.from({length:14},(_,i)=>({id:`p${i}`,name:`人物${i}`,evidenceCount:i%2?1:2}));
+ const edges=Array.from({length:7},(_,i)=>({kind:'relation',fromEntityId:`p${2*i}`,toEntityId:`p${2*i+1}`,predicate:`关系${i}`}));
+ const html=M.renderGraph({nodes,edges});
+ assert.equal((html.match(/<line /g)||[]).length,6);
+ assert.match(html,/显示 12 \/ 14 个节点/);
+ assert.match(html,/<li>.*人物12<\/button><span[^>]*>关系6<\/span>.*人物13<\/button><\/li>/);
 });
 
 test('temporal labels preserve date ranges and unknown precision',()=>{

@@ -39,15 +39,28 @@
 .memory-pending-dot { display:inline-block; width:6px; height:6px; margin-left:6px; vertical-align:middle; border-radius:50%; background:#c67a27; }
 .memory-profile-empty { padding:36px 12px; text-align:center; color:var(--muted); font-size:13px; }
 .memory-network-card { margin-top:4px; }
-.memory-network-canvas { position:relative; width:100%; aspect-ratio:360 / 300; max-height:360px; overflow:hidden; border:1px solid var(--line); border-radius:20px; background:radial-gradient(circle at 50% 48%,var(--surface) 0,var(--bg) 76%); }
+.memory-network-canvas { position:relative; width:100%; max-width:432px; aspect-ratio:360 / 300; margin-inline:auto; overflow:hidden; border-radius:20px; background:radial-gradient(circle at 50% 48%,var(--surface) 0,var(--bg) 76%); box-shadow:inset 0 0 0 1px var(--line); }
 .memory-network-canvas svg { position:absolute; inset:0; width:100%; height:100%; }
-.memory-network-relation { stroke:var(--green); stroke-width:1.7; opacity:.48; }
-.memory-network-candidate { stroke:#c67a27; stroke-width:1.7; stroke-dasharray:2 4; opacity:.72; }
-.memory-network-event { stroke:var(--muted); stroke-width:1.25; stroke-dasharray:4 4; opacity:.45; }
-.memory-network-label { fill:var(--muted); font-size:11px; paint-order:stroke; stroke:var(--bg); stroke-width:4; stroke-linejoin:round; }
-.memory-network-node { position:absolute; transform:translate(-50%,-50%); display:flex; align-items:center; gap:6px; max-width:132px; min-height:40px; padding:6px 9px 6px 6px; border:1px solid var(--line); border-radius:18px; background:var(--surface); color:var(--ink); box-shadow:0 3px 12px var(--color-shadow); }
-.memory-network-node span { flex:none; width:26px; height:26px; display:grid; place-items:center; border-radius:50%; background:var(--soft); color:var(--green); font-size:12px; font-weight:650; }
-.memory-network-node strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.memory-network-relation { stroke:var(--green); stroke-width:2; }
+.memory-network-candidate { stroke:var(--green); stroke-width:2; stroke-dasharray:2 4; }
+.memory-network-event { stroke:var(--muted); stroke-width:1.5; stroke-dasharray:6 4; }
+.memory-network-label { fill:var(--ink); font-size:12px; font-weight:600; text-anchor:middle; paint-order:stroke; stroke:var(--surface); stroke-width:5; stroke-linejoin:round; }
+.memory-network-label-event { fill:var(--muted); font-size:11px; }
+.memory-network-node { position:absolute; transform:translate(-50%,-16px); display:flex; flex-direction:column; align-items:center; gap:2px; width:48px; min-height:44px; padding:0; border:0; background:transparent; color:var(--ink); }
+.memory-network-node span { flex:none; width:32px; height:32px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; background:var(--soft); color:var(--green); font-size:13px; font-weight:650; box-shadow:0 2px 8px var(--color-shadow); }
+.memory-network-node strong { max-width:100%; padding:0 2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; background:var(--surface); border-radius:4px; }
 .memory-node-organization span { background:#eaf0ff; color:#375f9d; }
 .memory-node-place span { background:#fff1e5; color:#9a5a20; }
-.memory-network-more { margin:7px 2px 0; text-align:right; color:var(--muted); font-size:11px; }
+.memory-network-caption { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-block:8px; color:var(--muted); font-size:11px; }
+.memory-network-caption span { display:inline-flex; align-items:center; gap:5px; }
+.memory-network-caption i { width:14px; border-top:2px solid var(--green); }
+.memory-network-caption .memory-network-key-candidate { border-top-style:dotted; }
+.memory-network-caption .memory-network-key-event { border-top:2px dashed var(--muted); }
+.memory-network-empty { margin:14px 0; color:var(--muted); font-size:13px; text-align:center; }
+.memory-network-events summary { min-height:44px; padding-block:10px; font-size:14px; font-weight:600; cursor:pointer; }
+.memory-network-list { list-style:none; margin:0; padding:0 10px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
+.memory-network-list li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr); gap:6px; align-items:center; border-bottom:1px solid var(--line); }
+.memory-network-list li:last-child { border-bottom:0; }
+.memory-network-list button { min-height:44px; padding:5px; color:var(--green); background:transparent; font-size:13px; overflow-wrap:anywhere; }
+.memory-network-row-label { padding-block:7px; color:var(--ink); font-size:12px; text-align:center; overflow-wrap:anywhere; }
+.memory-network-row-label small { display:block; color:var(--muted); }

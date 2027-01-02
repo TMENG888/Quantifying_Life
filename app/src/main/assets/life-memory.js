@@ -70,27 +70,70 @@
  function renderGraph(graph){
   const nodes=graph.nodes||[],edges=graph.edges||[];
   if(!nodes.length)return '<div class="memory-empty"><strong>还没有人物与关系</strong><p>保存生活记录后，AI 会提取其中明确出现的人物和关系。没有关系信息时不会生成关系。</p></div>';
-  const width=360,height=300,cx=180,cy=150;
-  const connected=new Set(edges.flatMap(x=>[x.fromEntityId,x.toEntityId]));
-  const shown=[...nodes].sort((a,b)=>Number(connected.has(b.id))-Number(connected.has(a.id))||Number(b.evidenceCount||0)-Number(a.evidenceCount||0)).slice(0,12);
-  const ids=new Set(shown.map(x=>x.id)),positions=new Map();
-  shown.forEach((node,i)=>{
-   const angle=shown.length===1?-Math.PI/2:-Math.PI/2+(Math.PI*2*i)/shown.length;
-   const radius=shown.length===1?0:Math.min(112,42+shown.length*8);
-   positions.set(node.id,{x:cx+Math.cos(angle)*radius,y:cy+Math.sin(angle)*radius});
-  });
-  const visibleEdges=edges.filter(x=>ids.has(x.fromEntityId)&&ids.has(x.toEntityId));
-  const svgLines=visibleEdges.map((x,i)=>{
-   const a=positions.get(x.fromEntityId),b=positions.get(x.toEntityId);
-   const event=x.kind==='event',label=(x.predicate||x.label||'').slice(0,8),mx=(a.x+b.x)/2,my=(a.y+b.y)/2-5;
-   return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="${event?'memory-network-event':x.confirmation==='ai_candidate'?'memory-network-relation memory-network-candidate':'memory-network-relation'}"/>`
-    +(label&&i<10?`<text x="${mx}" y="${my}" class="memory-network-label">${esc(label)}</text>`:'');
-  }).join('');
+  const width=360,height=300,maxNodes=12;
+  const byId=new Map(nodes.map(node=>[node.id,node]));
+  const pairs=new Map(),relations=[],events=[];
+  const validEdges=edges.filter(x=>x.fromEntityId!==x.toEntityId&&byId.has(x.fromEntityId)&&byId.has(x.toEntityId));
+  const priority=x=>x.kind==='event'?2:x.confirmation==='ai_candidate'?1:0;
+  for(const edge of [...validEdges].sort((a,b)=>priority(a)-priority(b))){
+   const ids=[edge.fromEntityId,edge.toEntityId].sort(),key=JSON.stringify(ids);
+   if(!pairs.has(key))pairs.set(key,{ids,edges:[]});
+   pairs.get(key).edges.push(edge);
+   (edge.kind==='event'?events:relations).push(edge);
+  }
+  const shownIds=new Set();
+  for(const {ids} of pairs.values()){
+   const missing=ids.filter(id=>!shownIds.has(id));
+   if(shownIds.size+missing.length<=maxNodes)missing.forEach(id=>shownIds.add(id));
+  }
+  for(const node of [...nodes].sort((a,b)=>Number(b.evidenceCount||0)-Number(a.evidenceCount||0))){
+   if(shownIds.size===maxNodes)break;
+   shownIds.add(node.id);
+  }
+  const shown=[...shownIds].map(id=>byId.get(id));
+  const positions=new Map(shown.map((node,i)=>{
+   const angle=shown.length===2?Math.PI*i:-Math.PI/2+2*Math.PI*i/shown.length;
+   return [node.id,{x:width/2+(shown.length>1?125:0)*Math.cos(angle),y:height/2+(shown.length>1?108:0)*Math.sin(angle)}];
+  }));
+  const visiblePairs=[...pairs.values()].filter(({ids})=>ids.every(id=>positions.has(id)));
+  const lines=[],labels=[],labelBounds=[];
+  const edgeType=x=>x.kind==='event'?'event':x.confirmation==='ai_candidate'?'candidate':'relation';
+  const edgeLabel=x=>x.predicate||x.label||(x.kind==='event'?'共同事件':'关系');
+  for(const {ids,edges:pairEdges} of visiblePairs){
+   const [a,b]=ids.map(id=>positions.get(id)),edge=pairEdges[0],type=edgeType(edge);
+   const relationLabels=[...new Set(pairEdges.filter(x=>x.kind!=='event').map(edgeLabel))];
+   const chars=Array.from(edgeLabel(edge));
+   const label=chars.length>9?chars.slice(0,8).join('')+'…':chars.join('');
+   const extra=relationLabels.length>1?` +${relationLabels.length-1}`:'';
+   lines.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="memory-network-${type}"/>`);
+   const halfWidth=Array.from(label).length*6+extra.length*3+3;
+   for(const fraction of [.5,.35,.65]){
+    const x=a.x+(b.x-a.x)*fraction,y=a.y+(b.y-a.y)*fraction-6;
+    const overlapsNode=[...positions.values()].some(p=>Math.abs(x-p.x)<halfWidth+22&&y>p.y-22&&y<p.y+34);
+    const overlapsLabel=labelBounds.some(p=>Math.abs(x-p.x)<halfWidth+p.halfWidth&&Math.abs(y-p.y)<17);
+    if(overlapsNode||overlapsLabel||x<halfWidth||x>width-halfWidth)continue;
+    labelBounds.push({x,y,halfWidth});
+    labels.push(`<text x="${x}" y="${y}" class="memory-network-label memory-network-label-${type}">${esc(label+extra)}</text>`);
+    break;
+   }
+  }
   const nodeButtons=shown.map(node=>{
    const p=positions.get(node.id),type=node.kind==='organization'?'组织':node.kind==='place'?'地点':'人物';
    return `<button type="button" class="memory-network-node memory-node-${esc(node.kind||'other')}" data-memory-person="${esc(node.id)}" style="left:${p.x/width*100}%;top:${p.y/height*100}%" aria-label="${esc(node.name+'，'+type)}"><span>${esc((node.name||'?').slice(0,1))}</span><strong>${esc(node.name||'未命名')}</strong></button>`;
   }).join('');
-  return `<div class="memory-network-card"><div class="memory-network-canvas"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true">${svgLines}</svg>${nodeButtons}</div>${nodes.length>shown.length?`<p class="memory-network-more">显示 ${shown.length} / ${nodes.length} 个实体</p>`:''}</div>`;
+  const row=edge=>{
+   const from=byId.get(edge.fromEntityId),to=byId.get(edge.toEntityId);
+   const person=node=>`<button type="button" data-memory-person="${esc(node.id)}">${esc(node.name||'未命名')}</button>`;
+   const pending=edgeType(edge)==='candidate'?'<small>待确认</small>':'';
+   return `<li>${person(from)}<span class="memory-network-row-label">${esc(edgeLabel(edge))}${pending}</span>${person(to)}</li>`;
+  };
+  const legend=[['relation','人物关系'],['candidate','待确认'],['event','共同事件']]
+   .filter(([type])=>visiblePairs.some(pair=>edgeType(pair.edges[0])===type))
+   .map(([type,label])=>`<span><i class="memory-network-key-${type}" aria-hidden="true"></i>${label}</span>`).join('');
+  return `<div class="memory-network-card"><div class="memory-network-canvas"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true">${lines.join('')}${labels.join('')}</svg>${nodeButtons}</div>`
+   +`<div class="memory-network-caption">${legend||'<span>暂无连线</span>'}${nodes.length>shown.length?`<small>显示 ${shown.length} / ${nodes.length} 个节点</small>`:''}</div>`
+   +(relations.length?`<section class="memory-section"><h3>人物关系</h3><ul class="memory-network-list">${relations.map(row).join('')}</ul></section>`:'<p class="memory-network-empty">暂无已提取的人物关系</p>')
+   +(events.length?`<details class="memory-section memory-network-events"><summary>共同事件</summary><ul class="memory-network-list">${events.map(row).join('')}</ul></details>`:'')+'</div>';
  }
  function compactDate(item){
   const value=item.localDate||item.localEndDate||item.localFrom||item.localTo||'';
