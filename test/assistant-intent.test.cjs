@@ -149,7 +149,7 @@ test('model retrieval date/type and knowledge permission override old regexes',(
  assert.equal(C.groundedContext({records:[]},{...p,allowGeneral:true},'其他').allowGeneral,true);
 });
 test('send entry contains no legacy semantic routers or record fallbacks',()=>{
- const s=fs.readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8').split('async function send(retryMessage=null){')[1].split('async function saveCandidate')[0];
+ const s=fs.readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8').split('async function send(retryMessage=null,edit=null){')[1].split('async function saveCandidate')[0];
  for(const forbidden of ['.intent(text)','openIntent(text)','MeihuaAssistant.route','directPlan(','recordScope(','clockRequest(','workDraft(','learningTimeRequest(','LifeLinks.bare(','LifeLinks.noteRecords(','LifeLinks.guardRecords('])assert.ok(!s.includes(forbidden),forbidden);
  assert.ok(s.includes('AssistantIntent.run('));assert.ok(s.indexOf("await api('saveMessage'")<s.indexOf('AssistantIntent.run('));
 });

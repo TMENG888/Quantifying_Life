@@ -47,6 +47,13 @@ final class AssistantPreferences {
         }
     }
 
+    static void removeMessageSource(SQLiteDatabase db,String id){
+        db.execSQL("DELETE FROM assistant_preferences WHERE state='candidate' "
+            +"AND id IN (SELECT preference FROM assistant_preference_sources WHERE message=?) "
+            +"AND id NOT IN (SELECT preference FROM assistant_preference_sources WHERE message<>?)",new Object[]{id,id});
+        db.delete("assistant_preference_sources","message=?",new String[]{id});
+    }
+
     private static JSONObject fields(JSONObject raw) throws Exception {
         String topic = field(raw, "topic", 40, true);
         String value = field(raw, "value", 160, true);

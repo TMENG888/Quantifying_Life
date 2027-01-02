@@ -4,10 +4,11 @@
  let inputMeasure=null,measureCache=null,layoutFrame=0,layoutNative=false,expanded=false;
  const messageCache=new Map();let cacheSession='',extrasHTML='',citationPosition=null;
  const historyBatch=60;let historySession='',historyFirst=null,historyAnchor=null;
- function visibleMessages(){const all=e.state.messages,key=e.state.chatSession?.id||'';let start=historySession===key&&historyFirst?all.findIndex(m=>m.id===historyFirst):-1;if(start<0)start=Math.max(0,all.length-historyBatch);historySession=key;historyFirst=all[start]?.id||null;return all.slice(start);}
+ const transcript=()=>[...e.state.messages,...(e.state.chatTail||[])];
+ function visibleMessages(){const all=transcript(),key=e.state.chatSession?.id||'';let start=historySession===key&&historyFirst?all.findIndex(m=>m.id===historyFirst):-1;if(start<0)start=Math.max(0,all.length-historyBatch);historySession=key;historyFirst=all[start]?.id||null;return all.slice(start);}
  function hasEarlier(){return !!historyFirst&&e.state.messages[0]?.id!==historyFirst;}
  function syncOlder(){const b=$('chat-older');if(b){b.hidden=!hasEarlier();b.onclick=older;}}
- function older(){const box=$('chat-scroll');if(!box||box===pendingBox||!hasEarlier())return;const first=$('chat-messages').firstElementChild,anchor=first?{node:first,top:first.getBoundingClientRect().top}:null,start=e.state.messages.findIndex(m=>m.id===historyFirst);historyFirst=e.state.messages[Math.max(0,start-historyBatch)]?.id||null;refresh(anchor);}
+ function older(){const box=$('chat-scroll');if(!box||box===pendingBox||!hasEarlier())return;const all=transcript(),first=$('chat-messages').firstElementChild,anchor=first?{node:first,top:first.getBoundingClientRect().top}:null,start=all.findIndex(m=>m.id===historyFirst);historyFirst=all[Math.max(0,start-historyBatch)]?.id||null;refresh(anchor);}
  // Clearing a multiline/composing input changes the caret and composer after
  // send() has already rendered. Sync native bounds after that layout, without
  // blurring/restarting the IME or replacing the textarea. Coalesce observers.
@@ -179,7 +180,7 @@
  function processing(){return `<div class="loading chat-processing"><span class="assistant-mark is-working" aria-hidden="true">知</span><details class="chat-tool-progress"><summary><strong data-chat-stage>${e.esc(stage(e.state.busyLabel||''))}</strong></summary><ol data-tool-progress>${progressList(progressEntries)}</ol></details><p role="status" aria-live="polite" data-chat-progress>${e.esc(e.state.busyLabel||'正在处理你的消息…')}</p></div>`;}
  function suggestions(){const s=e.state,last=s.messages[s.messages.length-1],values=!s.busy&&!s.attachment&&!s.candidates.length&&!s.changes.length&&last?.role==='assistant'?followUps(last.followUps):[];return values.length?`<section class="chat-followups" aria-label="继续提问"><p>继续提问</p><div>${values.map(text=>`<button type="button" data-followup="${e.esc(text)}"><span>${e.esc(text)}</span></button>`).join('')}</div></section>`:'';}
  function bindSuggestions(){document.querySelectorAll('[data-followup]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-  if(e.state.busy||followUpPending||e.state.attachment)return;
+  if(e.state.busy||followUpPending||e.state.attachment||root.ChatMessageActions?.active())return;
   const input=$('chat-input');if(!input)return;
   // Reuse the real send path: persistence, tool calls and failures remain the
   // same as typing and pressing Send. Lock before its first async save.
@@ -351,7 +352,7 @@
   resizeNow();input.scrollTop=top;settleLayout();return true;
  }
  function collapseComposer(){return expanded?expandComposer(false):false;}
- function resize(){const input=$('chat-input'),send=document.querySelector('.chat-send');if(input&&send)send.disabled=e.state.busy||e.state.attachmentsLoading||!(input.value.trim()||e.state.attachment);viewport();}
+ function resize(){const input=$('chat-input'),send=document.querySelector('.chat-send');if(input&&send)send.disabled=e.state.busy||e.state.attachmentsLoading||root.ChatMessageActions?.active()||!(input.value.trim()||e.state.attachment);viewport();}
  // overflow:hidden still permits focus/IME-driven scrolling. Only the message
  // list and textarea may scroll; nested chrome must never retain a caret pan.
  function pinChrome(event){
@@ -412,7 +413,7 @@
    incoming.querySelectorAll('[data-attachment-index]').forEach(button=>button.onclick=()=>e.safe(()=>e.action('remove-attachment',button.dataset.attachmentIndex)));
   }
   document.querySelectorAll('.chat-toolbar [data-action=chat-history],.chat-toolbar [data-action=chat-new],.composer [data-action=attach]').forEach(b=>b.disabled=!!(e.state.busy||e.state.attachmentsLoading));
-  root.RecordMountUI?.sync?.();root.RecordMountUI?.bind();
+  root.RecordMountUI?.sync?.();root.RecordMountUI?.bind();root.ChatMessageActions?.paint();
   document.querySelector('.chat-model-name').textContent=e.profile().model||'未配置模型';resize();return true;
  }
  function bindCitations(){root.ChatCitations?.bind($('chat-messages'),{messages:()=>e.state.messages,safe:e.safe,open:openCitation});}
@@ -462,7 +463,17 @@
   const routes={'chat-capture-location':()=>e.action('life-capture-location'),'chat-preferences':()=>root.AssistantPreferences.open(),'chat-article':()=>root.ArticleImportUI.open(''),'chat-feishu':()=>root.FeishuUI.open(''),'chat-wiki':()=>e.showWiki(),'chat-record-tools':()=>e.action('record-tools'),'chat-user-guide':()=>e.action('user-guide')};
   for(const [id,open] of Object.entries(routes))$(id).onclick=()=>e.safe(async()=>{await e.closeEditor();await open();});
  }
- async function outcome(kind,record){if(!e.state.chatSession||e.state.page!=='chat')return;const m={id:LifeDomain.uid(),sessionId:e.state.chatSession.id,role:'assistant',recordEvent:{kind,recordId:record.id,version:record.updatedAt||0},text:(kind==='deleted'?'已确认删除':'已确认保存')+'「'+record.title+'」。',contextText:'应用实际执行回执（用户确认后成功执行）：'+JSON.stringify({kind,recordId:record.id,date:record.date,title:record.title,durationMinutes:record.durationMinutes,note:record.note?.slice(0,6000),updatedAt:record.updatedAt}),createdAt:Date.now()};try{await e.api('saveMessage',{message:m});e.state.messages.push(m);}catch{e.toast('记录操作已完成，但聊天回执未保存；请在记录页核对');}}
+ async function outcome(kind,record,source){
+  if(!e.state.chatSession||e.state.page!=='chat')return;
+  const target=source&&e.state.messages.find(message=>message.id===source&&message.role==='user');
+  const m={id:LifeDomain.uid(),sessionId:e.state.chatSession.id,role:'assistant',turnId:target?.id,recordEvent:{kind,recordId:record.id,version:record.updatedAt||0},text:(kind==='deleted'?'已确认删除':'已确认保存')+'「'+record.title+'」。',contextText:'应用实际执行回执（用户确认后成功执行）：'+JSON.stringify({kind,recordId:record.id,date:record.date,title:record.title,durationMinutes:record.durationMinutes,note:record.note?.slice(0,6000),updatedAt:record.updatedAt}),createdAt:Date.now()};
+  try{
+   await e.api('saveMessage',{message:m});
+   const at=target?e.state.messages.indexOf(target):-1;
+   if(at<0)e.state.messages.push(m);
+   else{let end=at+1;while(e.state.messages[end]?.role==='assistant')end++;e.state.messages.splice(end,0,m);}
+  }catch{e.toast('记录操作已完成，但聊天回执未保存；请在记录页核对');}
+ }
  function sent(){collapseComposer();const previous=followUpDraft;followUpDraft=null;root.ChatMessageActions?.sent();draft=previous?.session===sessionId?previous.text:'';const input=$('chat-input');if(input){input.value=draft;if(previous&&draft)input.setSelectionRange(previous.start,previous.end);else{input.setSelectionRange(0,0);input.scrollTop=0;}}resize();bottom();tail=true;settleLayout();}
  function restoreAttachmentDraft(text,items){
   const input=$('chat-input');

@@ -58,10 +58,28 @@ final class ChatAttachmentFiles {
     static File localFile(Context context, String id, String name) throws Exception {
         if (!id.matches("[a-f0-9]{32}\\.(?:"+EXTENSIONS+")") || !extension(id).equals(extension(name)))
             throw new Exception("文件引用无效，请重新选择附件");
+        File retained = new File(retainedDirectory(context),id);
+        if (retained.isFile()) return retained;
         File file = new File(directory(context),id);
         if (!file.isFile() || file.lastModified() < System.currentTimeMillis() - CACHE_AGE)
             throw new Exception("附件缓存已过期，请重新选择文件");
         return file;
+    }
+
+    static void retain(Context context, String id, String name) throws Exception {
+        File source = localFile(context,id,name), target = new File(retainedDirectory(context),id);
+        if (target.isFile()) return;
+        File temp = File.createTempFile("attachment-",".tmp",target.getParentFile());
+        try {
+            try (InputStream in = new FileInputStream(source); FileOutputStream out = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[16384];
+                for (int count; (count=in.read(buffer))!=-1;) out.write(buffer,0,count);
+                out.getFD().sync();
+            }
+            if (!temp.renameTo(target) && !target.isFile()) throw new Exception("附件未能保存在本机");
+        } finally {
+            temp.delete();
+        }
     }
 
     static JSONObject upload(Context context, JSONObject request) throws Exception {
@@ -123,6 +141,12 @@ final class ChatAttachmentFiles {
     private static File directory(Context context) throws Exception {
         File dir = new File(context.getCacheDir(),"chat-documents");
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new Exception("无法创建聊天文件缓存");
+        return dir;
+    }
+
+    private static File retainedDirectory(Context context) throws Exception {
+        File dir = new File(context.getFilesDir(),"chat-documents");
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new Exception("无法保存聊天附件");
         return dir;
     }
 

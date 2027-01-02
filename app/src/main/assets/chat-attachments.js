@@ -23,6 +23,32 @@
  function metadata(value){
   return list(value).map(({kind,name,text})=>({kind,name,...(kind==='text'?{text}:{})}));
  }
+ function saved(items){
+  return list(items).map(item=>{
+   if(item.kind==='image')return {kind:'image',name:item.name,imageId:item.imageId};
+   if(item.kind==='document')return {kind:'document',name:item.name,localId:item.localId};
+   return {kind:'text',name:item.name,text:item.text};
+  });
+ }
+ async function original(message,api){
+  let items=message.chatAttachments?.map(item=>({...item}));
+  if(!items){
+   const files=message.chatFiles||[],separator='\n附件文本（对话资料）：\n';
+   const context=message.contextText||'';
+   const text=message.attachmentText??(context.includes(separator)?context.slice(context.indexOf(separator)+separator.length):'');
+   if(files.some(item=>item.kind!=='text'))throw Error('这条旧消息的文档正文未保留，无法连同原附件重新发送');
+   items=[...images(message).map(image=>({kind:'image',name:image.name,imageId:image.id})),
+    ...(files.length||text?[{kind:'text',name:files[0]?.name||'原文本附件',text}]:[])];
+  }
+  const documents=items.filter(item=>item.kind==='document');
+  if(documents.length)await api('verifyChatAttachments',{files:documents});
+  return validate(await Promise.all(items.map(async item=>{
+   if(item.kind!=='image')return item;
+   const {data}=await api('readChatImage',{id:item.imageId});
+   if(typeof data!=='string'||!data.startsWith('data:image/'))throw Error('原图片无法读取，原消息仍然保留');
+   return {...item,data};
+  })));
+ }
  function content(prompt,value){
   const items=list(value);
   if(!items.length)return prompt;
@@ -80,6 +106,6 @@
   if(failure)throw failure;
   return validate(resolved);
  }
- const api={maxItems,list,images,hasOfficial,validate,documentText,metadata,content,readText,resolve};
+ const api={maxItems,list,images,hasOfficial,validate,documentText,metadata,saved,original,content,readText,resolve};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChatAttachments=api;
 })(typeof window!=='undefined'?window:globalThis);

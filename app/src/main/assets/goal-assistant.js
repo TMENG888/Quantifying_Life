@@ -38,13 +38,13 @@
    if(present.some(Boolean)&&!present.every(Boolean))throw Error('部分任务已变化，请到目标与任务核对后重新安排');
    alreadySaved=present.length>0&&present.every(Boolean);
    if(action==='apply'||alreadySaved){
-   const result=alreadySaved?current:await e.api('goalTasks',{command:'batch',commands:wanted});
+   const result=alreadySaved?current:await e.api('goalTasks',{command:'batch',commands:wanted,chatPlanId:message.id,sessionId:message.sessionId});
    committed=true;e.state.goalTasks=result.items;e.state.goalTasksLoaded=true;
   }
    const updated={...message,goalPlan:{...message.goalPlan,status:committed?'applied':'cancelled'},text:message.text+(committed?'\n计划已保存，可在“今日 → 任务”查看。':'\n此计划已取消。')};
    await e.api('saveMessage',{message:updated});Object.assign(message,updated);e.toast(alreadySaved&&action==='cancel'?'任务已经保存，不能取消此计划；如需删除请到目标与任务操作。':committed?'任务已保存':'已取消计划');
   }catch(error){e.toast((committed?'任务已经保存，确认状态未同步，可再次确认。':'')+error.message);}finally{applying=false;e.render();}
  }
- function bind(){document.querySelectorAll('[data-goal-plan]').forEach(b=>b.onclick=()=>apply(b.dataset.id,b.dataset.goalPlan));}
+ function bind(){document.querySelectorAll('[data-goal-plan]').forEach(b=>b.onclick=()=>e.state.busy?undefined:apply(b.dataset.id,b.dataset.goalPlan));}
  const api={intent,prepare,schema,init:env=>{e=env;},reply,cards,bind};if(node)module.exports=api;else root.GoalAssistant=api;
 })(typeof window!=='undefined'?window:globalThis);

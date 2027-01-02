@@ -7,6 +7,49 @@ test('Visible message history caches Markdown and rerenders only changed or new 
 function sending(action='meihua'){const file=read('app.js'),from=file.indexOf('  const failedSendAttachments='),to=file.indexOf('  async function saveCandidate',from),state={busy:false,chatSession:{id:'one'},messages:[],candidates:[],changes:[],settings:{},attachment:null};let apiResolve,apiReject,replyCalls=0;const writes=[],renders=[],notices=[],requests=[],input={value:'请解释这个测试'},context={state,Date,Map,Error,console,$:()=>input,D:{...require('../app/src/main/assets/domain.js'),uid:()=> 'message-one'},AssistantIntent:require('../app/src/main/assets/assistant-intent.js'),TripPlanner:require('../app/src/main/assets/trip-planner.js'),ChatAttachments:require('../app/src/main/assets/chat-attachments.js'),LifeCapture:require('../app/src/main/assets/life-capture.js'),ChatMemory:require('../app/src/main/assets/chat-memory.js'),native:true,profile:()=>({keyConfigured:true}),RecordMountUI:{mount:()=>false},FeishuLinks:{intent:()=>false},ArticleParser:{intent:()=>[]},RecordDocument:{openIntent:()=>null},LifeAgent:{learningTimeRequest:()=>null},MeihuaAssistant:{route:()=>({}),reply:async()=>{replyCalls++;}},WorkFacts:{query:()=>null},WorkStatistics:require('../app/src/main/assets/work-statistics.js'),LifeLinks:{extract:()=>[],toolOptions:()=>({})},ChatUI:{compact:async()=>{},sent:()=>{input.value='';},bottom(){}},UsageTelemetry:{chatResult(){}},progress:label=>state.busyLabel=label,render:()=>renders.push(state.messages.map(m=>({id:m.id,delivery:m.delivery}))),api:(name,payload)=>{requests.push(name);if(name==='credentialVaultMetadata')return Promise.resolve([{id:'qq-personal',label:'QQ'}]);if(name==='ask'){assert.equal(payload.purpose,'assistant-intent');return Promise.resolve({model:'synthetic',text:JSON.stringify({action,destination:'',clarification:'',urls:[],credentialId:'qq-personal',divination:{kind:'help',sourceMessageId:'',correction:false}})});}if(name==='saveMessage'){writes.push(payload.message);if(payload.message.role==='assistant')return Promise.resolve({});return new Promise((resolve,reject)=>{apiResolve=resolve;apiReject=reject;});}if(name==='getChat')return Promise.resolve({session:state.chatSession,sessions:[]});throw Error(name);},toast(text){notices.push(text);}};vm.runInNewContext(file.slice(from,to)+'\nthis.send=send;this.retrySend=retrySend;',context);return{context,state,input,writes,renders,notices,requests,resolve:()=>apiResolve({}),reject:()=>apiReject(Error('数据库暂不可用')),replyCalls:()=>replyCalls};}
 test('send inserts pending message and locks duplicate sends before database promise settles',async()=>{const h=sending(),p=h.context.send();assert.equal(h.state.busy,true);assert.equal(h.state.messages[0].delivery,'pending');assert.equal(h.input.value,'');assert.equal(h.renders.length,1);await h.context.send();assert.equal(h.writes.length,1);assert.equal(h.replyCalls(),0);h.resolve();await p;assert.equal(h.replyCalls(),1);assert.equal(h.state.busy,false);assert.equal(h.state.messages[0].delivery,undefined);assert.equal(h.writes[0].delivery,undefined);});
 test('failed persistence shows a retryable message and retry keeps its ID without erasing a new draft',async()=>{const h=sending(),p=h.context.send();h.reject();await p;assert.equal(h.state.busy,false);assert.equal(h.state.messages[0].delivery,'failed');assert.match(h.state.messages[0].deliveryError,/数据库/);assert.equal(h.replyCalls(),0);h.input.value='另一条尚未发送草稿';const retry=h.context.retrySend('message-one');assert.equal(h.state.messages.length,1);assert.equal(h.writes.length,2);assert.equal(h.writes[0].id,h.writes[1].id);assert.equal(h.input.value,'另一条尚未发送草稿');h.resolve();await retry;assert.equal(h.replyCalls(),1);assert.equal(h.state.messages[0].delivery,undefined);});
+test('edited send retains original files, replaces the same ID and preserves later turns outside model history',async()=>{
+ const h=sending('attachment_analysis'),original={id:'old',sessionId:'one',role:'user',text:'原指令',createdAt:1,hasAttachment:true,
+  chatAttachments:[{kind:'text',name:'来源.txt',text:'附件原文'},{kind:'image',name:'照片.jpg',imageId:'stored-photo'}]};
+ const oldReply={id:'old-reply',role:'assistant'},later={id:'later',role:'user',text:'后来独立发送的内容'};
+ h.state.messages=[original,oldReply,later];h.input.value='另一条未发送的输入';
+ h.context.ChatMessageActions={active:()=>true,sent(){}};
+ const requests=[];
+ h.context.D.uid=()=> 'replacement-reply';
+ h.context.api=async(name,payload)=>{
+  requests.push(name);
+  if(name==='readChatImage'){assert.equal(payload.id,'stored-photo');return {data:'data:image/jpeg;base64,AAAA'};}
+  if(name==='replaceChatMessage'){
+   assert.equal(h.state.messages[0],original);
+   assert.equal(payload.expectedVersion,0);
+   assert.equal(payload.messageId,original.id);
+   const updated={...original,text:payload.text,editVersion:1};
+   return {session:h.state.chatSession,message:updated,messages:[updated,later]};
+  }
+  if(name==='ask'&&payload.purpose==='assistant-intent')return {model:'mock',text:JSON.stringify({action:'attachment_analysis',destination:'',clarification:'',urls:[]})};
+  if(name==='ask'){
+   assert.match(JSON.stringify(payload.messages),/附件原文|AAAA/);
+   assert.ok(!JSON.stringify(payload.messages).includes(later.text));
+   return {model:'mock',text:'新答复'};
+  }
+  if(name==='getRecords'||name==='credentialVaultMetadata'||name==='memoryReviewOptions')return [];
+  if(name==='saveMessage'){assert.equal(payload.message.role,'assistant');return true;}
+  if(name==='getChat')return {session:h.state.chatSession,sessions:[]};
+  throw Error(name);
+ };
+ await h.context.send(null,{id:'old',session:'one',version:0,text:'替换指令'});
+ assert.equal(requests.filter(name=>name==='replaceChatMessage').length,1);
+ assert.deepEqual(Array.from(h.state.messages,m=>m.id),['old','replacement-reply','later']);
+ assert.equal(h.state.messages[0].text,'替换指令');
+ assert.equal(h.input.value,'另一条未发送的输入');
+});
+test('a rejected replacement leaves original messages and pending changes intact',async()=>{
+ const h=sending(),original={id:'old',sessionId:'one',role:'user',text:'原文',createdAt:1},reply={id:'reply',role:'assistant'};
+ h.state.messages=[original,reply];h.state.changes=[{kind:'update_record',sourceMessageId:'old'}];
+ h.context.api=async name=>{if(name==='getChat')return {session:h.state.chatSession,messages:[original,reply]};assert.equal(name,'replaceChatMessage');throw Error('记录已被后续修改');};
+ await assert.rejects(h.context.send(null,{id:'old',session:'one',version:0,text:'编辑'}),/后续修改/);
+ assert.equal(h.state.messages[0],original);assert.equal(h.state.messages[1],reply);
+ assert.equal(h.state.changes.length,1);assert.equal(h.state.busy,false);
+});
 test('personal disclosures are queued for automatic memory even when the current reply asks for clarification',async()=>{
  const Intent=require('../app/src/main/assets/assistant-intent.js'),original=Intent.run;
  Intent.run=async()=>({action:'clarify',destination:'',clarification:'你是想记录还是聊聊？',urls:[],memorySource:true,model:'synthetic'});

@@ -84,7 +84,7 @@ public final class LifeMemoryExtraction {
         String text = message.optString("text", "").trim(), messageId = message.getString("id");
         if (text.isEmpty() || (!clarification && text.length() < 12)) return;
         String key = "message:" + messageId;
-        long created = message.optLong("createdAt", System.currentTimeMillis());
+        long created = message.optLong("editedAt",message.optLong("createdAt",System.currentTimeMillis()));
         db.delete("memory_jobs", "record_id=? AND record_version<>?", new String[]{key, Long.toString(created)});
         ContentValues values = new ContentValues();
         values.put("id", "memjob-" + LifeMemoryStore.hash(key + "|" + created + "|" + EXTRACTOR_VERSION).substring(0, 24));
@@ -451,6 +451,18 @@ public final class LifeMemoryExtraction {
         try {
         String recordId = record.getString("id");
         long version = record.getLong("updatedAt");
+        JSONObject current=source(db,recordId);
+        if(current==null||current.optLong("updatedAt")!=version){
+            if(own)db.setTransactionSuccessful();
+            return;
+        }
+        try(Cursor row=db.rawQuery("SELECT 1 FROM memory_jobs WHERE id=? AND status IN ('pending','retry')",
+            new String[]{job.getString("id")})){
+            if(!row.moveToFirst()){
+                if(own)db.setTransactionSuccessful();
+                return;
+            }
+        }
         long now = System.currentTimeMillis();
         Map<String, JSONObject> spans = new HashMap<>();
         JSONArray spanArray = accumulated.optJSONArray("spans");
@@ -964,7 +976,7 @@ public final class LifeMemoryExtraction {
             ZonedDateTime when = Instant.ofEpochMilli(created).atZone(zone);
             return new JSONObject().put("id", key).put("type", "message").put("title", "对话消息")
                 .put("date", when.toLocalDate().toString()).put("occurredAt", when.toLocalDateTime().toString())
-                .put("createdAt", created).put("updatedAt", created).put("note", value.optString("text", ""))
+                .put("createdAt", created).put("updatedAt", value.optLong("editedAt",created)).put("note", value.optString("text", ""))
                 .put("tags", new JSONArray()).put("_sourceKind", "message").put("_messageId", messageId);
         }
         JSONObject value = record(db, key);

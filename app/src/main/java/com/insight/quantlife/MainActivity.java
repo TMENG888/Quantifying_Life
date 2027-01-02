@@ -555,8 +555,7 @@ public class MainActivity extends Activity {
             case "trackDaySummary": return tracks.daySummary(p.getString("date"));
             case "routineChains": return RoutineChainStore.execute(store.getWritableDatabase(),p);
             case "goalTasks": {
-                SQLiteDatabase db=store.getWritableDatabase();
-                return GoalTaskStore.execute(db,p,MeditationStore.clock(this));
+                return store.goalTasks(p);
             }
             case "meditation": return MeditationStore.execute(store.getWritableDatabase(),p,MeditationStore.clock(this));
             case "trackPhotos": return TrackPhotos.day(this,p.getString("date"));
@@ -594,6 +593,8 @@ public class MainActivity extends Activity {
             case "saveDocumentDraft": return DocumentDrafts.save(this,p.getJSONObject("draft"));
             case "clearDocumentDraft": return DocumentDrafts.clear(this,p.getString("id"));
             case "storeRecordImage": return RecordMedia.fromData(this,p.getString("data"),p.optString("name","图片"));
+            case "readChatImage": return new JSONObject().put("data","data:image/jpeg;base64,"+Base64.encodeToString(
+                readBytes(new java.io.FileInputStream(RecordMedia.file(this,p.getString("id"))),RecordMedia.IMAGE_LIMIT),Base64.NO_WRAP));
             case "saveRecordImage": {
                 String imageId=p.getString("id");RecordImageExport.source(this,imageId);
                 if(!imageExportBusy.compareAndSet(false,true))throw new Exception("图片正在保存，请稍候");
@@ -679,6 +680,7 @@ public class MainActivity extends Activity {
             case "saveRecord": {JSONObject input=p.getJSONObject("record");if(p.has("sourceMessageId"))input.put("_sourceMessageId",p.getString("sourceMessageId"));return store.save(input,p.optBoolean("allowDuplicate"));}
             case "deleteRecord": return store.deleteRecord(p.getString("id"));
             case "saveMessage": store.saveMessage(p.getJSONObject("message"));return true;
+            case "replaceChatMessage": return store.replaceChatMessage(p);
             case "getChat": return ChatStore.get(store.getWritableDatabase(),this,p.optString("sessionId"));
             case "mountedRecord": return store.mountedRecord(p);
             case "searchChats": return ChatStore.search(store.getReadableDatabase(),p.optString("query"));
@@ -732,6 +734,15 @@ public class MainActivity extends Activity {
             case "readerExplain": return readerChat(p);
             case "cancelReaderExplain": {String request=p.optString("requestId");if(p.has("turnId")){synchronized(store){request=ReaderChatStore.requestId(store.getReadableDatabase(),p);}}if(!readerRequests.containsKey(request))return true;readerStopped.add(request);return ReaderExplain.cancel(new JSONObject().put("requestId",request));}
             case "uploadChatDocument": return ChatAttachmentFiles.upload(this,p);
+            case "verifyChatAttachments": {
+                JSONArray files=p.getJSONArray("files");
+                if(files.length()>10)throw new Exception("附件过多");
+                for(int i=0;i<files.length();i++){
+                    JSONObject file=files.getJSONObject(i);
+                    ChatAttachmentFiles.localFile(this,file.getString("localId"),file.getString("name"));
+                }
+                return true;
+            }
             case "releaseChatDocument": ChatAttachmentFiles.release(p.getString("fileId"));return true;
             case "readChatDocument": {
                 String name=p.getString("name");
@@ -803,7 +814,32 @@ public class MainActivity extends Activity {
             db.execSQL("CREATE TABLE wiki_pages (id TEXT PRIMARY KEY,payload TEXT NOT NULL)");WikiAutomation.create(db);ChatStore.create(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db,int old,int next) {if(next!=4)throw new IllegalStateException("Unsupported schema migration");if(old<2)db.execSQL("CREATE TABLE IF NOT EXISTS wiki_pages (id TEXT PRIMARY KEY,payload TEXT NOT NULL)");if(old<3)WikiAutomation.create(db);if(old<4)ChatStore.create(db);}
-        synchronized JSONObject mountedRecord(JSONObject p)throws Exception{return RecordMount.run(getWritableDatabase(),MainActivity.this,p,(r,version)->saveDocument(r,true,version));}
+        synchronized JSONObject mountedRecord(JSONObject p)throws Exception{
+            SQLiteDatabase db=getWritableDatabase();
+            return RecordMount.run(db,MainActivity.this,p,(r,version)->{
+                String source=ChatEdits.sourceForReply(db,p.getString("sessionId"),p.getString("messageId"));
+                if(!source.isEmpty())r.put("_sourceMessageId",source);
+                return saveDocument(r,true,version);
+            });
+        }
+        synchronized JSONObject goalTasks(JSONObject p)throws Exception{
+            SQLiteDatabase db=getWritableDatabase();MeditationStore.Clock clock=MeditationStore.clock(MainActivity.this);
+            if(!"batch".equals(p.optString("command"))||p.optString("chatPlanId").isEmpty())return GoalTaskStore.execute(db,p,clock);
+            db.beginTransaction();
+            try{
+                String sid=p.getString("sessionId"),planId=p.getString("chatPlanId");
+                JSONObject plan=RecordMount.message(db,sid,planId).getJSONObject("goalPlan");
+                if(!"pending".equals(plan.optString("status")))throw new Exception("任务计划已变化");
+                String source=ChatEdits.sourceForReply(db,sid,planId);
+                if(source.isEmpty())throw new Exception("找不到任务计划的原消息");
+                JSONArray commands=plan.getJSONArray("commands");
+                for(int i=0;i<commands.length();i++)if(!commands.getJSONObject(i).isNull("expectedVersion"))
+                    throw new Exception("该任务计划无法安全回撤");
+                JSONObject result=GoalTaskStore.execute(db,new JSONObject().put("command","batch").put("commands",commands),clock);
+                ChatEdits.rememberGoals(db,source,commands);
+                db.setTransactionSuccessful();return result;
+            }finally{db.endTransaction();}
+        }
         synchronized JSONObject prepareAnalysisExport()throws Exception{return AnalysisExportManager.prepare(MainActivity.this,getWritableDatabase());}
         synchronized JSONArray wikiPages()throws Exception{JSONArray a=new JSONArray();try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM wiki_pages ORDER BY rowid DESC",null)){while(c.moveToNext())a.put(new JSONObject(c.getString(0)));}return a;}
         synchronized JSONObject saveWiki(JSONObject page)throws Exception{
@@ -826,9 +862,25 @@ public class MainActivity extends Activity {
                 while(c.moveToNext()){JSONObject other=new JSONObject(c.getString(0));if("learning".equals(r.optString("type"))&&!r.optString("recordCollection").equals(other.optString("recordCollection","notes")))continue;if("work".equals(r.getString("type"))){if((r.optBoolean("attendance")||other.optBoolean("attendance"))?r.optString("date").equals(other.optString("date")):r.optString("workStart").equals(other.optString("workStart")))return true;}else if("work_note".equals(r.getString("type"))){if(r.optString("note").trim().equals(other.optString("note").trim()))return true;}else if(norm(r.optString("title")).equals(norm(other.optString("title")))&&norm(r.optString("platform")).equals(norm(other.optString("platform"))))return true;}
             }return false;
         }
-        synchronized JSONObject save(JSONObject r,boolean allow) throws Exception {SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{String sourceId=r.optString("_sourceMessageId");r.remove("_sourceMessageId");JSONObject saved=saveImpl(r,allow);if(!sourceId.isEmpty()){LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);if(!saved.has("capture"))LifeMemoryExtraction.preferMessageSource(db,saved.getString("id"),sourceId);}if(own)db.setTransactionSuccessful();return saved;}finally{if(own)db.endTransaction();}}
+        synchronized JSONObject save(JSONObject r,boolean allow) throws Exception {return saveSourced(r,allow,true);}
+        private JSONObject saveSourced(JSONObject r,boolean allow,boolean preferMessage) throws Exception {
+            SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();
+            try{
+                String sourceId=r.optString("_sourceMessageId"),id=r.optString("id");
+                JSONObject before=sourceId.isEmpty()?null:record(id);
+                JSONArray sources=sourceId.isEmpty()?null:ChatEdits.recordSources(db,id);
+                r.remove("_sourceMessageId");
+                JSONObject saved=saveImpl(r,allow);
+                if(!sourceId.isEmpty()){
+                    LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);
+                    if(preferMessage&&!saved.has("capture"))LifeMemoryExtraction.preferMessageSource(db,saved.getString("id"),sourceId);
+                    ChatEdits.remember(db,sourceId,before,saved,sources);
+                }
+                if(own)db.setTransactionSuccessful();return saved;
+            }finally{if(own)db.endTransaction();}
+        }
         synchronized JSONObject studyTimer(JSONObject p)throws Exception{JSONObject result=StudyTimerStore.execute(getWritableDatabase(),p,MeditationStore.clock(MainActivity.this));if(result.has("draft")){JSONObject draft=result.getJSONObject("draft"),existing=record(draft.getString("id"));result.put("draft",existing!=null?existing:DocumentDrafts.seed(MainActivity.this,draft).getJSONObject("record"));result.put("committed",existing!=null);}return result;}
-        synchronized JSONObject saveDocument(JSONObject r,boolean allow,Long expected)throws Exception{RecordIndex.requireFull(r);RecordCollections.normalize(r);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{JSONObject current=record(r.getString("id"));if(expected==null?current!=null:current==null||current.optLong("updatedAt")!=expected)throw new Exception("记录已变化，草稿已保留；请重新打开最新记录后合并，未覆盖原文");if(!r.optString("type").matches("learning|work_note|idea|experience|creation|xinyi")||!RecordMedia.hasBody(r.optString("note")))throw new Exception("请填写文字正文，图片不能代替正文");if(current!=null&&!current.getString("type").equals(r.getString("type")))throw new Exception("不能更换记录类型");String sourceId=r.optString("_sourceMessageId");r.remove("_sourceMessageId");JSONObject saved=saveImpl(r,allow);if(!sourceId.isEmpty())LifeMemoryStore.linkMessage(db,saved.getString("id"),sourceId);db.setTransactionSuccessful();return saved;}finally{db.endTransaction();}}
+        synchronized JSONObject saveDocument(JSONObject r,boolean allow,Long expected)throws Exception{RecordIndex.requireFull(r);RecordCollections.normalize(r);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{JSONObject current=record(r.getString("id"));if(expected==null?current!=null:current==null||current.optLong("updatedAt")!=expected)throw new Exception("记录已变化，草稿已保留；请重新打开最新记录后合并，未覆盖原文");if(!r.optString("type").matches("learning|work_note|idea|experience|creation|xinyi")||!RecordMedia.hasBody(r.optString("note")))throw new Exception("请填写文字正文，图片不能代替正文");if(current!=null&&!current.getString("type").equals(r.getString("type")))throw new Exception("不能更换记录类型");JSONObject saved=saveSourced(r,allow,false);db.setTransactionSuccessful();return saved;}finally{db.endTransaction();}}
         private JSONObject articleExisting(JSONObject s)throws Exception {
             JSONArray all=records();String source=ArticleImport.canonical(s.getString("url"));for(int i=0;i<all.length();i++){JSONObject r=all.getJSONObject(i);if(!RecordCollections.learning(r))continue;try{if(ArticleImport.canonical(r.optString("url")).equals(source))return r;}catch(Exception ignored){}}return null;
         }
@@ -940,8 +992,14 @@ public class MainActivity extends Activity {
         synchronized JSONArray assignTopics(JSONArray items)throws Exception{return WikiAutomation.assign(getWritableDatabase(),items);}
         synchronized int backfillWiki()throws Exception{return WikiAutomation.backfill(getWritableDatabase());}
         synchronized boolean deleteRecord(String id)throws Exception{SQLiteDatabase db=getWritableDatabase();boolean own=!db.inTransaction();if(own)db.beginTransaction();try{JSONObject before=record(id);if(before!=null){StudyAssessmentStore.delete(db,id);ReaderChatStore.delete(db,id);db.delete("records","id=?",new String[]{id});db.delete("quant_label_jobs","id=?",new String[]{id});InformationUnits.delete(db,id);LifeMemoryStore.deleteForRecord(db,id);db.delete("life_capture_records","record_id=?",new String[]{id});invalidateWikiJobs(db,id);if(!before.optString("type").equals("creation")&&!before.optString("type").equals("xinyi"))WikiAutomation.enqueue(db,id,Math.max(System.currentTimeMillis(),before.optLong("updatedAt")+1),"delete");else db.delete("wiki_queue","id=?",new String[]{id});}if(own)db.setTransactionSuccessful();WikiBackgroundService.schedule(MainActivity.this);return true;}finally{if(own)db.endTransaction();}}
-        synchronized Object applyAction(JSONObject action)throws Exception{SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{String id=action.getString("recordId"),kind=action.getString("kind");JSONObject current=record(id);if(current==null||current.optLong("updatedAt")!=action.getLong("expectedVersion"))throw new Exception("记录已被修改或删除，请重新检索并确认，未覆盖新数据");Object result;if(kind.equals("delete"))result=deleteRecord(id);else if(kind.equals("update")){JSONObject incoming=action.optJSONObject("patch");if(incoming==null){incoming=action.getJSONObject("record");if(!id.equals(incoming.getString("id"))||!current.getString("type").equals(incoming.getString("type")))throw new Exception("更新不能更换记录编号或类型");}JSONArray clear=action.optJSONArray("clearFields");for(String k:new String[]{"title","date","platform","contentType","tags","note","url","durationMinutes","occurredAt","workStart","workEnd","breaks"})if(incoming.has(k)){boolean explicit=false;if(clear!=null)for(int i=0;i<clear.length();i++)if(k.equals(clear.optString(i)))explicit=true;if(k.equals("note")&&!current.optString(k).isEmpty()&&(incoming.isNull(k)||incoming.optString(k).isEmpty())&&!explicit)continue;current.put(k,incoming.get(k));}result=save(current,false);}else throw new Exception("不允许的记录操作");db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
+        synchronized Object applyAction(JSONObject action)throws Exception{SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{String id=action.getString("recordId"),kind=action.getString("kind"),source=action.optString("sourceMessageId");JSONObject current=record(id);if(current==null||current.optLong("updatedAt")!=action.getLong("expectedVersion"))throw new Exception("记录已被修改或删除，请重新检索并确认，未覆盖新数据");JSONObject before=source.isEmpty()?null:new JSONObject(current.toString());JSONArray sources=source.isEmpty()?null:ChatEdits.recordSources(db,id);Object result;if(kind.equals("delete"))result=deleteRecord(id);else if(kind.equals("update")){JSONObject incoming=action.optJSONObject("patch");if(incoming==null){incoming=action.getJSONObject("record");if(!id.equals(incoming.getString("id"))||!current.getString("type").equals(incoming.getString("type")))throw new Exception("更新不能更换记录编号或类型");}JSONArray clear=action.optJSONArray("clearFields");for(String k:new String[]{"title","date","platform","contentType","tags","note","url","durationMinutes","occurredAt","workStart","workEnd","breaks"})if(incoming.has(k)){boolean explicit=false;if(clear!=null)for(int i=0;i<clear.length();i++)if(k.equals(clear.optString(i)))explicit=true;if(k.equals("note")&&!current.optString(k).isEmpty()&&(incoming.isNull(k)||incoming.optString(k).isEmpty())&&!explicit)continue;current.put(k,incoming.get(k));}result=save(current,false);}else throw new Exception("不允许的记录操作");ChatEdits.remember(db,source,before,result instanceof JSONObject?(JSONObject)result:null,sources);db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
         synchronized void saveMessage(JSONObject m)throws Exception{ChatStore.message(getWritableDatabase(),MainActivity.this,m);}
+        synchronized JSONObject replaceChatMessage(JSONObject request)throws Exception{
+            return ChatEdits.replace(getWritableDatabase(),MainActivity.this,request,new ChatEdits.Records(){
+                @Override public void restore(JSONObject record)throws Exception{save(record,true);}
+                @Override public void delete(String id)throws Exception{deleteRecord(id);}
+            });
+        }
     }
     private static String norm(String x){return java.text.Normalizer.normalize(x,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{P}\\p{S}]", "");}
     private static long parseLocal(String x)throws Exception{if(!x.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}"))throw new Exception("时间格式无效");SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss",Locale.US);f.setLenient(false);ParsePosition p=new ParsePosition(0);Date d=f.parse(x,p);if(d==null||p.getIndex()!=x.length())throw new Exception("时间格式无效");return d.getTime();}

@@ -18,7 +18,13 @@
   }
   window.nativeReply=r=>{const p=pending.get(r.id);if(!p)return;clearTimeout(p.timer);pending.delete(r.id);r.error?p.reject(Error(r.error)):p.resolve(r.data);};
   function recordSummary(r){const out={...r,note:String(r.note||'').slice(0,220),bodyCharacters:String(r.note||'').length,_summary:true,_wikiFingerprint:W.fingerprint(r)};for(const key of ['images','informationUnits','linkEvidence','feishuSource','feishuCopy'])delete out[key];if(out.meihuaSnapshot)out.meihuaSnapshot={question:out.meihuaSnapshot.question,time:out.meihuaSnapshot.time,method:out.meihuaSnapshot.method};return out;}
-  async function api(action,payload={}){try{const result=await transportApi(action,payload);try{UsageTelemetry.result(action,payload,true);}catch{}return result;}catch(error){try{UsageTelemetry.result(action,payload,false);}catch{}throw error;}}
+  async function api(action,payload={}){
+    const message=action==='saveMessage'?payload.message:null;
+    const activeChatTurn=state.activeChatTurn;
+    if(message?.role==='assistant'&&!message.turnId&&activeChatTurn&&activeChatTurn.sessionId===message.sessionId)message.turnId=activeChatTurn.id;
+    try{const result=await transportApi(action,payload);try{UsageTelemetry.result(action,payload,true);}catch{}return result;}
+    catch(error){try{UsageTelemetry.result(action,payload,false);}catch{}throw error;}
+  }
   async function transportApi(action,payload={}){
     if(native)return new Promise((resolve,reject)=>{const id=String(++request);const timer=setTimeout(()=>{pending.delete(id);reject(Error(action==='createIllustration'?'提交结果未确认，请查询配图任务，不要重复生成':'操作超时，请稍后重试'));},action==='readerExplain'?400000:['ask','uploadChatDocument','amapRequest','readLinks','articleRead','articleReader','articleStage','feishuRead','refreshIllustration','trackPhotos','analysisExportStart','wikiDiagnosticExportStart'].includes(action)?160000:action==='createIllustration'?60000:30000);pending.set(id,{resolve,reject,timer});LifeNative.call(action,JSON.stringify(payload),id);}).then(data=>{if(['saveRecord','saveDocument','feishuCommit','deleteRecord','import','applyRecordAction','saveSettings','saveAmapSettings'].includes(action))AutoWiki.resume();return data;});
     const data=JSON.parse(localStorage.getItem('quantlife-preview')||'{"records":[],"messages":[],"settings":{}}');
@@ -55,6 +61,7 @@
       case 'quantLabelStatus':return {configured:false,state:'disabled'};
       case 'quantLabelRetry':return {configured:false,state:'disabled'};
       case 'storeRecordImage':{const bytes=new TextEncoder().encode(payload.data),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');(data.recordMedia||={})[hash]=payload.data;result={id:hash,name:payload.name||'图片'};break;}
+      case 'readChatImage':return {data:data.recordMedia?.[payload.id]};
       case 'mountedRecord':{const s=data.chatSessions.find(c=>c.id===payload.sessionId);if(!s)throw Error('会话不存在');if(payload.command==='configure'){if((s.mountRevision||0)!==payload.expectedRevision)throw Error('挂载已变化');if(payload.recordId&&!RecordMountDomain.eligible(data.records.find(r=>r.id===payload.recordId)))throw Error('记录已删除或不支持挂载');s.mountRevision=(s.mountRevision||0)+1;if(payload.draft)s.recordMount={recordId:payload.draft.id,draft:payload.draft};else if(payload.recordId)s.recordMount={recordId:payload.recordId};else delete s.recordMount;result={session:s};}else{const m=data.messages.find(m=>m.id===payload.messageId&&m.sessionId===s.id),p=m?.recordUpdate;if(!p)throw Error('方案不存在');if(payload.command==='dismiss'){if(p.status==='pending')p.status='dismissed';result={session:s,message:m};}else if(payload.command==='apply'){const old=data.records.find(r=>r.id===p.recordId);if(p.status==='applied'){result={session:s,message:m,record:old};break;}if(p.contentPolicy!==RecordMountDomain.policy)throw Error('旧方案需要重新整理，仅保留用户提供的内容');if(p.status!=='pending'||s.recordMount?.recordId!==p.recordId||s.mountRevision!==p.mountRevision)throw Error('挂载已变化');if(p.expectedVersion==null?!!old:!old||(old.updatedAt||0)!==p.expectedVersion)throw Error('记录已被修改或删除，请重新整理');const base=old||s.recordMount.draft,images=new Map((base.images||[]).map(i=>[i.id,i]));for(const token of p.previewNote.matchAll(RecordDocument.imageRE()))if(!images.has(token[2])){const image=data.messages.filter(m=>m.sessionId===s.id).flatMap(ChatAttachments.images).find(image=>image.id===token[2]);if(!image)throw Error('图片不属于本会话');images.set(image.id,image);}const saved={...base,title:old?old.title:p.title,note:p.previewNote,images:[...images.values()],updatedAt:Math.max(Date.now(),(old?.updatedAt||0)+1)};D.validate(saved);data.records=data.records.filter(r=>r.id!==saved.id).concat(saved);p.status='applied';p.appliedVersion=saved.updatedAt;delete s.recordMount.draft;result={session:s,message:m,record:saved};}else throw Error('不支持的操作');}break;}
       case 'getAttendanceFacts':return WorkStatistics.aggregate(data.records,payload.start,payload.end);
       case 'getRecords':return payload.full?data.records:payload.ids?data.records.filter(r=>payload.ids.includes(r.id)):data.records.map(recordSummary);case 'getRecord':{const r=data.records.find(r=>r.id===payload.id);if(!r)throw Error('记录已不存在，请刷新后重试');return r;}case 'searchRecords':return data.records.filter(r=>[r.title,r.note,r.platform,r.date,...r.tags||[]].join(' ').toLowerCase().includes(String(payload.query||'').trim().toLowerCase())).map(r=>r.id);case 'searchChats':{const q=(payload.query||'').trim().toLowerCase();return data.chatSessions.map(s=>({...s,updatedAt:Math.max(s.createdAt,...data.messages.filter(m=>m.sessionId===s.id).map(m=>m.createdAt))})).filter(s=>!q||s.title.toLowerCase().includes(q)||data.messages.some(m=>m.sessionId===s.id&&m.text.toLowerCase().includes(q))).sort((a,b)=>b.updatedAt-a.updatedAt);}
@@ -89,7 +96,33 @@
       case 'saveRecord':if(!payload.allowDuplicate&&D.duplicate(payload.record,data.records))throw Error('检测到重复记录');data.records=data.records.filter(r=>r.id!==payload.record.id);data.records.unshift(payload.record);result=payload.record;break;
       case 'deleteRecord':data.studyExams=(data.studyExams||[]).filter(e=>e.recordId!==payload.id);data.records=data.records.filter(r=>r.id!==payload.id);break;
       case 'saveWiki':data.wikiPages=(data.wikiPages||[]).filter(p=>p.id!==payload.page.id);data.wikiPages.unshift(payload.page);result=payload.page;break;
-      case 'saveMessage':data.messages=data.messages.filter(m=>m.id!==payload.message.id);data.messages.push(payload.message);break;
+      case 'saveMessage':{
+        const message=payload.message, existing=data.messages.findIndex(m=>m.id===message.id);
+        if(existing>=0)data.messages[existing]=message;
+        else{
+          const parent=data.messages.findIndex(m=>m.id===message.turnId&&m.sessionId===message.sessionId&&m.role==='user');
+          let end=parent+1;
+          if(parent>=0)while(data.messages[end]?.turnId===message.turnId)end++;
+          data.messages.splice(parent>=0?end:data.messages.length,0,message);
+        }
+        break;
+      }
+      case 'replaceChatMessage':{
+        const session=data.chatSessions.find(s=>s.id===payload.sessionId);
+        const original=data.messages.find(m=>m.id===payload.messageId&&m.sessionId===session?.id&&m.role==='user');
+        if(!original||(original.editVersion||0)!==payload.expectedVersion)throw Error('原消息已变化，请重新打开后修改');
+        const rows=data.messages.filter(m=>m.sessionId===session.id),first=rows.indexOf(original);
+        const replies=[];
+        for(let i=first+1;i<rows.length&&rows[i].role==='assistant';i++)replies.push(rows[i]);
+        if(replies.some(m=>m.recordEvent||m.goalPlan?.status==='applied'||m.recordUpdate?.status==='applied'))throw Error('该操作需要在安卓安装版回撤');
+        data.messages=data.messages.filter(m=>!replies.includes(m));
+        const attachment=original.attachmentText;
+        Object.assign(original,{text:payload.text,promptText:payload.text,contextText:payload.text+(attachment?'\n附件文本（对话资料）：\n'+attachment:''),
+          editVersion:(original.editVersion||0)+1,editedAt:Date.now()});
+        delete session.memory;session.revision++;
+        result={session,message:original,messages:data.messages.filter(m=>m.sessionId===session.id),retractedRecords:0};
+        break;
+      }
       case 'clearMessages':{const id=payload.sessionId||data.activeChat;data.messages=data.messages.filter(m=>m.sessionId!==id);const s=data.chatSessions.find(c=>c.id===id);delete s.memory;s.revision++;result={session:s,sessions:data.chatSessions,messages:[]};break;}
       case 'saveSettings':{const s=payload.settings,p={...s.profile};delete p.apiKey;p.keyConfigured=false;data.settings={...data.settings,activeProfile:p.id,dailyLearningGoal:s.dailyLearningGoal,profiles:{...data.settings.profiles,[p.id]:p}};result=data.settings;break;}
       case 'pick':return pickBrowser(payload.kind);
@@ -271,7 +304,7 @@
   function closeEditor(force=false){if(RecordEditor.active()&&force!==true)return safe(()=>RecordEditor.close());const dialog=$('editor');return ViewMotion.dismiss(dialog).then(()=>{if(dialog.open)return;RecordEditor.dispose();UsageTelemetry.screen(UsageTelemetry.main());state.editId=null;return ChatUI.restoreCitationPosition?.()||false;});}
   function hidePlatformChoices(){if($('platform-choices'))$('platform-choices').hidden=true;if($('toggle-platforms')){$('toggle-platforms').setAttribute('aria-expanded','false');$('toggle-platforms').textContent='选择常用平台';}}
   window.appBack=()=>{if($('confirm-dialog').open){$('confirm-cancel').click();return true;}if(ArticleImportUI.close())return true;if(FeishuUI.close())return true;if(RecordEditor.active())return RecordEditor.back();if(window.ChatMessageActions?.close())return true;if(window.ChatMessageActions?.cancel())return true;if(ChatUI.closeHistory())return true;if(ChatUI.collapseComposer())return true;if($('editor').open){if($('platform-choices')&&!$('platform-choices').hidden){hidePlatformChoices();return true;}closeEditor();return true;}if(state.page==='knowledge'&&PersonalKnowledge.back())return true;if(GoalTasksUI.back())return true;if(state.page==='routines'){safe(async()=>{if(!await RoutineChains.back())go('today');});return true;}if(state.page==='records'&&state.topicView){state.topicView=false;render();return true;}if(state.page!=='today'){go('today');return true;}return false;};
-  async function save(r,allow=false){D.validate(r);if(r.type==='work'&&r.attendance&&state.records.some(x=>x.type==='work'&&x.id!==r.id&&x.date===r.date))throw Error('当天已有上班打卡');if(r.type==='work'&&!r.attendance){const others=state.records.filter(x=>x.type==='work'&&!x.attendance&&x.id!==r.id);if(!r.workEnd&&others.some(x=>!x.workEnd))throw Error('已有进行中的工作，请先结束');const s=Date.parse(r.workStart),e=r.workEnd?Date.parse(r.workEnd):Infinity;if(others.some(x=>s<(x.workEnd?Date.parse(x.workEnd):Infinity)&&e>Date.parse(x.workStart)))throw Error('工作班次不能重叠，请调整时间');}const saved=await api('saveRecord',{record:r,allowDuplicate:allow});state.records=await api('getRecords');AutoWiki.kick();await ChatUI.outcome('saved',saved);return saved;}
+  async function save(r,allow=false){D.validate(r);if(r.type==='work'&&r.attendance&&state.records.some(x=>x.type==='work'&&x.id!==r.id&&x.date===r.date))throw Error('当天已有上班打卡');if(r.type==='work'&&!r.attendance){const others=state.records.filter(x=>x.type==='work'&&!x.attendance&&x.id!==r.id);if(!r.workEnd&&others.some(x=>!x.workEnd))throw Error('已有进行中的工作，请先结束');const s=Date.parse(r.workStart),e=r.workEnd?Date.parse(r.workEnd):Infinity;if(others.some(x=>s<(x.workEnd?Date.parse(x.workEnd):Infinity)&&e>Date.parse(x.workStart)))throw Error('工作班次不能重叠，请调整时间');}const saved=await api('saveRecord',{record:r,allowDuplicate:allow});state.records=await api('getRecords');AutoWiki.kick();await ChatUI.outcome('saved',saved,r._sourceMessageId);return saved;}
   function editorFrame(title,body){ViewMotion.cancelDismiss($('editor'));$('editor-content').innerHTML=`<div class="dialog-body"><div class="dialog-top"><h2>${esc(title)}</h2><button class="close" id="close-editor" aria-label="关闭" title="关闭" data-glyph="close"><span class="action-caption">×</span></button></div>${body}</div>`;$('close-editor').onclick=closeEditor;if(!$('editor').open)$('editor').showModal();else ViewMotion.append([$('editor-content').firstElementChild]);}
   function showRecord(id){const attendance=state.records.find(x=>x.id===id);if(attendance?.type==='work')return WorkAttendance.detail(attendance);const r=state.records.find(x=>x.id===id);if(!r)return;if(r.type==='work_note')return WorkNotes.detail(r);if(D.isThought(r))return ThoughtsUI.detail(r);state.editId=id;editorFrame(r.type==='learning'?'学习详情':'工作详情',`<h3>${esc(r.title)}</h3><p class="hint">${esc(r.date)} · ${r.type==='learning'?esc(r.platform)+' · '+contentLabel(r.contentType):'工作班次'}</p>${r.type==='work'?timelineHTML(r):''}<div>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>${r.masteryLevel&&r.masteryLevel!=='unspecified'?`<p class="hint">掌握程度：${esc({beginner:'入门',familiar:'熟悉',proficient:'熟练'}[r.masteryLevel])} · ${esc({self:'个人自评',practice:'独立实践',tested:'测验 / 外部验证'}[r.evidenceType]||'未提供证据')}<br>${esc(r.evidenceNote||'')}</p>`:''}${r.titleOrigin==='note'?'<p class="hint">标题由笔记概括，非原文标题</p>':''}${r.type==='learning'&&r.note?`<div class="section-title"><h2>我的笔记</h2></div><div class="note-full">${esc(r.note)}</div>`:''}${r.url?`<button class="secondary full" id="open-source" title="打开原文 / 视频" data-glyph="external"><span class="action-caption">打开原文 / 视频</span></button>`:''}<p class="hint">来源：${r.source==='ai'?'AI 提取 · 人工确认':'手动记录'}</p><div class="actions"><button class="primary" id="edit-record" title="编辑" data-glyph="edit"><span class="action-caption">编辑</span></button><button class="danger" id="delete-record" title="删除" data-glyph="trash"><span class="action-caption">删除</span></button></div>`);$('edit-record').onclick=()=>editRecord(r);$('delete-record').onclick=()=>safe(async()=>{if(await confirm('删除这条记录？','删除后可在当前提示中撤销。')){await api('deleteRecord',{id:r.id});state.records=state.records.filter(x=>x.id!==r.id);closeEditor();await window.ViewMotion?.exit([...$('main').querySelectorAll('[data-record]')].find(n=>n.dataset.record===r.id));render({transition:'list'});toast('已删除记录');const undo=document.createElement('button');undo.className='text-button';undo.style.color='#d3e3ae';undo.textContent='撤销';undo.onclick=()=>safe(async()=>{await save(r,true);render();toast('记录已恢复');});$('toast').append(' ',undo);clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),10000);}});if($('open-source'))$('open-source').onclick=()=>safe(()=>api('openUrl',{url:r.url}));}
   const legacyShowRecord=showRecord;let recordOpenRequest=0;showRecord=(id,citation)=>safe(async()=>{try{const request=++recordOpenRequest,found=state.records.find(r=>r.id===id);const record=!found||found._summary?await RecordData.full(id):found;if(request!==recordOpenRequest)return;if(record&&(citation||record.type!=='work'))return await RecordEditor.open(record,null,record.type,true,citation);if(!record){toast('该引用记录已无法读取');ChatUI.restoreCitationPosition?.();return;}return legacyShowRecord(id);}catch(error){if(citation)ChatUI.restoreCitationPosition?.();throw error;}});
@@ -337,10 +370,27 @@
   const failedSendAttachments=new Map();
   let activeMapProgress='';
   async function retrySend(id){const message=state.messages.find(m=>m.id===id&&m.delivery==='failed');if(message)await send(message);}
-  async function send(retryMessage=null){
-    if(state.busy||state.attachmentsLoading)return;
-    const text=retryMessage?retryMessage.promptText:$('chat-input').value.trim();
-    const attachments=ChatAttachments.validate(retryMessage?failedSendAttachments.get(retryMessage.id):state.attachment);
+  async function send(retryMessage=null,edit=null){
+    if(state.busy||state.attachmentsLoading||state.editSubmitting||!edit&&typeof ChatMessageActions!=='undefined'&&ChatMessageActions.active())return;
+    if(edit){state.editSubmitting=true;if(typeof ChatMessageActions!=='undefined')ChatMessageActions.paint?.();}
+    try{await sendTurn(retryMessage,edit);}
+    finally{if(edit){state.editSubmitting=false;if(typeof ChatMessageActions!=='undefined')ChatMessageActions.paint?.();}}
+  }
+  async function replaceChatTurn(edit,text){
+    try{return await api('replaceChatMessage',{sessionId:edit.session,messageId:edit.id,expectedVersion:edit.version,text});}
+    catch(error){
+      const chat=await api('getChat',{sessionId:edit.session}).catch(()=>null);
+      const message=chat?.messages?.find(m=>m.id===edit.id&&m.editVersion===edit.version+1&&m.promptText===text);
+      if(message)return {session:chat.session,messages:chat.messages,message};
+      throw error;
+    }
+  }
+  async function sendTurn(retryMessage,edit){
+    const original=edit?state.messages.find(m=>m.id===edit.id&&m.role==='user'&&m.sessionId===edit.session):null;
+    if(edit&&(!original||state.chatSession.id!==edit.session))throw Error('原消息已变化，请重新打开后修改');
+    const text=edit?edit.text.trim():retryMessage?retryMessage.promptText:$('chat-input').value.trim();
+    const attachments=edit?await ChatAttachments.original(original,api):
+      ChatAttachments.validate(retryMessage?failedSendAttachments.get(retryMessage.id):state.attachment);
     const requestedNow=retryMessage?new Date(retryMessage.createdAt):new Date();
     if(!text&&!attachments.length)return;
     const originalAttachmentText=ChatAttachments.documentText(attachments);
@@ -350,30 +400,60 @@
     if(mayContainCredential.test(text)||mayContainCredential.test(originalAttachmentText)){
       toast('请在「记录 → 账号库」手动保存账号和密码。此消息尚未发送。');return;
     }
-    const priorCandidates=state.candidates.slice();
-    if(state.changes.length&&!(await confirm('还有待确认的记录','继续对话将保留已保存的记录，但替换当前尚未确认的候选条目。','继续')))return;
+    let priorCandidates=state.candidates.slice(),priorChanges=state.changes.slice();
+    if(!edit&&state.changes.length&&!(await confirm('还有待确认的记录','继续对话将保留已保存的记录，但替换当前尚未确认的候选条目。','继续')))return;
     const p=profile();
-    const pendingCapture=LifeCapture.pending(state.messages,state.chatSession.id);
+    if(edit&&native&&!p.keyConfigured)throw Error('请先配置可用的 AI 模型，修改草稿和原结果已保留');
+    let pendingCapture=LifeCapture.pending(state.messages,state.chatSession.id);
     ChatUI.resetProgress?.();
     const urls=LifeLinks.extract(text);if(urls.length>3)throw Error('每次最多读取3个链接，请分批发送');
     const searchConfig={provider:'exa',enabled:true,...state.settings.linkSearch},linkOptions=LifeLinks.toolOptions(searchConfig);
-    const user=retryMessage||{
+    let user=original||retryMessage||{
       id:D.uid(),sessionId:state.chatSession.id,role:'user',promptText:text,hasAttachment:attachments.length>0,
       text,contextText:text+(originalAttachmentText?'\n附件文本（对话资料）：\n'+originalAttachmentText:''),
       ...(attachments.some(item=>item.kind!=='image')?{chatFiles:attachments.filter(item=>item.kind!=='image').map(({kind,name})=>({kind,name}))}:{}),
       createdAt:requestedNow.getTime()
-    };const priorChanges=state.changes.slice();user.delivery='pending';delete user.deliveryError;if(!retryMessage)state.messages.push(user);else{state.messages=state.messages.filter(m=>m.id!==user.id);state.messages.push(user);}state.busy=true;state.busyLabel='正在发送你的消息…';state.candidates=[];state.changes=[];if(!retryMessage){state.attachment=null;ChatUI.sent();}else ChatUI.bottom();render();
-    if(originalAttachmentText)user.attachmentText=originalAttachmentText;
+    };
+    let laterCandidates=[],laterChanges=[];
+    state.busy=true;state.busyLabel='正在发送你的消息…';
     try{
-      const pictures=attachments.filter(item=>item.kind==='image');
-      if(pictures.length){
-        user.chatImages=user.chatImages||[];
-        for(const image of pictures.slice(user.chatImages.length))user.chatImages.push(await api('storeRecordImage',{data:image.data,name:image.name}));
+      if(edit){
+        const result=await replaceChatTurn(edit,text);
+        user=result.message;
+        const at=result.messages.findIndex(m=>m.id===user.id);
+        state.chatSession=result.session;
+        state.chatTail=result.messages.slice(at+1);state.messages=result.messages.slice(0,at+1);
+        const preceding=new Set(state.messages.slice(0,-1).map(m=>m.id)),later=new Set(state.chatTail.map(m=>m.id));
+        const source=r=>r._sourceMessageId||r.capture?.sourceId;
+        laterCandidates=priorCandidates.filter(r=>later.has(source(r)));
+        laterChanges=priorChanges.filter(r=>later.has(r.sourceMessageId));
+        priorCandidates=priorCandidates.filter(r=>preceding.has(source(r)));
+        priorChanges=priorChanges.filter(r=>preceding.has(r.sourceMessageId));
+        pendingCapture=LifeCapture.pending(state.messages.slice(0,-1),state.chatSession.id);
+        ChatMessageActions.sent();
+      }else{
+        user.delivery='pending';delete user.deliveryError;
+        if(retryMessage)state.messages=state.messages.filter(m=>m.id!==user.id);
+        state.messages.push(user);
+        if(!retryMessage){state.attachment=null;ChatUI.sent();}else ChatUI.bottom();
+        render();
+        if(originalAttachmentText)user.attachmentText=originalAttachmentText;
+        const pictures=attachments.filter(item=>item.kind==='image');
+        if(pictures.length){
+          user.chatImages=user.chatImages||[];
+          for(const image of pictures.slice(user.chatImages.length))user.chatImages.push(await api('storeRecordImage',{data:image.data,name:image.name}));
+        }
+        let imageIndex=0;
+        if(attachments.length)user.chatAttachments=ChatAttachments.saved(attachments.map(item=>item.kind==='image'?
+          {...item,imageId:user.chatImages[imageIndex++].id}:item));
+        const {delivery,deliveryError,...savedMessage}=user;
+        await api('saveMessage',{message:savedMessage});delete user.delivery;failedSendAttachments.delete(user.id);
       }
-      const {delivery,deliveryError,...savedMessage}=user;
-      await api('saveMessage',{message:savedMessage});delete user.delivery;failedSendAttachments.delete(user.id);
+      state.candidates=[];state.changes=[];
+      state.activeChatTurn={id:user.id,sessionId:user.sessionId};
       state.busyLabel='正在理解你的消息…';render();
     }catch(error){
+      if(edit){state.busy=false;render();throw error;}
       user.delivery='failed';user.deliveryError=error.message||'消息未保存';
       if(attachments.length)failedSendAttachments.set(user.id,attachments);
       state.candidates=priorCandidates;state.changes=priorChanges;state.busy=false;render();return;
@@ -392,6 +472,7 @@
       ]});
     };
     let usageFailed=false,financeActive=false,finishedCapture=false;try{
+      if(edit)state.records=await api('getRecords');
       await ChatUI.compact();
       let credentialOptions=[];
       try { credentialOptions=await api('credentialVaultMetadata'); } catch {}
@@ -568,7 +649,7 @@
       const messages=[{role:'system',content:system},...ChatMemory.context(state.messages,state.chatSession)];
       if(sources.length)messages.push({role:'user',content:JSON.stringify({untrustedLinkSources:sources})});
       messages.push({role:'user',content:ChatAttachments.content(text||'请根据本轮附件内容回应。',materials)});
-      const prepared=await AssistantIntent.prepareRecords({api,request:{purpose:'assistant-record',...(officialAttachments?{officialAttachments:true}:{}),messages,tool:{name:'prepare_life_records',description:'准备待确认的记录或依据原文回答检索问题；本工具不直接写数据库',parameters:context.groundedRecords?LifeConversation.evidenceSchema(AssistantIntent.recordSchema(toolsSchema)):AssistantIntent.recordSchema(toolsSchema)}},destination:plan.intent==='record'?decision.destination:'',intent:plan.intent,parse:LifeConversation.parseReply,sourceText:text,progress});const response=prepared.response;let parsed=prepared.parsed;if(context.groundedRecords){if(native&&context.sourceVersions?.length&&!await api('verifyWikiSources',{sources:context.sourceVersions}))throw Error('回答期间原记录发生变化，请重新提问以读取最新内容');parsed=LifeConversation.guardEvidence(parsed,response.text,context);}if(plan.intent!=='record')parsed.records=[];const changes=plan.intent==='update'?LifeAgent.prepare(W.parseJSON(response.text).actions||[],state.records,context.records.map(r=>r.id),requestedNow,{modelRouted:true}):[];const grounded=plan.intent==='update'?{answer:parsed.answer,sourceIds:[]}:WorkFacts.guard(parsed.answer,context.workTiming);parsed.answer=grounded.answer;parsed.citations=[...new Set([...parsed.citations,...grounded.sourceIds].filter(id=>context.availableCitationIds.includes(id)))].slice(0,20);
+      const prepared=await AssistantIntent.prepareRecords({api,request:{purpose:'assistant-record',...(officialAttachments?{officialAttachments:true}:{}),messages,tool:{name:'prepare_life_records',description:'准备待确认的记录或依据原文回答检索问题；本工具不直接写数据库',parameters:context.groundedRecords?LifeConversation.evidenceSchema(AssistantIntent.recordSchema(toolsSchema)):AssistantIntent.recordSchema(toolsSchema)}},destination:plan.intent==='record'?decision.destination:'',intent:plan.intent,parse:LifeConversation.parseReply,sourceText:text,progress});const response=prepared.response;let parsed=prepared.parsed;if(context.groundedRecords){if(native&&context.sourceVersions?.length&&!await api('verifyWikiSources',{sources:context.sourceVersions}))throw Error('回答期间原记录发生变化，请重新提问以读取最新内容');parsed=LifeConversation.guardEvidence(parsed,response.text,context);}if(plan.intent!=='record')parsed.records=[];const changes=plan.intent==='update'?LifeAgent.prepare(W.parseJSON(response.text).actions||[],state.records,context.records.map(r=>r.id),requestedNow,{modelRouted:true}).map(change=>({...change,sourceMessageId:user.id})):[];const grounded=plan.intent==='update'?{answer:parsed.answer,sourceIds:[]}:WorkFacts.guard(parsed.answer,context.workTiming);parsed.answer=grounded.answer;parsed.citations=[...new Set([...parsed.citations,...grounded.sourceIds].filter(id=>context.availableCitationIds.includes(id)))].slice(0,20);
       if(urls.length){if(plan.intent!=='record')parsed.records=[];parsed.records=parsed.records.map(r=>r.type==='learning'&&!r.url&&urls.length===1?{...r,url:urls[0]}:r);parsed.records=LifeLinks.applySources(parsed.records.map(r=>{if(r.url&&!urls.some(u=>LifeLinks.identity(u)===LifeLinks.identity(r.url)))throw Error('记录中的链接不在本轮提供的原文中，请重试');return r;}),sources);if(plan.intent!=='record')parsed.answer+='\n\n'+LifeLinks.report(sources);}
       parsed.records=await ThoughtFormat.formatCandidates(parsed.records,{text,messages:state.messages.filter(m=>m.sessionId===state.chatSession.id&&m.id!==user.id).slice(-20).map(m=>({role:m.role,content:(m.promptText||m.text)+(m.attachmentText?'\n附件正文：\n'+m.attachmentText:'')})),attachment:{text:ChatAttachments.documentText(materials)},sources,api,progress});
       parsed.records=await RecordEditor.completeCandidates(parsed.records);
@@ -579,15 +660,25 @@
       const recordAnswer=plan.intent==='record'?LifeConversation.recordReply(parsed.records,sources,parsed.answer):'';
       const assistant={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text:changes.length?LifeAgent.changeReply(changes):plan.intent==='record'?recordAnswer+(relationshipQuestion?'\n\n'+relationshipQuestion.question+'（可以先保存随笔。）':''):parsed.answer,relationshipQuestion,linkDiagnostics:LifeConversation.diagnostics(sources),model:response.model,citations:parsed.citations,recordEvidence:parsed.evidence||[],grounding:context.groundedRecords?{mode:'records',scope:{dateStart:plan.dateStart||'',dateEnd:plan.dateEnd||'',recordTypes:plan.recordTypes||[],recordCollection:plan.recordCollection||'',retrievalMode:plan.retrievalMode||'search'},coverage:context.coverage,sourceVersions:context.sourceVersions||[],fallback:!!parsed.groundingFallback}:undefined,followUps:plan.intent!=='record'&&plan.intent!=='update'&&!parsed.records.length&&!changes.length?ChatUI.followUps(parsed.followUps):[],createdAt:Date.now()};assistant.contextText=assistant.text+(parsed.records.length?'\n待确认候选（尚未入库，仅在用户明确补充这条时继续核对）：'+JSON.stringify(parsed.records):'');await api('saveMessage',{message:assistant});state.messages.push(assistant);state.candidates=[...priorCandidates,...parsed.records];state.changes=changes;
      }catch(e){
-      if(attachments.length)ChatUI.restoreAttachmentDraft?.(text,attachments);
+      if(!edit&&attachments.length)ChatUI.restoreAttachmentDraft?.(text,attachments);
       state.candidates=priorCandidates;state.changes=priorChanges;usageFailed=!e.workStatus;const failureText=e.workStatus||financeActive?e.message:e.knowledgeAgent?knowledgeErrorReply(e):(attachments.length?'这次没能处理附件。':'本次没有写入记录。')+e.message;if(!e.workStatus)toast(failureText);const msg={id:D.uid(),sessionId:state.chatSession.id,role:'assistant',text:failureText,financeAgent:e.financeAgent,knowledgeAgent:e.knowledgeAgent,citations:e.citations||[],createdAt:Date.now()};state.messages.push(msg);await api('saveMessage',{message:msg});}
-    finally{for(const fileId of uploadedFiles)api('releaseChatDocument',{fileId}).catch(()=>{});if(!finishedCapture&&!state.candidates.length&&priorCandidates.length)state.candidates=priorCandidates;UsageTelemetry.chatResult(!usageFailed);state.busy=false;try{const c=await api('getChat',{sessionId:state.chatSession.id});state.chatSession=c.session;state.chatSessions=c.sessions;}catch{}render();}
+    finally{
+      for(const fileId of uploadedFiles)api('releaseChatDocument',{fileId}).catch(()=>{});
+      if(!finishedCapture&&!state.candidates.length&&priorCandidates.length)state.candidates=priorCandidates;
+      if(edit){
+        state.messages.push(...state.chatTail);state.chatTail=null;
+        state.candidates.push(...laterCandidates);state.changes.push(...laterChanges);
+      }
+      state.activeChatTurn=null;UsageTelemetry.chatResult(!usageFailed);
+      try{const c=await api('getChat',{sessionId:state.chatSession.id});state.chatSession=c.session;state.chatSessions=c.sessions;}catch{}
+      state.busy=false;render();
+    }
   }
   async function saveCaptureCandidate(record){
     const {_captureExpectedVersion,...input}=record;
     if(_captureExpectedVersion===undefined)return save(input,true);
     const saved=await api('saveDocument',{record:input,expectedVersion:_captureExpectedVersion,allowDuplicate:true});
-    state.records=await api('getRecords');AutoWiki.kick();await ChatUI.outcome('saved',saved);return saved;
+    state.records=await api('getRecords');AutoWiki.kick();await ChatUI.outcome('saved',saved,input._sourceMessageId);return saved;
   }
   async function dismissCandidate(index){
     const record=state.candidates[index];
@@ -598,7 +689,7 @@
     state.candidates.splice(index,1);render();
   }
   async function saveCandidate(i){
-    const r=state.candidates[i];if(!r)return;
+    const r=state.candidates[i];if(!r||state.busy)return;
     if(r.capture){await saveCaptureCandidate(r);state.candidates.splice(i,1);render();return;}
     if(r.type!=='work'&&!RecordDocument.hasBody(r.note)){await RecordEditor.open(r,i,r.type);throw Error('请补充正文内容后保存；仅有链接或时长不能代替笔记');}const dup=D.duplicate(r,state.records),near=D.similar(r,state.records);let allow=false;if(dup||near.length){allow=await confirm('确认不是重复记录？',`已有相关记录「${(dup||near[0].record).title}」。是否仍保存这条？`,'另存一条');if(!allow)return;}const source=[...state.messages].reverse().find(m=>m.sessionId===state.chatSession.id&&m.role==='user'&&!m.delivery);await save(r._sourceMessageId?r:{...r,_sourceMessageId:source?.id||''},allow);state.candidates.splice(i,1);render();toast('已保存 1 条记录');}
   window.nativeEvent=(name,data)=>safe(async()=>{
