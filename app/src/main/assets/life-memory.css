@@ -1,5 +1,3 @@
-.record-navigation .record-memory-entry { flex:none; margin-inline-start:auto; padding:8px; }
-.record-navigation .record-memory-entry + .record-vault-entry { margin-inline-start:0; }
 .doc-memory-section { flex:0 0 auto; max-height:42dvh; overflow:auto; border-top:1px solid var(--line); background:var(--bg); padding:0 16px 10px; }
 .doc-memory-section summary { min-height:48px; display:flex; align-items:center; font-weight:600; color:var(--green); cursor:pointer; }
 .doc-memory-body { padding-bottom:12px; }

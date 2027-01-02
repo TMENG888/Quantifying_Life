@@ -39,9 +39,37 @@ input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
 .chip { min-height:var(--touch-target); padding:var(--space-xs) var(--space-md); font-size:var(--text-sm); border-radius:var(--radius-input); color:var(--muted); background:transparent; border:1px solid transparent; }
 .chip.active { color:var(--green); background:var(--color-accent-soft); border-color:transparent; font-weight:600; }
 .tag { font-size:var(--text-xs); padding:var(--space-2xs) var(--space-xs); border-radius:var(--space-2xs); background:var(--bg); color:var(--muted); }
-.record-navigation { padding:var(--space-xs) 0; background:var(--bg); min-height:64px; }
-.record-navigation .record-tabs { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); flex:1 1 100%; gap:var(--space-2xs); min-width:0; padding:var(--space-2xs); background:transparent; border:0; border-radius:var(--radius-card); }
-.record-navigation .record-tabs button, .work-mode .record-navigation .record-tabs button { min-width:0; min-height:var(--touch-target); padding:var(--space-xs) var(--space-2xs); border:0; border-radius:var(--radius-input); font-size:var(--text-sm); line-height:1.5; background:transparent; color:var(--muted); }
+.record-navigation {
+  padding:var(--space-2xs) 0 var(--space-xs);
+  overflow-x:auto;
+  overflow-y:hidden;
+  scrollbar-width:none;
+  overscroll-behavior-x:contain;
+}
+.record-navigation::-webkit-scrollbar { display:none; }
+.record-navigation .record-tabs {
+  display:flex;
+  flex-wrap:nowrap;
+  width:max-content;
+  min-width:100%;
+  gap:var(--space-2xs);
+  margin:0;
+  padding:var(--space-2xs);
+  background:transparent;
+  border:0;
+}
+.record-navigation .record-tabs button, .work-mode .record-navigation .record-tabs button {
+  position:relative;
+  flex:1 0 60px;
+  min-width:var(--touch-target);
+  min-height:var(--touch-target);
+  padding:0;
+  border:0;
+  border-radius:var(--radius-input);
+  background:transparent;
+  color:var(--muted);
+}
+.record-navigation .record-tabs button:focus-visible { outline-offset:-2px; }
 .record-navigation .record-tabs button.active { background:var(--color-accent-soft); color:var(--green); font-weight:600; box-shadow:none; }
 .record-list-items.panel { padding:0 var(--space-md); overflow:hidden; }
 .record-list-items .record { padding:var(--space-md) 0; min-height:88px; }
@@ -262,6 +290,5 @@ body.chat-mode { background:var(--surface); }
 .app:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding-bottom:0}
 #main:has(#personal-knowledge > :is([data-workspace=mind],[data-workspace=flow],[data-workspace=card],[data-workspace=graph])) {padding:0}
 
-.record-navigation .record-vault-entry { flex:none; margin-inline-start:auto; padding:8px; }
 .chat-vault-link { margin-top:8px; }
 .chat-vault-link button { min-height:48px; }

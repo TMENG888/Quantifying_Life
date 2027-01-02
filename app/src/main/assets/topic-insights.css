@@ -1,8 +1,6 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: xuanhuang (by request) · redesign: full · nav: four retained destinations · signature: field ledger · posture: committed · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E3 S4 R4 V3 · weakest: E, centralized legacy colors and spacing before responsive review */
 .topic-dashboard button{min-height:48px}
-.record-navigation{display:flex;align-items:center;gap:var(--space-xs);flex-wrap:wrap}
-.record-navigation .record-tabs{flex:1;min-width:220px}
 .topic-entry{background:transparent;color:var(--green);font-size:14px;min-height:48px;padding:var(--space-xs) var(--space-xs);border:1px solid var(--green);border-radius:12px}
 .topic-entry[aria-pressed=true]{background:var(--green);color:var(--surface)}
 .topic-dashboard{padding:var(--space-xs) 0 var(--space-lg)}

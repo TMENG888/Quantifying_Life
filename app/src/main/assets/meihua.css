@@ -13,7 +13,6 @@
 @media(max-width:360px){.meihua-card{padding:12px}.meihua-hexagrams{gap:8px}}
 @media(prefers-reduced-motion:reduce){.meihua-card *{scroll-behavior:auto}}
 
-.record-navigation .record-tabs{flex:1 1 236px;min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.record-navigation .record-tabs button{min-width:44px;padding:12px 2px;overflow-wrap:anywhere}
 .meihua-calendar table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.meihua-calendar th,.meihua-calendar td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--color-rule);overflow-wrap:anywhere}.meihua-calendar thead{color:var(--color-muted)}.meihua-calendar p{font-size:var(--text-sm)}
 
 .meihua-method-picker fieldset{border:0;padding:0;margin:0;min-width:0}.meihua-method-option{display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer;min-height:44px;box-sizing:border-box}.meihua-method-option input{flex:0 0 20px;width:20px;height:20px;min-height:20px;margin:2px 0;accent-color:var(--green)}.meihua-method-option span{min-width:0}.meihua-method-option b{display:block;font-size:15px;line-height:1.5}.meihua-method-option small{display:block;font-size:13px;color:var(--muted);line-height:1.6;margin-top:4px}.meihua-method-picker textarea{box-sizing:border-box;width:100%;font:inherit;padding:10px;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}.meihua-method-picker [hidden]{display:none!important}

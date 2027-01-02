@@ -278,8 +278,6 @@ button:enabled:active { opacity:.65; }
 .bottom-nav svg { width:25px;height:25px; }
 .app,.chat-mode .app { padding-bottom:calc(80px + env(safe-area-inset-bottom)); }
 .chat-keyboard .app { padding-bottom:0; }
-.record-navigation { background:var(--bg);gap:8px;margin:0;min-height:56px; }
-.record-navigation .record-tabs { margin:0;min-width:180px; }
 .record-tabs { gap:16px;margin-bottom:12px; }
 .record-tabs button, .work-mode .record-tabs button { min-width:48px;min-height:48px;padding:12px 4px;font-size:16px;border-radius:0; }
 .topic-entry { border:0;background:transparent;color:var(--green);padding:8px 0;font-size:14px; }

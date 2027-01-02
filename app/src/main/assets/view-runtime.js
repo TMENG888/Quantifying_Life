@@ -2,7 +2,7 @@
  'use strict';
  // Cache only ordinary list/detail views. Maps, chat, timers and model forms
  // retain their own lifecycle, input connection and permission handling.
- const cache=new Map(),LIMIT=5,keys=['data-record','data-goal-row','data-goal-open','data-goal-progress-entry','data-record-list','data-record-tab','data-evidence-day','data-calendar-bar'];
+ const cache=new Map(),LIMIT=5,keys=['data-record','data-goal-row','data-goal-open','data-goal-progress-entry','data-record-list','data-record-entry','data-evidence-day','data-calendar-bar'];
  let current='',currentCacheable=false,animation=null,outgoing=null,outgoingAnimation=null,outgoingEntry=null,outgoingIds=[],outgoingTimer=null,pressed=null,origin=null;
  const counters={created:0,patched:0,skipped:0,restored:0};
  function key(n){if(n.nodeType!==1)return '';if(n.id)return 'id:'+n.id;for(const a of keys)if(n.hasAttribute(a))return n.tagName+':'+a+':'+n.getAttribute(a);return '';}

@@ -1,6 +1,24 @@
 const test=require('node:test'),assert=require('node:assert/strict'),U=require('../app/src/main/assets/usage-telemetry.js');
 test('restart within thirty minutes preserves session boundary without a tracking ID',()=>{let saved,now=Date.parse('2026-10-27T10:00:00');const store={getItem:()=>saved||null,setItem:(k,v)=>saved=v};let t=U.create(store,()=>now);t.session();t.enter('chat');now+=10000;t.interact();t.flush();t=U.create(store,()=>now);t.session();assert.equal(t.summary().sessions,1);now+=31*60000;t.session();assert.equal(t.summary().sessions,2);});
 function setup(raw){let now=Date.parse('2026-10-27T10:00:00'),saved=raw;const t=U.create({getItem:()=>saved||null,setItem:(k,v)=>saved=v},()=>now);return {t,advance:n=>now+=n,stored:()=>saved};}
+test('record navigation uses recent local taps and keeps the original order on ties',()=>{
+ const initial=['notes','work','thoughts','learning','xinyi','people','vault'];
+ const s=setup(),t=s.t;
+ assert.deepEqual(t.recordMenuOrder(),initial);
+ t.tapRecordMenu('vault');t.tapRecordMenu('vault');t.tapRecordMenu('thoughts');t.tapRecordMenu('work');
+ t.tapRecordMenu('private-text');
+ const ranked=['vault','work','thoughts','notes','learning','xinyi','people'];
+ assert.deepEqual(t.recordMenuOrder(),ranked);
+ assert.deepEqual(setup(s.stored()).t.recordMenuOrder(),ranked);
+ assert.doesNotMatch(s.stored(),/private-text/);
+ t.enabled(false);
+ for(let i=0;i<5;i++)t.tapRecordMenu('people');
+ assert.deepEqual(t.recordMenuOrder(),ranked);
+ s.advance(30*86400000);
+ assert.deepEqual(t.recordMenuOrder(),initial);
+ t.enabled(true);t.tapRecordMenu('people');t.clear();
+ assert.deepEqual(t.recordMenuOrder(),initial);
+});
 test('local aggregation uses fixed IDs, no arbitrary click text or payload',()=>{const s=setup(),t=s.t;t.session();t.enter('chat');t.event('chat_send');t.event('sk-private-secret');t.event('chat_reply','failure');const x=t.summary();assert.equal(x.sessions,1);assert.equal(x.events.length,2);assert.equal(x.pages[0].label,'AI 助手');assert.ok(!s.stored().includes('sk-private'));assert.ok(!s.stored().includes('userId'));});
 test('foreground active dwell excludes idle beyond 60 seconds and all hidden time',()=>{const s=setup(),t=s.t;t.enter('chat');s.advance(120000);t.flush();assert.equal(t.summary().pages[0].ms,60000);t.visibility(false);s.advance(60000);t.visibility(true);s.advance(20000);t.flush();assert.equal(t.summary().pages[0].ms,80000);});
 test('render of same page does not inflate visits; transition counts are aggregated',()=>{const s=setup(),t=s.t;t.enter('today');s.advance(5000);t.enter('chat');t.enter('chat');t.enter('chat');const x=t.summary();assert.equal(x.pages.find(x=>x.id==='chat').visits,1);assert.equal(x.paths[0].count,1);assert.equal(x.paths[0].label,'首页 → AI 助手');});

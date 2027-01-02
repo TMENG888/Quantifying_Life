@@ -176,12 +176,27 @@
   function settingsPage(){return ModelConfig.page();}
 
   function recordTools(){editorFrame('记录与备份',`<p class="hint">共 ${state.records.length} 条记录。恢复可合并记录、知识卡、SOP、任务、作息、禅定和考核。对话与 Wiki 仅供导出，轨迹需单独导出，模型密钥需重新填写。</p><div class="actions"><button class="secondary" id="record-export" title="导出备份" data-glyph="export"><span class="action-caption">导出备份</span></button><button class="secondary" id="record-import" title="恢复记录" data-glyph="import"><span class="action-caption">恢复记录</span></button></div><p class="hint">版本 2.0.5 · 从 1.x 迁移时，先在旧版导出备份，再在这里选择「恢复记录」。请保留旧版并核对数据。</p><button class="text-button" id="open-source-notices" title="开源许可" data-glyph="document"><span class="action-caption">开源许可</span></button>`);$('open-source-notices').onclick=()=>safe(async()=>{const files=['third-party-notices.txt','licenses/mapsforge-LGPL-3.txt','licenses/mapsforge-GPL-3.txt','licenses/androidsvg-Apache-2.txt','licenses/readability.txt','licenses/turndown.txt','licenses/turndown-gfm.txt','licenses/magicmd-MIT.txt'];const texts=await Promise.all(files.map(async file=>{const response=await fetch(file);if(!response.ok)throw Error('许可文件读取失败');return response.text();}));editorFrame('开源组件与许可',texts.map(text=>'<pre class="license-text">'+esc(text)+'</pre>').join(''));});$('record-export').onclick=()=>safe(()=>action('export'));$('record-import').onclick=()=>safe(()=>action('import'));}
-  function recordTabs(){return '<div class="record-tabs" role="tablist" aria-label="记录分类">'+[['notes','笔记'],['work','工作'],['thoughts','随笔'],['learning','学习'],['xinyi','心易']].map(([v,l])=>`<button role="tab" aria-selected="${state.recordTab===v}" class="${state.recordTab===v?'active':''}" data-record-tab="${v}" data-glyph="${({notes:'document',work:'work',thoughts:'edit',learning:'book',xinyi:'xinyi'})[v]}" aria-label="${l}" title="${l}"><span class="action-caption">${l}</span></button>`).join('')+'</div>';}
-  function recordsPage(){return '<div class="record-navigation">'+recordTabs()+'<button type="button" class="secondary record-memory-entry" data-action="open-memory-graph" data-glyph="graph" aria-label="人物与关系" title="人物与关系"></button><button type="button" class="secondary record-vault-entry" data-action="open-credential-vault" data-glyph="vault" aria-label="账号和密码" title="账号和密码"></button></div>'+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
+  const recordEntries={
+    notes:['笔记','document'],work:['工作','work'],thoughts:['随笔','edit'],learning:['学习','book'],xinyi:['心易','xinyi'],
+    people:['人物与关系','graph','open-memory-graph'],vault:['账号和密码','vault','open-credential-vault']
+  };
+  let recordMenuOrder=null;
+  function recordTabs(){
+    const buttons=recordMenuOrder.map(id=>{
+      const [label,glyph,action]=recordEntries[id], active=state.recordTab===id;
+      return `<button type="button" data-record-entry="${id}" ${action?`data-action="${action}"`:`data-record-tab="${id}"`}
+        ${active?'class="active" aria-current="page"':''} data-glyph="${glyph}" aria-label="${label}" title="${label}"><span class="action-caption">${label}</span></button>`;
+    }).join('');
+    return `<nav id="record-navigation" class="record-navigation" aria-label="记录导航"><div class="record-tabs">${buttons}</div></nav>`;
+  }
+  function recordsPage(){return recordTabs()+({learning:learningPage,work:workPage,thoughts:ThoughtsUI.page,notes:learningPage,xinyi:XinyiUI.page}[state.recordTab])();}
   function todayMeditationPage(){return todayPage();}
   function viewKey(){return state.page==='tasks'?'tasks:'+GoalTasksUI.viewKey():state.page==='records'?'records:'+state.recordTab+':'+'list':state.page;}
   function render(options={}){
+    if(state.page!=='records')recordMenuOrder=null;
     if(state.page==='tracks'&&$('track-root')||state.page==='knowledge'&&$('personal-knowledge'))return;
+    const recordScroll=state.page==='records'?$('record-navigation')?.scrollLeft||0:0;
+    if(state.page==='records')recordMenuOrder??=UsageTelemetry.recordMenuOrder();
     const previousScroll={x:window.scrollX,y:window.scrollY};
     document.body.classList.toggle('chat-mode',state.page==='chat');
     document.body.classList.toggle('work-mode',(state.page==='records'&&state.recordTab==='work')||state.page==='work');
@@ -189,6 +204,8 @@
     if(state.page==='chat')ChatUI.remember();
     if(state.page!=='chat')document.body.classList.remove('chat-keyboard');
     const cache=['today','tasks','records'].includes(state.page),result=ViewRuntime.render($('main'),({today:todayMeditationPage,routines:RoutineChains.page,tasks:GoalTasksUI.page,meditation:MeditationUI.page,records:recordsPage,learning:learningPage,work:workPage,chat:chatPage,tracks:TrackUI.page,knowledge:PersonalKnowledge.page,settings:settingsPage}[state.page])(),viewKey(),{cache,replace:!cache&&state.page!=='tracks',motion:state.page!=='chat',direction:options.direction,previousScroll,transition:options.transition});
+    const recordBar=$('record-navigation');
+    if(recordBar&&recordBar.scrollLeft!==recordScroll)recordBar.scrollLeft=recordScroll;
     const navigation = document.querySelector('.bottom-nav');
     const section = ['tracks','routines','tasks','meditation'].includes(state.page) ? 'today' : state.page;
     const links = [...navigation.querySelectorAll('button')];
