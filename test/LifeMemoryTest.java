@@ -61,6 +61,15 @@ public final class LifeMemoryTest extends Instrumentation {
             .put("events", new JSONArray()).put("facts", new JSONArray()).put("observations", new JSONArray());
     }
 
+    void insertMessage(SQLiteDatabase db, String id, String role, String text, long at, JSONObject question) throws Exception {
+        JSONObject message = new JSONObject().put("id",id).put("sessionId","memory-session").put("role",role)
+            .put("text",text).put("createdAt",at);
+        if (question != null) message.put("relationshipQuestion",question);
+        ContentValues values = new ContentValues();
+        values.put("id",id); values.put("created",at); values.put("session","memory-session"); values.put("payload",message.toString());
+        db.insertOrThrow("messages",null,values);
+    }
+
     @Override public void onStart() {
         Bundle out = new Bundle();
         SQLiteDatabase db = null;
@@ -128,6 +137,48 @@ public final class LifeMemoryTest extends Instrumentation {
             }
             LifeMemoryStore.linkMessage(db, "memory-message-wrapper", messagePayload.getString("id"));
             check(LifeMemoryStore.recordDetails(db, "memory-message-wrapper").getJSONArray("evidence").length() > 0, "Saved record can surface linked chat evidence");
+            insertMessage(db,"memory-question", "assistant", "小林是同学吗？",1798848000010L,
+                new JSONObject().put("sourceMessageId",messagePayload.getString("id")).put("question","小林是同学吗？"));
+            insertMessage(db,"memory-answer","user","对，是同班同学。",1798848000020L,null);
+            LifeMemoryExtraction.queueRelationshipReply(db,"memory-question","memory-answer");
+            check(LifeMemoryExtraction.stepNext(db, request -> {
+                JSONObject input = new JSONObject(request.getJSONArray("messages").getJSONObject(1).getString("content"));
+                check(input.getJSONObject("relationshipContext").getString("original").equals(messageText),"Short reply receives linked context");
+                JSONObject output = extractionTwo();
+                output.getJSONArray("relationships").getJSONObject(0).put("from","self").put("to","b")
+                    .put("predicate","同班同学").put("modality","user_explicit");
+                return new JSONObject().put("text",output.toString());
+            }),"A short contextual reply is extracted");
+            JSONArray confirmed = LifeMemoryStore.recordDetails(db,"memory-message-wrapper").getJSONArray("relations");
+            boolean linked = false;
+            for (int i=0;i<confirmed.length();i++) {
+                JSONObject relation = confirmed.getJSONObject(i);
+                if (relation.optString("predicate").equals("同班同学")) {
+                    linked = relation.getString("fromName").equals("我") && "memory-answer".equals(relation.getJSONArray("evidence").getJSONObject(0).optString("messageId"));
+                }
+            }
+            check(linked,"Clarification is traced to the reply and the original record");
+            String firstEventId = details.getJSONArray("events").getJSONObject(0).getString("id");
+            JSONObject duplicateRecord = new JSONObject(record1.toString()).put("id","renamed-event").put("title","另一种写法")
+                .put("note","昨天又记了一遍那次与小林吃饭的经过。") .put("updatedAt",30L);
+            insertRecord(db,duplicateRecord);
+            LifeMemoryExtraction.onRecordSaved(db,duplicateRecord,false);
+            check(LifeMemoryExtraction.stepNext(db, request -> {
+                JSONObject output = extractionOne();
+                output.getJSONArray("events").getJSONObject(0).put("title","小林和我一起用餐");
+                return new JSONObject().put("text",output.toString());
+            }),"A separately worded event is initially queued for comparison");
+            String secondEventId = LifeMemoryStore.recordDetails(db,"renamed-event").getJSONArray("events").getJSONObject(0).getString("id");
+            check(!firstEventId.equals(secondEventId),"Different wording has a different original event ID");
+            check(LifeMemoryExtraction.stepNext(db, request -> {
+                check(request.getJSONObject("tool").getString("name").equals("compare_life_events"),"Same-day people are compared by the model");
+                return new JSONObject().put("text",new JSONObject().put("sameEvent",true).put("title","和小林吃饭")
+                    .put("description","与小林一起用餐").toString());
+            }),"The model can consolidate the two events");
+            JSONObject canonical = LifeMemoryStore.readSource(db,"memory_event",secondEventId);
+            check(canonical.getJSONArray("evidence").length()==2,"The original citation and both evidence links survive deduplication");
+            check(LifeMemoryStore.recordDetails(db,"renamed-event").getJSONArray("events").getJSONObject(0).getString("id")
+                .equals(LifeMemoryStore.recordDetails(db,record1.getString("id")).getJSONArray("events").getJSONObject(0).getString("id")),"Both records point to one event");
             LifeMemoryStore.deleteForMessage(db, messagePayload.getString("id"));
             try (Cursor evidence = db.rawQuery("SELECT COUNT(*) FROM memory_evidence WHERE message_id=?", new String[]{messagePayload.getString("id")})) {
                 check(evidence.moveToFirst() && evidence.getInt(0) == 0, "Deleting source message removes message evidence");

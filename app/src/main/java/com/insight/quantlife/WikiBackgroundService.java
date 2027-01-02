@@ -45,7 +45,7 @@ public final class WikiBackgroundService extends JobService {
      }catch(InterruptedException cancelled){next=30000;break;}
     }
     getSharedPreferences("wiki-pipeline",0).edit().putInt("phase",phase%2).apply();WikiBackgroundStore.recover(db);
-    if(next<0){for(long d:new long[]{LifeMemoryExtraction.delay(db),WikiBackgroundStore.delay(db),WikiEmbedding.delay(db,this),WikiReadStore.pending(db)||WikiRecordCatalog.pending(db)?1000:-1})if(d>=0)next=next<0?d:Math.min(next,d);}
+    if(next<0){for(long d:new long[]{LifeMemoryExtraction.delay(db,this),WikiBackgroundStore.delay(db),WikiEmbedding.delay(db,this),WikiReadStore.pending(db)||WikiRecordCatalog.pending(db)?1000:-1})if(d>=0)next=next<0?d:Math.min(next,d);}
    }
   }catch(InterruptedException yielding){next=30000;}catch(Exception failure){error=true;getSharedPreferences("wiki-pipeline",MODE_PRIVATE).edit().putString("message","后台存储或任务恢复失败，将重试").apply();}
   finally{synchronized(WikiBackgroundService.class){boolean wake=requested.getAndSet(false);active.set(false);if(stopped){long delay=Math.max(30000,next);new android.os.Handler(android.os.Looper.getMainLooper()).post(()->schedule(getApplicationContext(),delay));}else{jobFinished(params,error);if(!error&&(next>=0||wake)){long delay=wake?1000:next;new android.os.Handler(android.os.Looper.getMainLooper()).post(()->schedule(getApplicationContext(),delay));}}}}

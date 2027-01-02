@@ -144,7 +144,7 @@
       if(r.type==='learning'&&missingLearningTitle(r.title)&&r.note.trim()){r.title=learningTitle(r.note);r.titleOrigin='note';}else if(r.type==='learning'&&['note','web','user'].includes(x.titleOrigin))r.titleOrigin=x.titleOrigin;
       r.masteryLevel=x.masteryLevel||'unspecified';r.evidenceType=x.evidenceType||'none';r.evidenceNote=String(x.evidenceNote||'').slice(0,5000);
       if(r.type==='work_note'){r.occurredAt=String(x.occurredAt||'');if(r.occurredAt.length===16)r.occurredAt+=':00';r.title=r.title.trim()||thoughtTitle(r.note);r.durationMinutes=0;r.workStart=r.workEnd='';r.breaks=[];r.masteryLevel='unspecified';r.evidenceType='none';r.evidenceNote='';}
-      if(isThought(r)){r.occurredAt=String(x.occurredAt||'');if(r.occurredAt.length===16)r.occurredAt+=':00';r.title=r.title.trim()||thoughtTitle(r.note);r.durationMinutes=0;r.masteryLevel='unspecified';r.evidenceType='none';r.evidenceNote='';r.contentType='other';}
+      if(isThought(r)){r.occurredAt=String(x.occurredAt||'');if(x.timePrecision==='date'&&!r.occurredAt)r.timePrecision='date';if(r.occurredAt.length===16)r.occurredAt+=':00';r.title=r.title.trim()||thoughtTitle(r.note);r.durationMinutes=0;r.masteryLevel='unspecified';r.evidenceType='none';r.evidenceNote='';r.contentType='other';}
       if(r.type==='work') {r.attendance=true;r.workStart=r.workEnd='';r.breaks=[];r.durationMinutes=0;r.status='completed';r.title=r.title.trim()||'上班打卡';}
       if(r.type==='work'&&r.note.trim()){const log=aiRecords([{type:'work_note',date:r.date,title:thoughtTitle(r.note),note:r.note,tags:r.tags,durationMinutes:0}])[0];r.note='';return [validate(r),log];}return [validate(r)];
     });

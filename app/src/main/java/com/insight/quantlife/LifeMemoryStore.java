@@ -74,6 +74,13 @@ public final class LifeMemoryStore {
             + "value TEXT NOT NULL,created_at INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS memory_record_messages("
             + "record_id TEXT PRIMARY KEY,message_id TEXT NOT NULL,created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS memory_relationship_replies("
+            + "reply_id TEXT PRIMARY KEY,original_id TEXT NOT NULL,question_id TEXT NOT NULL UNIQUE)");
+        db.execSQL("CREATE VIEW IF NOT EXISTS memory_record_chat_sources AS "
+            + "SELECT record_id,message_id FROM memory_record_messages UNION ALL "
+            + "SELECT m.record_id,r.reply_id FROM memory_record_messages m "
+            + "JOIN memory_relationship_replies r ON r.original_id=m.message_id");
+        LifeEventDeduplication.create(db);
         LifeKnowledgeIndex.create(db);
     }
 
@@ -85,6 +92,12 @@ public final class LifeMemoryStore {
         values.put("message_id", messageId);
         values.put("created_at", System.currentTimeMillis());
         db.insertWithOnConflict("memory_record_messages", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    static boolean isSharedActivity(String predicate) {
+        String value = LifeKnowledgeIndex.normalize(predicate).replaceAll("[ _-]", "");
+        return Arrays.asList("samedinnercompanion", "dinnercompanion", "mealdiningcompanion",
+            "coparticipant", "eventcoparticipant", "同桌吃饭", "一同吃饭", "一起吃饭", "共同参加活动").contains(value);
     }
 
     static boolean eligible(JSONObject r) {
@@ -134,6 +147,8 @@ public final class LifeMemoryStore {
             db.delete("memory_fact_assertions", "source_record_id=?", new String[]{sourceKey});
             db.delete("memory_jobs", "record_id=?", new String[]{sourceKey});
             db.delete("memory_record_messages", "message_id=?", new String[]{messageId});
+            db.delete("memory_relationship_replies", "reply_id=? OR original_id=? OR question_id=?",
+                new String[]{messageId,messageId,messageId});
             recompute(db, true);
             if (own) db.setTransactionSuccessful();
         } finally {
@@ -148,6 +163,10 @@ public final class LifeMemoryStore {
     private static void recompute(SQLiteDatabase db, boolean pruneEntities) throws Exception {
         db.execSQL("DELETE FROM memory_events WHERE NOT EXISTS("
             + "SELECT 1 FROM memory_evidence_links l WHERE l.target_type='event' AND l.target_id=memory_events.id AND l.revoked=0)");
+        db.execSQL("DELETE FROM memory_event_participants WHERE NOT EXISTS(SELECT 1 FROM memory_events e WHERE e.id=event_id)");
+        db.execSQL("DELETE FROM memory_event_aliases WHERE NOT EXISTS(SELECT 1 FROM memory_events e WHERE e.id=event_id)");
+        db.execSQL("DELETE FROM memory_event_comparisons WHERE NOT EXISTS(SELECT 1 FROM memory_events e WHERE e.id=first_id)"
+            + " OR NOT EXISTS(SELECT 1 FROM memory_events e WHERE e.id=second_id)");
         db.execSQL("DELETE FROM memory_relations WHERE NOT EXISTS("
             + "SELECT 1 FROM memory_evidence_links l WHERE l.target_type='relation' AND l.target_id=memory_relations.id AND l.revoked=0)");
         db.execSQL("DELETE FROM memory_observations WHERE NOT EXISTS("
@@ -191,7 +210,7 @@ public final class LifeMemoryStore {
 
     private static JSONArray sourceMessages(SQLiteDatabase db, String recordId) throws Exception {
         JSONArray out = new JSONArray();
-        try (Cursor rows = db.rawQuery("SELECT message_id FROM memory_record_messages WHERE record_id=?", new String[]{recordId})) {
+        try (Cursor rows = db.rawQuery("SELECT message_id FROM memory_record_chat_sources WHERE record_id=?", new String[]{recordId})) {
             while (rows.moveToNext()) out.put(rows.getString(0));
         }
         return out;
@@ -207,7 +226,7 @@ public final class LifeMemoryStore {
         List<String> ids = new ArrayList<>();
         try (Cursor rows = db.rawQuery(
             "SELECT DISTINCT l.target_id FROM memory_evidence_links l JOIN memory_evidence e ON e.id=l.evidence_id "
-                + "WHERE (e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_messages WHERE record_id=?)) "
+                + "WHERE (e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_chat_sources WHERE record_id=?)) "
                 + "AND l.target_type=? AND l.revoked=0 ORDER BY l.created_at DESC",
             new String[]{recordId, recordId, type}
         )) {
@@ -229,6 +248,7 @@ public final class LifeMemoryStore {
         try (Cursor row = db.rawQuery("SELECT payload FROM " + table + " WHERE id=?", new String[]{id})) {
             if (!row.moveToFirst()) return null;
             JSONObject item = new JSONObject(row.getString(0));
+            if ("relation".equals(type) && isSharedActivity(item.optString("predicate"))) return null;
             item.put("targetType", type);
             item.put("targetId", id);
             if ("event".equals(type)) item.put("participants", participants(db, id));
@@ -249,10 +269,10 @@ public final class LifeMemoryStore {
         }
     }
 
-    private static JSONArray participants(SQLiteDatabase db, String eventId) throws Exception {
+    static JSONArray participants(SQLiteDatabase db, String eventId) throws Exception {
         JSONArray out = new JSONArray();
         try (Cursor rows = db.rawQuery(
-            "SELECT p.entity_id,p.role,e.name FROM memory_event_participants p LEFT JOIN memory_entities e ON e.id=p.entity_id WHERE p.event_id=?",
+            "SELECT p.entity_id,MIN(p.role),e.name FROM memory_event_participants p LEFT JOIN memory_entities e ON e.id=p.entity_id WHERE p.event_id=? GROUP BY p.entity_id,e.name",
             new String[]{eventId}
         )) {
             while (rows.moveToNext()) out.put(new JSONObject().put("entityId", rows.getString(0))
@@ -286,7 +306,7 @@ public final class LifeMemoryStore {
             "SELECT l.id,l.role,l.modality,l.confirmation,e.id,e.source_kind,e.record_id,e.message_id,"
                 + "e.source_version,e.field,e.start_offset,e.end_offset FROM memory_evidence e "
                 + "LEFT JOIN memory_evidence_links l ON l.evidence_id=e.id AND l.revoked=0 "
-                + "WHERE e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_messages WHERE record_id=?)",
+                + "WHERE e.record_id=? OR e.message_id IN(SELECT message_id FROM memory_record_chat_sources WHERE record_id=?)",
             new String[]{recordId, recordId}
         )) {
             while (rows.moveToNext()) out.put(evidenceJson(db, rows, true));
@@ -367,23 +387,25 @@ public final class LifeMemoryStore {
         try (Cursor cursor = db.rawQuery(
             "SELECT l.id,l.role,l.modality,l.confirmation,e.id,e.source_kind,e.record_id,e.message_id,"
                 + "e.source_version,e.field,e.start_offset,e.end_offset,"
-                + "CASE WHEN e.record_id!='' THEN e.record_id ELSE (SELECT m.record_id FROM memory_record_messages m WHERE m.message_id=e.message_id LIMIT 1) END "
+                + "CASE WHEN e.record_id!='' THEN e.record_id ELSE (SELECT m.record_id FROM memory_record_chat_sources m WHERE m.message_id=e.message_id LIMIT 1) END "
                 + "FROM memory_evidence_links l JOIN memory_evidence e ON e.id=l.evidence_id "
                 + "WHERE l.target_type=? AND l.target_id=? AND l.revoked=0 "
-                + "AND (e.record_id!='' OR EXISTS(SELECT 1 FROM memory_record_messages m WHERE m.message_id=e.message_id))",
+                + "AND (e.record_id!='' OR EXISTS(SELECT 1 FROM memory_record_chat_sources m WHERE m.message_id=e.message_id))",
             new String[]{type, id}
         )) {
             while (cursor.moveToNext()) {
                 String recordRef = cursor.getString(12);
                 JSONObject evidence = evidenceJson(db, cursor, true);
                 evidence.put("recordId", recordRef);
-                String key = recordRef + "|" + cursor.getString(4);
-                if (!rows.containsKey(key)) {
+                boolean chatSource = evidence.optString("sourceKind").equals("message");
+                if (chatSource) evidence.put("sourceVersion", 0).put("start", 0).put("end", 0);
+                JSONObject previous = rows.get(recordRef);
+                if (previous == null || (!chatSource && previous.optString("sourceKind").equals("message"))) {
                     String title = "";
                     try (Cursor record = db.rawQuery("SELECT title,date FROM records WHERE id=?", new String[]{recordRef})) {
                         if (record.moveToFirst()) title = record.getString(1) + " · " + record.getString(0);
                     }
-                    rows.put(key, evidence.put("recordTitle", title));
+                    rows.put(recordRef, evidence.put("recordTitle", title));
                 }
             }
         }
@@ -402,6 +424,7 @@ public final class LifeMemoryStore {
         try (Cursor rows = db.rawQuery("SELECT payload FROM memory_relations WHERE lifecycle IN ('active','candidate') ORDER BY updated_at DESC", null)) {
             while (rows.moveToNext()) {
                 JSONObject edge = new JSONObject(rows.getString(0));
+                if (isSharedActivity(edge.optString("predicate"))) continue;
                 edge.put("fromName", entityName(db, edge.optString("fromEntityId")));
                 edge.put("toName", entityName(db, edge.optString("toEntityId")));
                 edge.put("kind", "relation");
@@ -464,6 +487,7 @@ public final class LifeMemoryStore {
             try (Cursor rows = db.rawQuery("SELECT payload FROM " + memoryType[0], null)) {
                 while (rows.moveToNext()) {
                     JSONObject item = new JSONObject(rows.getString(0));
+                    if ("relation".equals(memoryType[1]) && isSharedActivity(item.optString("predicate"))) continue;
                     if (!dateStart.isEmpty() || !dateEnd.isEmpty()) {
                         if (!Arrays.asList("entity", "fact").contains(memoryType[1])
                             && !withinDate(item, memoryType[1], dateStart, dateEnd)) continue;
@@ -599,6 +623,7 @@ public final class LifeMemoryStore {
                 .put("text", summary.toString());
             return profile;
         }
+        if ("event".equals(type)) sourceId = LifeEventDeduplication.canonicalId(db, sourceId);
         JSONObject item = readItem(db, tableForType(type), type, sourceId);
         if (item == null) throw new Exception("这条记忆已经不存在或已经更新");
         String title = item.optString("title");

@@ -37,6 +37,16 @@ test('memory corrections use a real candidate option instead of a free-form memo
  assert.throws(()=>A.validate(choice('memory_review',{memoryReview:{targetType:'event',targetId:'event-1',operation:'correct',value:''}}),options),/正确内容/);
  assert.match(A.instructions,/所有纠正统一通过这里完成/);
 });
+test('a relationship answer only resolves the current question in its own conversation',()=>{
+ const question={id:'q',role:'assistant',sessionId:'first',relationshipQuestion:{sourceMessageId:'u',question:'阿兰和你说的姐姐是同一个人吗？',mentions:['阿兰','姐姐']}};
+ const messages=[{id:'u',role:'user',sessionId:'first',text:'昨天和我姐姐、阿兰去公园。'},question];
+ const followUp=choice('relationship_clarification',{relationshipClarification:{questionId:'q',operation:'answer'}});
+ const options={text:'是同一个人',sessionId:'first',messages};
+ assert.equal(A.context(options).pendingRelationshipQuestion.id,'q');
+ assert.equal(A.validate(followUp,options).action,'relationship_clarification');
+ assert.throws(()=>A.validate(followUp,{...options,sessionId:'second'}),/追问已失效/);
+ assert.throws(()=>A.validate(followUp,{...options,messages:[...messages,{role:'assistant',sessionId:'first',text:'已收到'}]}),/追问已失效/);
+});
 test('every input, including links and keywords, goes through the model; no fallback',async()=>{
  for(const text of ['你好','导入 https://mp.weixin.qq.com/s/a','不是随笔，放工作日志','我想起卦','这周一到上上周二的工资']){
   let calls=0;const result=await A.run({text,api:async(op,p)=>{calls++;assert.equal(p.purpose,'assistant-intent');assert.equal(p.tool.name,'route_assistant_intent');return {text:JSON.stringify(choice('clarify',{clarification:'请确认需求'})),model:'deepseek'};}});
@@ -145,6 +155,23 @@ test('send entry contains no legacy semantic routers or record fallbacks',()=>{
 });
 
 const essayNote='今天绑鞋带时鞋带忽然断了，我想到事物都会变化。\n这只是我自己的感悟。';
+test('a date-only essay keeps the exact text and exposes an optional grounded relationship question',async()=>{
+ const note='昨天和我姐姐、阿兰逛了旧书摊，回来觉得很放松。';
+ const output={answer:'',records:[{destination:'thoughts',date:'2026-12-05',note,occurredAt:'',timePrecision:'date'}],citations:[],
+  relationshipQuestion:{question:'阿兰和你说的姐姐是同一人吗？',mentions:['阿兰','姐姐']}};
+ let calls=0;
+ const run=()=>A.prepareRecords({request:candidateRequest(),destination:'thoughts',intent:'record',sourceText:note,parse:C.parseReply,
+  api:async()=>{calls++;return {text:JSON.stringify(output)};}});
+ const result=await run();
+ assert.equal(calls,1);
+ assert.equal(result.parsed.records[0].note,note);
+ assert.equal(result.parsed.records[0].date,'2026-12-05');
+ assert.equal(result.parsed.records[0].occurredAt,'');
+ assert.equal(result.parsed.records[0].timePrecision,'date');
+ assert.deepEqual(result.relationshipQuestion,output.relationshipQuestion);
+ output.relationshipQuestion.mentions=['阿兰','凭空出现的人'];
+ assert.equal((await run()).relationshipQuestion,undefined);
+});
 const essayCandidate=(extra={})=>({destination:'thoughts',date:'2026-12-06',title:'鞋带与变化',note:essayNote,...extra});
 const candidateResponse=record=>({model:'synthetic',text:JSON.stringify({answer:'请确认这条随笔。',records:[record],citations:[]})});
 const candidateRequest=()=>({purpose:'assistant-record',messages:[{role:'system',content:'当前手机本地时间 2026-12-06T17:00:33；栏目 thoughts。'},{role:'user',content:essayNote},{role:'user',content:'对，记成随笔'}],tool:{name:'prepare_life_records',description:'仅准备候选，不保存',parameters:{type:'object'}}});
