@@ -251,7 +251,7 @@ public final class LifeMemoryStore {
         try (Cursor row = db.rawQuery("SELECT payload FROM " + table + " WHERE id=?", new String[]{id})) {
             if (!row.moveToFirst()) return null;
             JSONObject item = new JSONObject(row.getString(0));
-            if ("relation".equals(type) && isSharedActivity(item.optString("predicate"))) return null;
+            if ("relation".equals(type) && (isPendingRelation(item) || isSharedActivity(item.optString("predicate")))) return null;
             item.put("targetType", type);
             item.put("targetId", id);
             if ("event".equals(type)) item.put("participants", participants(db, id));
@@ -399,6 +399,10 @@ public final class LifeMemoryStore {
         return true;
     }
 
+    private static boolean isPendingRelation(JSONObject relation) {
+        return "ai_candidate".equals(relation.optString("confirmation")) || "candidate".equals(relation.optString("lifecycle"));
+    }
+
     private static void addPersonEvidence(SQLiteDatabase db, Map<String, JSONObject> rows, String type, String id) throws Exception {
         try (Cursor cursor = db.rawQuery(
             "SELECT l.id,l.role,l.modality,l.confirmation,e.id,e.source_kind,e.record_id,e.message_id,"
@@ -443,18 +447,18 @@ public final class LifeMemoryStore {
         }
         for(Map.Entry<String,Integer> entry:counts.entrySet())nodes.put(new JSONObject().put("id",entry.getKey())
             .put("kind","person").put("name",people.name(entry.getKey())).put("evidenceCount",entry.getValue()));
-        try(Cursor rows=db.rawQuery("SELECT payload FROM memory_relations WHERE lifecycle IN ('active','candidate') "
-            +"ORDER BY CASE WHEN confirmation='ai_candidate' THEN 1 ELSE 0 END,updated_at DESC",null)){
+        try(Cursor rows=db.rawQuery("SELECT payload FROM memory_relations WHERE lifecycle='active' AND confirmation!='ai_candidate' "
+            +"ORDER BY updated_at DESC",null)){
             while(rows.moveToNext()){
                 JSONObject edge=new JSONObject(rows.getString(0));
-                if(!projectRelation(people,edge,relationKeys))continue;
+                if(isPendingRelation(edge)||!projectRelation(people,edge,relationKeys))continue;
                 String from=edge.getString("fromEntityId"),to=edge.getString("toEntityId");
                 if(!counts.containsKey(from)||!counts.containsKey(to))continue;
                 edges.put(edge.put("kind","relation").put("evidence",evidenceForTarget(db,"relation",edge.optString("id"))));
             }
         }
         try(Cursor rows=db.rawQuery(
-            "SELECT e.id,e.payload FROM memory_events e WHERE e.confirmation NOT IN ('ai_candidate') AND "
+            "SELECT e.id,e.payload FROM memory_events e WHERE e.status='completed' AND e.confirmation!='ai_candidate' AND "
                 +"(SELECT COUNT(*) FROM memory_event_participants p WHERE p.event_id=e.id)>=2 "
                 +"ORDER BY e.updated_at DESC LIMIT 120",null)){
             while(rows.moveToNext()){
@@ -481,6 +485,10 @@ public final class LifeMemoryStore {
     }
 
     public static JSONObject search(SQLiteDatabase db, JSONObject p) throws Exception {
+        return search(db, p, false);
+    }
+
+    private static JSONObject search(SQLiteDatabase db, JSONObject p, boolean forReview) throws Exception {
         create(db);
         String query = p.optString("query").trim();
         int limit = Math.max(1, Math.min(12, p.optInt("limit", 6)));
@@ -515,7 +523,8 @@ public final class LifeMemoryStore {
                 while (rows.moveToNext()) {
                     JSONObject item = new JSONObject(rows.getString(0));
                     if ("entity".equals(memoryType[1])&&"person".equals(item.optString("kind"))&&people.id(item.optString("id")).isEmpty())continue;
-                    if ("relation".equals(memoryType[1]) && !projectRelation(people,item,projectedRelations))continue;
+                    if ("relation".equals(memoryType[1]) && ((!forReview && isPendingRelation(item))
+                        || !projectRelation(people,item,projectedRelations))) continue;
                     if (!dateStart.isEmpty() || !dateEnd.isEmpty()) {
                         if (!Arrays.asList("entity", "fact").contains(memoryType[1])
                             && !withinDate(item, memoryType[1], dateStart, dateEnd)) continue;
@@ -769,7 +778,7 @@ public final class LifeMemoryStore {
     }
 
     public static JSONArray reviewOptions(SQLiteDatabase db, String query) throws Exception {
-        JSONObject found = search(db, new JSONObject().put("query", query == null ? "" : query).put("limit", 12));
+        JSONObject found = search(db, new JSONObject().put("query", query == null ? "" : query).put("limit", 12), true);
         JSONArray out = new JSONArray(), memory = found.optJSONArray("memory");
         if (memory == null) return out;
         for (int i = 0; i < memory.length(); i++) {

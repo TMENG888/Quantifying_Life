@@ -1,6 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const Capture=require('../app/src/main/assets/life-capture.js');
 const D=require('../app/src/main/assets/domain.js');
+const Intent=require('../app/src/main/assets/assistant-intent.js');
 const now=new Date(2026,11,14,20,5),img={id:'a'.repeat(64),name:'本轮照片.jpg'};
 const photo={kind:'image',name:'本轮照片.jpg',data:'data:image/jpeg;base64,AAAA'};
 const user={id:'message-2',chatImages:[img]};
@@ -43,4 +44,24 @@ test('a reply augments a current draft, preserves earlier edits and never reassi
  const result=Capture.supplement(draft,'和小王一起。','reply-1');
  assert.equal(result.capture.sourceId,'message-1');assert.equal(result.capture.replyId,'reply-1');
  assert.match(result.note,/我改过的正文\n\n和小王一起/);assert.equal(result.capture.question,'');
+});
+
+test('an ambiguous identity in a photo caption can be clarified after saving the draft',async()=>{
+ const text='今天和姐姐还有阿兰聊了新店，前面说的姐姐是用昵称叫的。';
+ const args={text,attachments:[photo],materials:[photo],user,now};
+ const relationshipQuestion={question:'你说的姐姐和阿兰是同一个人吗？',mentions:['姐姐','阿兰']};
+ const api=async(_action,request)=>{
+  assert.ok(request.tool.parameters.properties.relationshipQuestion);
+  return {text:JSON.stringify({observations:[],question:'是哪家店？',relationshipQuestion})};
+ };
+ const prepared=await Capture.prepare({...args,api});
+ assert.deepEqual(prepared.relationshipQuestion,relationshipQuestion);
+ assert.equal(prepared.record.capture.question,'');
+ const source={...user,role:'user'};
+ const message={id:'q',role:'assistant',lifeCaptureDraft:prepared.record,relationshipQuestion:{...relationshipQuestion,sourceMessageId:user.id}};
+ const saved={role:'assistant',recordEvent:{kind:'saved'}};
+ assert.equal(Intent.context({messages:[source,message,saved]}).pendingRelationshipQuestion.id,'q');
+ assert.equal(Intent.context({messages:[source,message,saved,{role:'assistant',resolvedRelationshipQuestion:'q'}]}).pendingRelationshipQuestion,null);
+ assert.equal((await Capture.prepare({...args,noQuestions:true,api})).relationshipQuestion,undefined);
+ assert.equal((await Capture.prepare({...args,text:'只说了和姐姐见面',api})).relationshipQuestion,undefined);
 });

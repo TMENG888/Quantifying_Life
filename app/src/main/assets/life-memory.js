@@ -81,8 +81,9 @@
   const width=360,height=300,maxNodes=12;
   const byId=new Map(nodes.map(node=>[node.id,node]));
   const pairs=new Map(),relations=[],events=[];
-  const validEdges=edges.filter(x=>x.fromEntityId!==x.toEntityId&&byId.has(x.fromEntityId)&&byId.has(x.toEntityId));
-  const priority=x=>x.kind==='event'?2:x.confirmation==='ai_candidate'?1:0;
+  const validEdges=edges.filter(x=>x.confirmation!=='ai_candidate'&&x.lifecycle!=='candidate'
+   &&x.fromEntityId!==x.toEntityId&&byId.has(x.fromEntityId)&&byId.has(x.toEntityId));
+  const priority=x=>x.kind==='event'?1:0;
   for(const edge of [...validEdges].sort((a,b)=>priority(a)-priority(b))){
    const ids=[edge.fromEntityId,edge.toEntityId].sort(),key=JSON.stringify(ids);
    if(!pairs.has(key))pairs.set(key,{ids,edges:[]});
@@ -105,7 +106,7 @@
   }));
   const visiblePairs=[...pairs.values()].filter(({ids})=>ids.every(id=>positions.has(id)));
   const lines=[],labels=[],labelBounds=[];
-  const edgeType=x=>x.kind==='event'?'event':x.confirmation==='ai_candidate'?'candidate':'relation';
+  const edgeType=x=>x.kind==='event'?'event':'relation';
   const edgeLabel=x=>x.predicate||x.label||(x.kind==='event'?'共同事件':'关系');
   for(const {ids,edges:pairEdges} of visiblePairs){
    const [a,b]=ids.map(id=>positions.get(id)),edge=pairEdges[0],type=edgeType(edge);
@@ -132,10 +133,9 @@
   const row=edge=>{
    const from=byId.get(edge.fromEntityId),to=byId.get(edge.toEntityId);
    const person=node=>`<button type="button" data-memory-person="${esc(node.id)}">${esc(node.name||'未命名')}</button>`;
-   const pending=edgeType(edge)==='candidate'?'<small>待确认</small>':'';
-   return `<li>${person(from)}<span class="memory-network-row-label">${esc(edgeLabel(edge))}${pending}</span>${person(to)}</li>`;
+   return `<li>${person(from)}<span class="memory-network-row-label">${esc(edgeLabel(edge))}</span>${person(to)}</li>`;
   };
-  const legend=[['relation','人物关系'],['candidate','待确认'],['event','共同事件']]
+  const legend=[['relation','人物关系'],['event','共同事件']]
    .filter(([type])=>visiblePairs.some(pair=>edgeType(pair.edges[0])===type))
    .map(([type,label])=>`<span><i class="memory-network-key-${type}" aria-hidden="true"></i>${label}</span>`).join('');
   return `<div class="memory-network-card"><div class="memory-network-canvas"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true">${lines.join('')}${labels.join('')}</svg>${nodeButtons}</div>`

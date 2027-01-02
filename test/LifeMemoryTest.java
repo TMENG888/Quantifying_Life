@@ -125,8 +125,8 @@ public final class LifeMemoryTest extends Instrumentation {
             LifeMemoryExtraction.Model second = request -> new JSONObject().put("text", extractionTwo().toString()).put("model", "synthetic");
             check(LifeMemoryExtraction.stepNext(db, second), "Second record extraction runs");
             JSONObject secondDetails = LifeMemoryStore.recordDetails(db, record2.getString("id"));
-            check(secondDetails.getJSONArray("relations").length() == 1, "A relation may exist when the source text supports it");
-            check(secondDetails.getJSONArray("relations").getJSONObject(0).getString("confirmation").equals("ai_candidate"), "Inferred relationship stays pending");
+            check(secondDetails.getJSONArray("relations").length() == 0, "An inferred relationship is not saved");
+            check(LifeMemoryStore.graph(db).getJSONArray("edges").length() == 0, "An inferred relationship creates no graph edge");
             try (Cursor rows = db.rawQuery("SELECT id FROM memory_entities WHERE name='小林'", null)) {
                 check(rows.getCount() == 1, "Person entity is reused across records by alias");
             }

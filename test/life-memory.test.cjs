@@ -35,9 +35,9 @@ test('graph prioritizes relationship labels, keeps full text and avoids overlapp
   {...link,kind:'relation',predicate:'曾经在同一家公司共事的同事'}
  ]});
  assert.equal((html.match(/<line /g)||[]).length,1);
- assert.match(html,/<text[^>]*>曾经在同一家公司… \+1<\/text>/);
+ assert.match(html,/<text[^>]*>曾经在同一家公司…<\/text>/);
  assert.match(html,/曾经在同一家公司共事的同事/);
- assert.match(html,/也许是邻居<small>待确认/);
+ assert.doesNotMatch(html,/也许是邻居|待确认/);
  assert.match(html,/<summary>共同事件<\/summary>.*一起聚餐/);
  const unlinked=M.renderGraph({nodes,edges:[]});
  assert.doesNotMatch(unlinked,/<line |<text /);

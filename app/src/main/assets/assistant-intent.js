@@ -51,7 +51,7 @@ attachment_analysis：本轮上传了图片、文档或文本文件，且用户�
 JSON 示例（问候）：{"action":"records","destination":"","clarification":"","urls":[],"plan":{"intent":"general","purpose":"conversation","topic":"","keywords":[],"dateStart":"","dateEnd":"","recordTypes":[],"recordCollection":"","retrievalMode":"search","needsEvidence":false,"allowGeneral":false}}。不检索时 retrievalMode 也填 search，不能返回 none 或空值。`;
  function scoped(options){return (options.messages||[]).filter(m=>(!options.sessionId||m.sessionId===options.sessionId)&&!m.delivery);}
  function pendingRelationshipQuestion(history){
-  const latest=[...history].reverse().find(message=>message.role==='assistant');
+  const latest=[...history].reverse().find(message=>message.role==='assistant'&&message.recordEvent?.kind!=='saved');
   const value=latest?.relationshipQuestion;
   if(!value||!history.some(m=>m.id===value.sourceMessageId&&m.role==='user'))return null;
   return {id:latest.id,question:value.question,mentions:value.mentions};
@@ -158,8 +158,8 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
  }
  function recordSchema(base){const item=base.properties.records.items,{type,recordCollection,...properties}=item.properties;return {...base,properties:{...base.properties,records:{...base.properties.records,items:{...item,properties:{...properties,destination:{type:'string',enum:destinations,description:'保存到唯一栏目：notes个人笔记；learning外部学习资料；thoughts随笔；work_log工作日志；attendance打卡'}},required:[...new Set([...item.required.filter(k=>!['type','recordCollection'].includes(k)),...['note','occurredAt'].filter(k=>properties[k]),'destination'])]}}}};}
  function recordReply(raw,expectedDestination=''){const p=W.parseJSON(raw);if(!Array.isArray(p.records))throw Error('记录工具未返回记录列表');p.records=p.records.map(r=>{if(!destinations.includes(r.destination))throw Error('模型未指定合法的记录保存栏目，请重试');if(expectedDestination&&r.destination!==expectedDestination)throw Error('记录保存栏目与本轮意图不一致，原草稿已保留，请重试');const {destination,...item}=r;delete item.recordCollection;return {...item,type:{notes:'learning',learning:'learning',thoughts:'idea',work_log:'work_note',attendance:'work'}[destination],...(['notes','learning'].includes(destination)?{recordCollection:destination}:{})};});return JSON.stringify(p);}
- function relationshipQuestion(value,sourceText,records){
-  if(!records.some(record=>['idea','experience'].includes(record.type)))return undefined;
+ const relationshipQuestionSchema={type:'object',additionalProperties:false,properties:{question:str,mentions:{...list,minItems:2,maxItems:2}},required:['question','mentions']};
+ function relationshipQuestion(value,sourceText){
   const question=value?.question,mentions=value?.mentions;
   if(typeof question!=='string'||question.trim().length<5||question.length>100||/[\r\n<>]/.test(question)||!/\S[？?]$/.test(question.trim()))return undefined;
   if(!Array.isArray(mentions)||mentions.length!==2||new Set(mentions).size!==2)return undefined;
@@ -173,11 +173,12 @@ JSON 示例（问候）：{"action":"records","destination":"","clarification":"
    try{
     const text=recordReply(response.text,destination),parsed=parse(text,intent);
     if(!attempt&&sourceText&&destination==='thoughts'&&!parsed.records.length)throw Error('随笔候选为空，请确认当前原文是否已有可记录的叙述');
-    const question=intent==='record'?relationshipQuestion(JSON.parse(text).relationshipQuestion,sourceText,parsed.records):undefined;
+    const question=intent==='record'&&parsed.records.some(record=>['idea','experience'].includes(record.type))
+     ?relationshipQuestion(JSON.parse(text).relationshipQuestion,sourceText):undefined;
     return {response:{...response,text},parsed,relationshipQuestion:question};
    }
    catch(error){if(attempt)throw error;progress('正在核对待确认记录的格式…');retryRequest.messages.push({role:'assistant',content:response.text||''},{role:'user',content:'候选记录尚未保存，需复核：'+error.message+'。再次调用prepare_life_records，保留用户要保存的逐字原文和指定栏目。随笔仅知道日期时填 timePrecision=date、occurredAt 为空；若提供时间，occurredAt 必须与 date 一致。没有足够正文才返回 records=[] 并在 answer 里问具体缺少的内容。不要猜时刻或因人物关系不清而放弃候选。'});}
   }
  }
- const api={schema,instructions,context,validate,run,recordSchema,recordReply,prepareRecords,routedSchema};if(node)module.exports=api;else root.AssistantIntent=api;
+ const api={schema,instructions,context,validate,run,recordSchema,recordReply,prepareRecords,routedSchema,relationshipQuestionSchema,relationshipQuestion};if(node)module.exports=api;else root.AssistantIntent=api;
 })(typeof window!=='undefined'?window:globalThis);

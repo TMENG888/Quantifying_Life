@@ -398,7 +398,7 @@
           materials=attachments.map(item=>['pdf','document'].includes(item.kind)?{kind:'unreadable',name:item.name}:item);
         }
         const saveNow=LifeCapture.immediate(text);
-        const {record,model,reviewed}=await LifeCapture.prepare({text,attachments,materials,user,now:requestedNow,related:recent,
+        const {record,model,reviewed,relationshipQuestion}=await LifeCapture.prepare({text,attachments,materials,user,now:requestedNow,related:recent,
           context,official:officialAttachments,noQuestions:saveNow||decision.skipLifeQuestion===true,api,progress});
         if(native&&record._captureFiles.length)record.capture.files=await api('lifeCaptureFiles',{files:record._captureFiles});
         delete record._captureFiles;
@@ -408,9 +408,10 @@
           return;
         }
         state.candidates=[...priorCandidates,record];
-        const question=record.capture.question;
+        const question=relationshipQuestion?.question||record.capture.question;
         const intro=attachments.length&&(!reviewed||limited)?'原话和附件已放进草稿。部分附件暂时无法识别，你可以先保存。':'已整理成随笔，你可以直接保存。';
-        await routeReply(intro+(question?'\n\n'+question:''),{lifeCaptureDraft:record,model:model||decision.model});
+        await routeReply(intro+(question?'\n\n'+question:''),{lifeCaptureDraft:record,model:model||decision.model,
+          relationshipQuestion:relationshipQuestion?{...relationshipQuestion,sourceMessageId:user.id}:undefined});
         return;
       }
       if(decision.action==='life_capture_reply'){
