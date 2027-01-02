@@ -1,11 +1,12 @@
 (function(root){
  'use strict';
- let e=null,active=null,currentPerson=null;
+ let e=null,active=null;
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const STATUS={not_queued:'尚未提取',pending:'等待提取',retry:'等待重试',failed:'提取失败',completed:'提取完成',cancelled:'已取消'};
  const MODALITY={user_explicit:'你明确写到',user_observation:'你的观察',ai_inference:'AI 推断 · 待确认'};
  const CONFIRM={source_explicit:'来源明确',observed:'用户观察',ai_candidate:'待确认',user_confirmed:'已确认'};
  const PRECISION={instant:'精确时刻',day:'日',week:'周',month:'月',season:'季节',year:'年',unknown:'时间未知'};
+ const EVENT_STATUS={planned:'计划中',ongoing:'进行中',cancelled:'已取消'};
  function timeText(item){
   const local=item.localDate||item.localFrom||'';
   if(!local)return item.rawTimeText?esc(item.rawTimeText)+' · 时间未知':'时间未知';
@@ -55,6 +56,45 @@
    +section('关联关系',relationCards,'暂无可确认的人物关系')
    +`<section class="memory-section memory-evidence-section"><h3>原始证据</h3>${evidenceHTML(data.evidence||[])}${(data.sourceMessages||[]).length?'<p class="memory-muted">已保留 '+data.sourceMessages.length+' 条原始对话消息来源。</p>':''}</section>`;
  }
+ function eventTiming(event){
+  const start=event.localDate||'',end=event.localEndDate||'';
+  const raw=event.rawTimeText||event.time?.raw||'';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||event.timePrecision==='unknown')return {key:'',label:raw};
+  const precision=event.timePrecision;
+  const clock=(value,date)=>{
+   const match=/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value||'');
+   return precision==='instant'&&match?.[1]===date?`${match[2]}:${match[3]}`:'';
+  };
+  const stamp=(date,time)=>{
+   const [year,month,day]=date.split('-');
+   if(precision==='year')return {value:year,label:`${year}年`};
+   if(precision==='month')return {value:date.slice(0,7),label:`${year}年${Number(month)}月`};
+   return {value:date+(time?'T'+time:''),label:`${year}年${Number(month)}月${Number(day)}日${time?' '+time:''}`};
+  };
+  const startClock=clock(event.time?.start,start),endClock=clock(event.time?.end,end);
+  const first=stamp(start,startClock);
+  const last=end&&end>=start&&/^\d{4}-\d{2}-\d{2}$/.test(end)
+   ?stamp(end,endClock||(end===start?startClock:'')):first;
+  const timeTag=part=>`<time datetime="${part.value}">${part.label}</time>`;
+  return {key:first.value,label:timeTag(first)+(last.value!==first.value?' 至 '+timeTag(last):'')};
+ }
+ function renderTimeline(events){
+  const items=events.map(event=>({event,...eventTiming(event)})).sort((a,b)=>b.key.localeCompare(a.key));
+  const row=({event,key,label})=>{
+   const title=event.title||event.kind||'事件';
+   const pending=event.confirmation==='ai_candidate';
+   const description=(event.description||'').trim();
+   const labels=[pending?'待确认':'',EVENT_STATUS[event.status]].filter(Boolean);
+   return `<li class="memory-timeline-item"><article class="memory-timeline-event">${label?`<div class="memory-timeline-date">${key?label:esc(label)}</div>`:''}`
+    +`<h4>${esc(title)}</h4>${labels.length?`<p class="memory-timeline-status">${esc(labels.join(' · '))}</p>`:''}`
+    +(description&&description!==title.trim()?`<p class="memory-timeline-description">${esc(description)}</p>`:'')
+    +(event.evidence?.length?evidenceHTML(event.evidence):'')+'</article></li>';
+  };
+  const dated=items.filter(item=>item.key),undated=items.filter(item=>!item.key);
+  return '<section class="memory-section memory-timeline-section"><h3>经历时间轴</h3>'
+   +(dated.length?`<ol class="memory-timeline" role="list">${dated.map(row).join('')}</ol>`:'')
+   +(undated.length?`<h4 class="memory-timeline-undated-heading">时间未确定</h4><ul class="memory-timeline memory-timeline-undated" role="list">${undated.map(row).join('')}</ul>`:'')+'</section>';
+ }
  function renderPerson(profile){
   const name=profile.name||'未命名人物';
   const aliases=[...new Set((profile.aliases||[]).filter(x=>x&&x!==name))].slice(0,6);
@@ -63,14 +103,12 @@
    const other=x.fromEntityId===profile.id?{id:x.toEntityId,name:x.toName}:{id:x.fromEntityId,name:x.fromName};
    return `<button type="button" class="memory-compact-row" data-memory-person="${esc(other.id||'')}"><span class="memory-row-main"><strong>${esc(other.name||'人物')}${pending(x)}</strong><em>${esc(x.predicate||'')}</em></span><small>${esc(compactDate(x))}</small></button>`;
   });
-  const events=(profile.events||[]).slice().sort((a,b)=>String(b.localDate||b.localFrom||'').localeCompare(String(a.localDate||a.localFrom||''))).map(x=>
-   `<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.title||x.kind||'事件')}${pending(x)}</strong>${x.description?'<em>'+esc(x.description)+'</em>':''}</span><small>${esc(compactDate(x))}</small></div>`);
   const facts=(profile.facts||[]).map(x=>`<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.objectText||x.predicate||'事实')}${pending(x)}</strong>${x.predicate&&x.objectText&&x.predicate!==x.objectText?'<em>'+esc(x.predicate)+'</em>':''}</span><small>${esc(compactDate(x))}</small></div>`);
   const observations=(profile.observations||[]).map(x=>`<div class="memory-compact-row"><span class="memory-row-main"><strong>${esc(x.label||'观察')}${pending(x)}</strong></span><small>${esc(compactDate(x))}</small></div>`);
   const records=(profile.records||[]).map(x=>`<button type="button" class="memory-record-row" data-memory-record="${esc(x.recordId)}" data-memory-citation="${esc(JSON.stringify({recordId:x.recordId,sourceVersion:Number(x.sourceVersion||0),start:Number(x.start||0),end:Number(x.end||0),text:x.text||'',blockId:''}))}"><strong>${esc(x.recordTitle||x.recordId)}</strong><small>${esc((x.text||'').slice(0,72))}</small></button>`);
   const sections=[];
+  if(profile.events?.length)sections.push(renderTimeline(profile.events));
   if(relations.length)sections.push(`<section class="memory-section"><h3>关系</h3><div class="memory-compact-list">${relations.join('')}</div></section>`);
-  if(events.length)sections.push(`<section class="memory-section"><h3>事件</h3><div class="memory-compact-list">${events.join('')}</div></section>`);
   if(facts.length)sections.push(`<section class="memory-section"><h3>了解的事实</h3><div class="memory-compact-list">${facts.join('')}</div></section>`);
   if(observations.length)sections.push(`<section class="memory-section"><h3>近期状态</h3><div class="memory-compact-list">${observations.join('')}</div></section>`);
   if(records.length)sections.push(`<section class="memory-section"><h3>相关记录</h3>${records.join('')}</section>`);
@@ -152,7 +190,7 @@
  function citationOf(button){
   try{return JSON.parse(button.dataset.memoryCitation||'{}');}catch{return null;}
  }
- function bind(container,refresh){
+ function bind(container,refresh,returnTo){
   container.querySelectorAll('[data-memory-retry]').forEach(button=>button.onclick=()=>e.safe(async()=>{
    button.disabled=true;
    try{await e.api('retryMemoryRecord',{recordId:button.dataset.memoryRetry});await refresh?.();}
@@ -161,15 +199,38 @@
   container.querySelectorAll('[data-capture-file]').forEach(button=>button.onclick=()=>e.safe(()=>e.api('exportLifeCaptureFile',{
    fileId:button.dataset.captureFile,recordId:button.dataset.captureRecord
   })));
-  container.querySelectorAll('[data-memory-person]').forEach(button=>button.onclick=()=>e.safe(()=>openPerson(button.dataset.memoryPerson)));
+  container.querySelectorAll('[data-memory-person]').forEach(button=>button.onclick=()=>e.safe(()=>openPerson(button.dataset.memoryPerson,returnTo?.(button))));
   container.querySelectorAll('[data-memory-evidence]').forEach(button=>button.onclick=()=>e.safe(async()=>{
-   const evidence=JSON.parse(button.dataset.memoryEvidence);await openEvidence(evidence);
+   const evidence=JSON.parse(button.dataset.memoryEvidence);await openEvidence(evidence,returnTo?.(button));
   }));
   container.querySelectorAll('[data-memory-record]').forEach(button=>button.onclick=()=>e.safe(async()=>{
    const citation=citationOf(button);await e.closeEditor(true);if(citation&&citation.sourceVersion>0&&citation.end>citation.start)await e.showRecord(citation.recordId,citation);else if(citation)await e.showRecord(citation.recordId);
   }));
  }
- async function openEvidence(evidence){
+ function memoryFrame(title,html,parent){
+  e.editorFrame(title,html,parent?{back:parent.restore,backLabel:parent.label}:undefined);
+  const content=document.querySelector('#editor-content');
+  const body=content.firstElementChild,dialog=content.closest('dialog');
+  let navigation=0;
+  dialog.scrollTop=0;
+  if(parent)body.querySelector('#close-editor').focus({preventScroll:true});
+  bind(body,undefined,button=>{
+   const selection=++navigation;
+   const scroll=dialog.scrollTop;
+   return {label:`返回${title}`,isCurrent:()=>selection===navigation&&body.isConnected&&dialog.open&&!dialog.hasAttribute('data-ui-dismissing'),restore:()=>{
+    content.replaceChildren(body);
+    dialog.scrollTop=scroll;
+    button.focus({preventScroll:true});
+   }};
+  });
+ }
+ async function openEvidence(evidence,parent){
+  if(parent){
+   const citation=evidence.sourceType==='message'?{recordId:evidence.recordId}:evidence;
+   const recordButton=evidence.recordId?`<button type="button" class="memory-record-row" data-memory-record="${esc(evidence.recordId)}" data-memory-citation="${esc(JSON.stringify(citation))}"><strong>打开原始记录</strong></button>`:'';
+   memoryFrame('原文证据',`<div class="memory-detail-text">${esc(evidence.text||'暂无可显示的原文片段')}</div>${recordButton}`,parent);
+   return;
+  }
   if(evidence.recordId&&evidence.field!=='capture_reply_text'){
    await e.closeEditor(true);
    await e.showRecord(evidence.recordId,{recordId:evidence.recordId,sourceVersion:Number(evidence.sourceVersion||0),start:Number(evidence.start||0),end:Number(evidence.end||0),text:evidence.text||'',blockId:''});
@@ -177,16 +238,13 @@
    e.editorFrame('对话原文证据',`<p class="memory-hint">来自你发送的对话消息</p><div class="memory-detail-text">${esc(evidence.text||'原文内容当前无法读取')}</div>`);
   }else e.toast('这条证据的来源当前无法读取');
  }
- async function openPerson(id){
-  currentPerson=id;
+ async function openPerson(id,parent){
   const profile=await e.api('memoryPersonProfile',{entityId:id});
-  e.editorFrame(profile.name||'人物',renderPerson(profile));
-  bind(document.querySelector('#editor-content'),()=>openPerson(id));
+  if(!parent||parent.isCurrent())memoryFrame(profile.name||'人物',renderPerson(profile),parent);
  }
  async function openGraph(){
   const graph=await e.api('memoryRelationGraph');
-  e.editorFrame('人物与关系',renderGraph(graph));
-  bind(document.querySelector('#editor-content'),openGraph);
+  memoryFrame('人物与关系',renderGraph(graph));
  }
  async function openCitation(citation){
   if(!citation?.sourceType||citation.sourceType==='record')return false;

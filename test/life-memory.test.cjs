@@ -57,3 +57,24 @@ test('temporal labels preserve date ranges and unknown precision',()=>{
  assert.equal(M.timeText({localDate:'2026-12-01',localEndDate:'2026-12-31',timePrecision:'month'}),'2026-12-01 至 2026-12-31 · 月');
  assert.equal(M.timeText({rawTimeText:'某天',timePrecision:'unknown'}),'某天 · 时间未知');
 });
+
+test('person timeline orders by occurrence and preserves time precision and traceability',()=>{
+ const html=M.renderPerson({name:'小王',events:[
+  {title:'提到一次聚会',timePrecision:'unknown',time:{raw:'很多年前 <大约>'},createdAt:Date.UTC(2030,0,1)},
+  {title:'早上的讨论',timePrecision:'instant',localDate:'2025-07-02',localEndDate:'2025-07-02',time:{start:'2025-07-02T09:15:00'}},
+  {title:'入职',timePrecision:'month',localDate:'2024-11-01',localEndDate:'2024-11-30'},
+  {title:'下午的见面',description:'下午的见面',timePrecision:'instant',localDate:'2025-07-02',time:{start:'2025-07-02T15:00:00'},evidence:[{messageId:'m1',text:'下午三点见'}]},
+  {title:'培训计划',status:'planned',timePrecision:'day',localDate:'2025-08-04',localEndDate:'2025-08-06',confirmation:'ai_candidate'}
+ ]});
+ assert.match(html,/<ol class="memory-timeline"/);
+ assert.deepEqual([...html.matchAll(/<article class="memory-timeline-event">.*?<h4>([^<]+)<\/h4>/g)].map(match=>match[1]),
+  ['培训计划','下午的见面','早上的讨论','入职','提到一次聚会']);
+ assert.match(html,/2025年8月4日<\/time> 至 <time datetime="2025-08-06">2025年8月6日/);
+ assert.match(html,/<time datetime="2024-11">2024年11月<\/time>/);
+ assert.match(html,/<time datetime="2025-07-02T09:15">2025年7月2日 09:15<\/time>/);
+ assert.match(html,/待确认 · 计划中/);
+ assert.match(html,/时间未确定.*很多年前 &lt;大约&gt;/);
+ assert.match(html,/data-memory-evidence=.*下午三点见/);
+ assert.equal((html.match(/下午的见面/g)||[]).length,1);
+ assert.doesNotMatch(html,/2030|00:00/);
+});

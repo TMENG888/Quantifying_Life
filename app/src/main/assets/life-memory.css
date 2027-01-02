@@ -36,6 +36,23 @@
 .memory-compact-row small { flex:none; color:var(--muted); font-size:11px; }
 .memory-pending-dot { display:inline-block; width:6px; height:6px; margin-left:6px; vertical-align:middle; border-radius:50%; background:#c67a27; }
 .memory-profile-empty { padding:36px 12px; text-align:center; color:var(--muted); font-size:13px; }
+.memory-timeline-section h3 { font-size:var(--text-md); margin-bottom:var(--space-sm); }
+.memory-timeline { list-style:none; padding:0; margin:0; }
+.memory-timeline-item { position:relative; min-width:0; padding:0 0 var(--space-sm) var(--space-lg); }
+.memory-timeline-item:last-child { padding-bottom:0; }
+.memory-timeline-item::before { content:''; position:absolute; left:5px; top:22px; bottom:-22px; width:1px; background:var(--line); }
+.memory-timeline-item:last-child::before { display:none; }
+.memory-timeline-item::after { content:''; position:absolute; top:18px; left:1px; width:9px; height:9px; border-radius:50%; background:var(--green); }
+.memory-timeline-event { min-width:0; padding:var(--space-sm); border:1px solid var(--line); border-radius:14px; background:var(--surface); overflow-wrap:anywhere; }
+.memory-timeline-event h4 { margin:0; font-size:var(--text-md); line-height:1.45; font-weight:600; }
+.memory-timeline-date { margin-bottom:var(--space-2xs); color:var(--green); font-size:var(--text-xs); font-variant-numeric:tabular-nums; line-height:1.5; }
+.memory-timeline-status { color:var(--color-warning); font-size:var(--text-xs); margin:var(--space-2xs) 0 0; }
+.memory-timeline-description { margin:var(--space-2xs) 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.65; white-space:pre-wrap; }
+.memory-timeline-event .memory-evidence-button { min-height:44px; }
+.memory-timeline-undated-heading { margin:var(--space-md) 0 var(--space-xs); color:var(--muted); font-size:var(--text-xs); }
+.memory-timeline-undated .memory-timeline-item::after { border:1px solid var(--muted); background:var(--bg); }
+.dialog-top:has([data-editor-back]) h2 { min-width:0; overflow-wrap:anywhere; }
+.dialog-top [data-editor-back] { flex:none; color:var(--green); }
 .memory-network-card { margin-top:4px; }
 .memory-network-canvas { position:relative; width:100%; max-width:432px; aspect-ratio:360 / 300; margin-inline:auto; overflow:hidden; border-radius:20px; background:radial-gradient(circle at 50% 48%,var(--surface) 0,var(--bg) 76%); box-shadow:inset 0 0 0 1px var(--line); }
 .memory-network-canvas svg { position:absolute; inset:0; width:100%; height:100%; }
