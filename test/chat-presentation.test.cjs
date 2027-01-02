@@ -17,6 +17,15 @@ test('uploaded images use a separate media row and attachment annotations are no
  assert.match(composer,/class="attachment attachment-image"><img/);
  assert.doesNotMatch(composer,/Screenshot-annotation\.png/);
 });
+test('the composer shows each mixed attachment with its own remove button',()=>{
+ const {state,ui}=fixture();
+ state.attachment=[{kind:'image',data:'data:image/jpeg;base64,AA',name:'第一张.jpg'},{kind:'document',name:'报告 <终稿>.pdf'},{kind:'image',data:'data:image/jpeg;base64,BB',name:'第二张.jpg'}];
+ const html=ui.page();
+ assert.equal((html.match(/data-attachment-index=/g)||[]).length,3);
+ assert.equal((html.match(/attachment attachment-image/g)||[]).length,2);
+ assert.match(html,/报告 &lt;终稿&gt;\.pdf/);
+ assert.doesNotMatch(html,/第一张\.jpg|第二张\.jpg/);
+});
 test('place search offers one route action and the map stays inline',()=>{const {state,ui}=fixture();state.messages=[{id:'map',role:'assistant',text:'找到图书馆。',mapResult:{operation:'search_poi',pois:[{name:'图书馆',address:'北京市',location:'116.397,39.908'}]}}];const html=ui.page();assert.match(html,/chat-map-card/);assert.match(html,/data-map-select-place="0"/);assert.match(html,/<div class="chat-map-preview"/);assert.doesNotMatch(html,/打开地图|data-map-open|data-map-route/);});
 test('travel reply shows the station map and independent routes even when one mode fails',()=>{
  const {state,ui}=fixture();

@@ -4,7 +4,7 @@ test('Visible message history caches Markdown and rerenders only changed or new 
  let converted=0;const state={messages:Array.from({length:60},(_,i)=>({id:'m'+i,role:i%2?'assistant':'user',text:'正文'.repeat(420)+i})),records:[],candidates:[],changes:[],chatSession:{id:'one'}},sandbox={window:{addEventListener(){}},document:{},ChatMarkdown:{render:s=>{converted++;return s;}}};vm.runInNewContext(read('chat-ui.js'),sandbox);const ui=sandbox.window.ChatUI;ui.init({state,profile:()=>({}),esc:s=>String(s??'')});ui.page();assert.equal(converted,30);ui.page();assert.equal(converted,30);state.busy=true;ui.page();assert.equal(converted,30);state.messages.push({id:'new',role:'assistant',text:'新增回答'});ui.page();assert.equal(converted,31);state.messages[1].text='修正旧回答';ui.page();assert.equal(converted,32);state.messages[0].delivery='failed';state.messages[0].deliveryError='断网';assert.match(ui.page(),/data-send-retry="m0"/);assert.equal(converted,32);state.chatSession.id='two';state.messages=[{id:'different',role:'assistant',text:'新会话'}];ui.page();assert.equal(converted,33);
 });
 // Exercise the current model-driven intent entry while holding only message persistence.
-function sending(action='meihua'){const file=read('app.js'),from=file.indexOf('  const failedSendAttachments='),to=file.indexOf('  async function saveCandidate',from),state={busy:false,chatSession:{id:'one'},messages:[],candidates:[],changes:[],settings:{},attachment:null};let apiResolve,apiReject,replyCalls=0;const writes=[],renders=[],notices=[],requests=[],input={value:'请解释这个测试'},context={state,Date,Map,Error,console,$:()=>input,D:{...require('../app/src/main/assets/domain.js'),uid:()=> 'message-one'},AssistantIntent:require('../app/src/main/assets/assistant-intent.js'),TripPlanner:require('../app/src/main/assets/trip-planner.js'),native:true,profile:()=>({keyConfigured:true}),RecordMountUI:{mount:()=>false},FeishuLinks:{intent:()=>false},ArticleParser:{intent:()=>[]},RecordDocument:{openIntent:()=>null},LifeAgent:{learningTimeRequest:()=>null},MeihuaAssistant:{route:()=>({}),reply:async()=>{replyCalls++;}},WorkFacts:{query:()=>null},WorkStatistics:require('../app/src/main/assets/work-statistics.js'),LifeLinks:{extract:()=>[],toolOptions:()=>({})},ChatUI:{compact:async()=>{},sent:()=>{input.value='';},bottom(){}},UsageTelemetry:{chatResult(){}},progress:label=>state.busyLabel=label,render:()=>renders.push(state.messages.map(m=>({id:m.id,delivery:m.delivery}))),api:(name,payload)=>{requests.push(name);if(name==='credentialVaultMetadata')return Promise.resolve([{id:'qq-personal',label:'QQ'}]);if(name==='ask'){assert.equal(payload.purpose,'assistant-intent');return Promise.resolve({model:'synthetic',text:JSON.stringify({action,destination:'',clarification:'',urls:[],credentialId:'qq-personal',divination:{kind:'help',sourceMessageId:'',correction:false}})});}if(name==='saveMessage'){writes.push(payload.message);if(payload.message.role==='assistant')return Promise.resolve({});return new Promise((resolve,reject)=>{apiResolve=resolve;apiReject=reject;});}if(name==='getChat')return Promise.resolve({session:state.chatSession,sessions:[]});throw Error(name);},toast(text){notices.push(text);}};vm.runInNewContext(file.slice(from,to)+'\nthis.send=send;this.retrySend=retrySend;',context);return{context,state,input,writes,renders,notices,requests,resolve:()=>apiResolve({}),reject:()=>apiReject(Error('数据库暂不可用')),replyCalls:()=>replyCalls};}
+function sending(action='meihua'){const file=read('app.js'),from=file.indexOf('  const failedSendAttachments='),to=file.indexOf('  async function saveCandidate',from),state={busy:false,chatSession:{id:'one'},messages:[],candidates:[],changes:[],settings:{},attachment:null};let apiResolve,apiReject,replyCalls=0;const writes=[],renders=[],notices=[],requests=[],input={value:'请解释这个测试'},context={state,Date,Map,Error,console,$:()=>input,D:{...require('../app/src/main/assets/domain.js'),uid:()=> 'message-one'},AssistantIntent:require('../app/src/main/assets/assistant-intent.js'),TripPlanner:require('../app/src/main/assets/trip-planner.js'),ChatAttachments:require('../app/src/main/assets/chat-attachments.js'),ChatMemory:require('../app/src/main/assets/chat-memory.js'),native:true,profile:()=>({keyConfigured:true}),RecordMountUI:{mount:()=>false},FeishuLinks:{intent:()=>false},ArticleParser:{intent:()=>[]},RecordDocument:{openIntent:()=>null},LifeAgent:{learningTimeRequest:()=>null},MeihuaAssistant:{route:()=>({}),reply:async()=>{replyCalls++;}},WorkFacts:{query:()=>null},WorkStatistics:require('../app/src/main/assets/work-statistics.js'),LifeLinks:{extract:()=>[],toolOptions:()=>({})},ChatUI:{compact:async()=>{},sent:()=>{input.value='';},bottom(){}},UsageTelemetry:{chatResult(){}},progress:label=>state.busyLabel=label,render:()=>renders.push(state.messages.map(m=>({id:m.id,delivery:m.delivery}))),api:(name,payload)=>{requests.push(name);if(name==='credentialVaultMetadata')return Promise.resolve([{id:'qq-personal',label:'QQ'}]);if(name==='ask'){assert.equal(payload.purpose,'assistant-intent');return Promise.resolve({model:'synthetic',text:JSON.stringify({action,destination:'',clarification:'',urls:[],credentialId:'qq-personal',divination:{kind:'help',sourceMessageId:'',correction:false}})});}if(name==='saveMessage'){writes.push(payload.message);if(payload.message.role==='assistant')return Promise.resolve({});return new Promise((resolve,reject)=>{apiResolve=resolve;apiReject=reject;});}if(name==='getChat')return Promise.resolve({session:state.chatSession,sessions:[]});throw Error(name);},toast(text){notices.push(text);}};vm.runInNewContext(file.slice(from,to)+'\nthis.send=send;this.retrySend=retrySend;',context);return{context,state,input,writes,renders,notices,requests,resolve:()=>apiResolve({}),reject:()=>apiReject(Error('数据库暂不可用')),replyCalls:()=>replyCalls};}
 test('send inserts pending message and locks duplicate sends before database promise settles',async()=>{const h=sending(),p=h.context.send();assert.equal(h.state.busy,true);assert.equal(h.state.messages[0].delivery,'pending');assert.equal(h.input.value,'');assert.equal(h.renders.length,1);await h.context.send();assert.equal(h.writes.length,1);assert.equal(h.replyCalls(),0);h.resolve();await p;assert.equal(h.replyCalls(),1);assert.equal(h.state.busy,false);assert.equal(h.state.messages[0].delivery,undefined);assert.equal(h.writes[0].delivery,undefined);});
 test('failed persistence shows a retryable message and retry keeps its ID without erasing a new draft',async()=>{const h=sending(),p=h.context.send();h.reject();await p;assert.equal(h.state.busy,false);assert.equal(h.state.messages[0].delivery,'failed');assert.match(h.state.messages[0].deliveryError,/数据库/);assert.equal(h.replyCalls(),0);h.input.value='另一条尚未发送草稿';const retry=h.context.retrySend('message-one');assert.equal(h.state.messages.length,1);assert.equal(h.writes.length,2);assert.equal(h.writes[0].id,h.writes[1].id);assert.equal(h.input.value,'另一条尚未发送草稿');h.resolve();await retry;assert.equal(h.replyCalls(),1);assert.equal(h.state.messages[0].delivery,undefined);});
 test('personal disclosures are queued for automatic memory even when the current reply asks for clarification',async()=>{
@@ -50,6 +50,69 @@ test('explicitly pasted credential values stay out of chat persistence, attachme
   assert.equal(h.notices.length,1);
   assert.equal(h.input.value,input);
  }
+});
+test('a mixed attachment turn sends all images and uploaded files together and releases the uploads',async()=>{
+ const h=sending('attachment_analysis');
+ h.state.settings.profiles={deepseek:{baseUrl:'https://api.deepseek.com/v1',keyConfigured:true}};
+ h.state.attachment=[
+  {kind:'image',name:'左图.jpg',data:'data:image/jpeg;base64,AAAA'},
+  {kind:'document',name:'报告.pdf',localId:'pdf'},
+  {kind:'image',name:'右图.jpg',data:'data:image/jpeg;base64,BBBB'},
+  {kind:'document',name:'数据.xlsx',localId:'sheet'},
+  {kind:'text',name:'说明.txt',text:'第 3 组是对照组。'}
+ ];
+ const calls=[];const original=h.context.api;
+ h.context.api=async(name,payload)=>{
+  calls.push({name,payload});
+  if(name==='saveMessage')return {};
+  if(name==='storeRecordImage')return {id:payload.name,name:payload.name};
+  if(name==='uploadChatDocument')return {fileId:'file-api-'+payload.localId};
+  if(name==='releaseChatDocument')return true;
+  if(name==='ask'&&payload.purpose==='assistant-attachments')return {text:'对照结果',model:'deepseek-flash'};
+  return original(name,payload);
+ };
+ h.input.value='对照两张图、报告和表格。';
+ await h.context.send();
+ const posts=calls.filter(call=>call.name==='saveMessage').map(call=>call.payload.message);
+ assert.equal(posts[0].text,'对照两张图、报告和表格。');
+ assert.deepEqual(Array.from(posts[0].chatImages,image=>image.name),['左图.jpg','右图.jpg']);
+ assert.deepEqual(Array.from(posts[0].chatFiles,file=>file.name),['报告.pdf','数据.xlsx','说明.txt']);
+ assert.doesNotMatch(JSON.stringify(posts[0]),/file-api-|base64/);
+ const requests=calls.filter(call=>call.name==='ask').map(call=>call.payload);
+ assert.equal(requests[0].officialAttachments,true);
+ assert.equal(requests[0].messages.at(-1).content.filter(part=>part.type==='image_url').length,2);
+ assert.equal(requests[1].officialAttachments,true);
+ const parts=Array.from(requests[1].messages.at(-1).content);
+ assert.deepEqual(parts.filter(part=>part.type!=='text').map(part=>part.file_id||part.image_url.url),[
+  'data:image/jpeg;base64,AAAA','file-api-pdf','data:image/jpeg;base64,BBBB','file-api-sheet'
+ ]);
+ assert.ok(parts.some(part=>part.text?.includes('第 3 组是对照组。')));
+ assert.deepEqual(calls.filter(call=>call.name==='releaseChatDocument').map(call=>call.payload.fileId).sort(),['file-api-pdf','file-api-sheet']);
+ assert.equal(posts[1].text,'对照结果');
+});
+
+test('a file error identifies the file, releases successful uploads and keeps the attachments available',async()=>{
+ const h=sending('attachment_analysis');
+ h.state.settings.profiles={deepseek:{baseUrl:'https://api.deepseek.com',keyConfigured:true}};
+ const selection=[{kind:'document',name:'已读取.pdf',localId:'good'},{kind:'document',name:'读不了.docx',localId:'bad'}];
+ h.state.attachment=selection;
+ let restored;h.context.ChatUI.restoreAttachmentDraft=(text,items)=>{restored={text,items};};
+ const calls=[];const original=h.context.api;
+ h.context.api=async(name,payload)=>{
+  calls.push({name,payload});
+  if(name==='saveMessage'||name==='releaseChatDocument')return true;
+  if(name==='uploadChatDocument'){
+   if(payload.localId==='bad')throw Error('格式无效');
+   return {fileId:'file-api-good'};
+  }
+  return original(name,payload);
+ };
+ await h.context.send();
+ assert.ok(calls.some(call=>call.name==='releaseChatDocument'&&call.payload.fileId==='file-api-good'));
+ assert.ok(!calls.some(call=>call.name==='ask'&&call.payload.purpose==='assistant-attachments'));
+ assert.match(h.state.messages.at(-1).text,/读不了\.docx/);
+ assert.equal(restored.items.length,2);
+ assert.equal(restored.text,'请解释这个测试');
 });
 test('password lookup provides a vault link without launching it from a model response',async()=>{
  const h=sending('credential_vault');

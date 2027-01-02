@@ -695,9 +695,21 @@ public class MainActivity extends Activity {
             case "saveReaderChatDraft": {synchronized(store){return ReaderChatStore.draft(store.getWritableDatabase(),p);}}
             case "readerExplain": return readerChat(p);
             case "cancelReaderExplain": {String request=p.optString("requestId");if(p.has("turnId")){synchronized(store){request=ReaderChatStore.requestId(store.getReadableDatabase(),p);}}if(!readerRequests.containsKey(request))return true;readerStopped.add(request);return ReaderExplain.cancel(new JSONObject().put("requestId",request));}
+            case "uploadChatDocument": return ChatAttachmentFiles.upload(this,p);
+            case "releaseChatDocument": ChatAttachmentFiles.release(p.getString("fileId"));return true;
+            case "readChatDocument": {
+                String name=p.getString("name");
+                java.io.File file=ChatAttachmentFiles.localFile(this,p.getString("localId"),name);
+                String extension=ChatAttachmentFiles.extension(name);
+                if (extension.equals("pdf")) return new JSONObject().put("kind","pdf").put("name",name)
+                    .put("data",Base64.encodeToString(readBytes(new java.io.FileInputStream(file),FILE_LIMIT),Base64.NO_WRAP));
+                if (extension.equals("docx")) return new JSONObject().put("kind","text").put("name",name)
+                    .put("text",readDocx(readBytes(new java.io.FileInputStream(file),FILE_LIMIT)));
+                throw new Exception("请配置 DeepSeek 官方 API Key 解析此文件格式");
+            }
             case "ask": if(p.optBoolean("automaticWiki"))WikiAutomation.reserve(this);return ask(p);
             case "pick": {
-                pickKind=p.optString("kind","attachment");pickRecordId=p.optString("recordId","");String kind=pickKind;main.post(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.setType(kind.equals("record-image")?"image/*":"*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(intent,PICK);});return true;
+                pickKind=p.optString("kind","attachment");pickRecordId=p.optString("recordId","");String kind=pickKind;main.post(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.setType(kind.equals("record-image")?"image/*":"*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);if(kind.equals("attachment"))intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(intent,PICK);});return true;
             }
             case "wikiDiagnosticExportStatus": return WikiDiagnosticExportManager.status(this);
             case "wikiDiagnosticExportStart": {
@@ -957,31 +969,164 @@ public class MainActivity extends Activity {
                 feedbackRunning.set(false);feedbackBusy.set(false);feedbackEvent("complete",report.getLong("totalRawPoints"),report.getLong("totalRawPoints"),"已保存全部定位："+report.getInt("dateCount")+" 个日期，"+report.getLong("totalRawPoints")+" 个点。请自行分享给信任的人。");
             }catch(Exception e){feedbackRunning.set(false);feedbackBusy.set(false);feedbackEvent("failed",0,0,"导出失败："+cleanError(e)+"；生成的文件可能不完整，请重试。");}finally{feedbackRunning.set(false);feedbackBusy.set(false);}});return;
         }
-        if(result!=RESULT_OK||data==null){if(request==PICK&&pickKind.equals("record-image"))try{event("recordImageCancelled",new JSONObject().put("recordId",pickRecordId));}catch(Exception ignored){}return;}final Uri uri=data.getData()!=null?data.getData():request==PICK&&data.getClipData()!=null&&data.getClipData().getItemCount()>0?data.getClipData().getItemAt(0).getUri():null;
-        if(uri==null){if(request==PICK)try{if(pickKind.equals("record-image"))event("recordImageCancelled",new JSONObject().put("recordId",pickRecordId));event("notice",new JSONObject().put("message","选图器未返回可读取的图片，请重新选择"));}catch(Exception ignored){}return;}
-        if(request==PICK)readAttachment(uri,pickKind);
+        if(result!=RESULT_OK||data==null){
+            if(request==PICK)try{
+                if(pickKind.equals("record-image"))event("recordImageCancelled",new JSONObject().put("recordId",pickRecordId));
+                else if(pickKind.equals("attachment"))event("attachments",new JSONObject().put("items",new JSONArray()));
+            }catch(Exception ignored){}
+            return;
+        }
+        final Uri uri=data.getData()!=null?data.getData():request==PICK&&data.getClipData()!=null&&data.getClipData().getItemCount()>0?data.getClipData().getItemAt(0).getUri():null;
+        if(uri==null){
+            if(request==PICK)try{
+                if(pickKind.equals("record-image"))event("recordImageCancelled",new JSONObject().put("recordId",pickRecordId));
+                else if(pickKind.equals("attachment"))event("attachments",new JSONObject().put("items",new JSONArray())
+                    .put("errors",new JSONArray().put("没有选到可读取的附件")));
+                else event("notice",new JSONObject().put("message","没有选到可读取的备份"));
+            }catch(Exception ignored){}
+            return;
+        }
+        if(request==PICK) {
+            if(pickKind.equals("attachment")&&data.getClipData()!=null) {
+                java.util.LinkedHashSet<Uri> selected=new java.util.LinkedHashSet<>();
+                android.content.ClipData clip=data.getClipData();
+                for(int i=0;i<clip.getItemCount();i++) {
+                    Uri item=clip.getItemAt(i).getUri();
+                    if(item!=null)selected.add(item);
+                }
+                readChatAttachments(new java.util.ArrayList<>(selected));
+            } else readAttachment(uri,pickKind);
+        }
         if(request==PICK_ROADS){try{event("notice",new JSONObject().put("message","正在本机导入路网，完成前请保持App打开"));}catch(Exception ignored){}roadTasks.execute(()->{try{RoadNetwork.importFile(this,uri);event("offlineMap",new JSONObject().put("message","离线路网已导入；道路推断不改写原定位或里程"));}catch(Exception e){try{event("notice",new JSONObject().put("message","路网导入失败："+cleanError(e)));}catch(Exception ignored){}}});}
         if(request==PICK_MAP){tasks.execute(()->{try{OfflineMap.importFile(this,uri);event("offlineMap",new JSONObject().put("message","离线地图已导入，不影响轨迹记录"));}catch(Exception e){try{event("notice",new JSONObject().put("message","地图导入失败："+cleanError(e)));}catch(Exception ignored){}}});}
         if(request==EXPORT){tasks.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri)){out.write(exportBytes);JSONObject o=new JSONObject();o.put("message",exportLabel);event("notice",o);}catch(Exception e){try{JSONObject o=new JSONObject();o.put("message","导出失败："+cleanError(e));event("notice",o);}catch(Exception ignored){}}});}
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putBoolean("pendingTrackStart",pendingTrackStart);out.putBoolean("pendingTrackAutomatic",pendingTrackAutomatic);out.putString("pickKind",pickKind);out.putString("pickRecordId",pickRecordId);out.putString("imageExportId",imageExportId);super.onSaveInstanceState(out);}
-    private void readAttachment(Uri uri,String kind){String recordId=pickRecordId;tasks.execute(()->{try{
-        String name=uri.getLastPathSegment()==null?"附件":uri.getLastPathSegment();try(Cursor c=getContentResolver().query(uri,null,null,null,null)){if(c!=null&&c.moveToFirst()){int idx=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(idx>=0)name=c.getString(idx);}}
-        if(kind.equals("record-image")){JSONObject image=RecordMedia.importImage(this,uri,name).put("recordId",recordId).put("deliveryId",java.util.UUID.randomUUID().toString());if(!getSharedPreferences("record-image-delivery",MODE_PRIVATE).edit().putString("pending",image.toString()).commit())throw new java.io.IOException("图片回传暂存失败，请重新选择");event("recordImage",image);return;}
-        byte[] bytes=readBytes(getContentResolver().openInputStream(uri),kind.equals("backup")?192*1024*1024:FILE_LIMIT);String mime=getContentResolver().getType(uri);if(mime==null)mime="application/octet-stream";
-        JSONObject o=new JSONObject();o.put("name",name);o.put("size",bytes.length);String lower=name.toLowerCase(Locale.ROOT);
-        if(kind.equals("backup")){JSONObject b=new JSONObject(new String(bytes,StandardCharsets.UTF_8));if(!"quantlife".equals(b.optString("format"))||b.optInt("version")!=1)throw new Exception("这不是知时的数据备份");event("backup",b);return;}
+    private String attachmentName(Uri uri) {
+        String name=uri.getLastPathSegment()==null?"附件":uri.getLastPathSegment();
+        try(Cursor cursor=getContentResolver().query(uri,null,null,null,null)) {
+            if(cursor!=null&&cursor.moveToFirst()) {
+                int index=cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if(index>=0&&cursor.getString(index)!=null)name=cursor.getString(index);
+            }
+        }
+        return name;
+    }
+
+    private void readAttachment(Uri uri,String kind){
+        if (kind.equals("attachment")) {
+            readChatAttachments(java.util.Collections.singletonList(uri));
+            return;
+        }
+        String recordId=pickRecordId;
+        tasks.execute(()->{
+            try {
+                String name=attachmentName(uri);
+                if(kind.equals("record-image")){
+                    JSONObject image=RecordMedia.importImage(this,uri,name).put("recordId",recordId)
+                        .put("deliveryId",java.util.UUID.randomUUID().toString());
+                    if(!getSharedPreferences("record-image-delivery",MODE_PRIVATE).edit().putString("pending",image.toString()).commit())
+                        throw new java.io.IOException("图片回传暂存失败，请重新选择");
+                    event("recordImage",image);
+                    return;
+                }
+                if(!kind.equals("backup"))throw new Exception("附件选择类型无效");
+                byte[] bytes=readBytes(getContentResolver().openInputStream(uri),192*1024*1024);
+                JSONObject backup=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+                if(!"quantlife".equals(backup.optString("format"))||backup.optInt("version")!=1)
+                    throw new Exception("这不是知时的数据备份");
+                event("backup",backup);
+            } catch(Exception error) {
+                try{
+                    if(kind.equals("record-image"))event("recordImageCancelled",new JSONObject().put("recordId",recordId));
+                    event("notice",new JSONObject().put("message",cleanError(error)));
+                }catch(Exception ignored){}
+            }
+        });
+    }
+
+    private void readChatAttachments(java.util.List<Uri> selected) {
+        tasks.execute(()->{
+            JSONArray items=new JSONArray(),errors=new JSONArray();
+            try {
+                if(selected.size()>10) {
+                    errors.put("每次最多选择 10 个附件，请分批添加");
+                } else {
+                    int imageCharacters=0;
+                    for(Uri uri:selected) {
+                        String name="附件";
+                        try {
+                            name=attachmentName(uri);
+                            JSONObject item=readChatAttachment(uri,name);
+                            int length=item.optString("data").length();
+                            if(imageCharacters+length>16*1024*1024)throw new Exception("本次选择的图片合计过大");
+                            imageCharacters+=length;
+                            items.put(item);
+                        } catch(Exception failed) {
+                            errors.put(name+" · "+cleanError(failed));
+                        }
+                    }
+                }
+                event("attachments",new JSONObject().put("items",items).put("errors",errors));
+            } catch(Exception ignored) {}
+        });
+    }
+
+    private JSONObject readChatAttachment(Uri uri,String name) throws Exception {
+        String mime=getContentResolver().getType(uri),lower=name.toLowerCase(Locale.ROOT);
+        if(mime==null)mime="application/octet-stream";
+        byte[] bytes=readBytes(getContentResolver().openInputStream(uri),FILE_LIMIT);
+        if(ChatAttachmentFiles.supports(name))return ChatAttachmentFiles.stage(this,name,bytes);
+        if(lower.endsWith(".pdf")||mime.equals("application/pdf")) {
+            return ChatAttachmentFiles.stage(this,name+".pdf",bytes);
+        }
+        JSONObject out=new JSONObject().put("name",name).put("size",bytes.length);
         if(mime.startsWith("image/")||lower.matches(".*\\.(png|jpe?g|webp|gif|heic|heif)$")){
-            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);BitmapFactory.Options opts=new BitmapFactory.Options();int sample=1;while(Math.max(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2;opts.inSampleSize=sample;Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);if(bitmap==null)throw new Exception("无法读取这张图片");
-            ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,85,out);bitmap.recycle();o.put("kind","image");o.put("data","data:image/jpeg;base64,"+Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP));
-        } else if(lower.endsWith("pdf")||mime.equals("application/pdf")){o.put("kind","pdf");o.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));}
-        else if(lower.endsWith("docx")){
-            String text="";try(ZipInputStream zip=new ZipInputStream(new java.io.ByteArrayInputStream(bytes))){ZipEntry entry;while((entry=zip.getNextEntry())!=null){if(entry.getName().equals("word/document.xml")){
-                String xml=new String(readBytes(zip,3*1024*1024),StandardCharsets.UTF_8);if(xml.contains("<!DOCTYPE")||xml.contains("<!ENTITY"))throw new Exception("不支持包含外部实体的文档");
-                XmlPullParser parser=Xml.newPullParser();parser.setInput(new java.io.StringReader(xml));StringBuilder txt=new StringBuilder();boolean inText=false;for(int ev=parser.getEventType();ev!=XmlPullParser.END_DOCUMENT;ev=parser.next()){String tag=parser.getName();if(ev==XmlPullParser.START_TAG&&("t".equals(tag)||"w:t".equals(tag)))inText=true;else if(ev==XmlPullParser.TEXT&&inText)txt.append(parser.getText());else if(ev==XmlPullParser.END_TAG){if("t".equals(tag)||"w:t".equals(tag))inText=false;if("p".equals(tag)||"w:p".equals(tag))txt.append('\n');}}text=txt.toString();break;
-            }}}if(text.isEmpty())throw new Exception("Word 文档没有可提取的文本");o.put("kind","text");o.put("text",text);
-        } else if(mime.startsWith("text/")||lower.matches(".*\\.(txt|md|csv|json|log)$")){o.put("kind","text");o.put("text",new String(bytes,StandardCharsets.UTF_8));}
-        else throw new Exception("支持图片、TXT、Markdown、CSV、PDF 和 DOCX 文件");
-        event("attachment",o);
-    }catch(Exception e){try{if(kind.equals("record-image"))event("recordImageCancelled",new JSONObject().put("recordId",recordId));JSONObject o=new JSONObject();o.put("message",cleanError(e));event("notice",o);}catch(Exception ignored){}}});}
+            BitmapFactory.Options bounds=new BitmapFactory.Options();
+            bounds.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);
+            BitmapFactory.Options opts=new BitmapFactory.Options();
+            int sample=1;
+            while(Math.max(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2;
+            opts.inSampleSize=sample;
+            Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+            if(bitmap==null)throw new Exception("无法读取这张图片");
+            ByteArrayOutputStream image=new ByteArrayOutputStream();
+            try{bitmap.compress(Bitmap.CompressFormat.JPEG,86,image);}finally{bitmap.recycle();}
+            return out.put("kind","image").put("data","data:image/jpeg;base64,"+Base64.encodeToString(image.toByteArray(),Base64.NO_WRAP));
+        }
+        if(mime.startsWith("text/")||lower.matches(".*\\.(txt|md|csv|json|log)$")){
+            String text=new String(bytes,StandardCharsets.UTF_8);
+            if(text.length()>30000)throw new Exception("单个文本附件最多 30000 字，请截取相关部分");
+            return out.put("kind","text").put("text",text);
+        }
+        throw new Exception("支持图片、PDF、Word、PPT、Excel、TXT、Markdown、CSV 和 JSON");
+    }
+
+    private static String readDocx(byte[] bytes) throws Exception {
+        try(ZipInputStream zip=new ZipInputStream(new java.io.ByteArrayInputStream(bytes))){
+            for(ZipEntry entry;(entry=zip.getNextEntry())!=null;){
+                if(!entry.getName().equals("word/document.xml"))continue;
+                String xml=new String(readBytes(zip,3*1024*1024),StandardCharsets.UTF_8);
+                if(xml.contains("<!DOCTYPE")||xml.contains("<!ENTITY"))throw new Exception("不支持包含外部实体的文档");
+                XmlPullParser parser=Xml.newPullParser();
+                parser.setInput(new java.io.StringReader(xml));
+                StringBuilder text=new StringBuilder();
+                boolean inText=false;
+                for(int event=parser.getEventType();event!=XmlPullParser.END_DOCUMENT;event=parser.next()){
+                    if(event==XmlPullParser.START_TAG&&("t".equals(parser.getName())||"w:t".equals(parser.getName())))inText=true;
+                    else if(event==XmlPullParser.TEXT&&inText)text.append(parser.getText());
+                    else if(event==XmlPullParser.END_TAG){
+                        String tag=parser.getName();
+                        if("t".equals(tag)||"w:t".equals(tag))inText=false;
+                        if("p".equals(tag)||"w:p".equals(tag))text.append('\n');
+                    }
+                    if(text.length()>30000)throw new Exception("Word 文本超过 30000 字，请使用 DeepSeek 官方解析");
+                }
+                if(text.toString().trim().isEmpty())break;
+                return text.toString();
+            }
+        }
+        throw new Exception("Word 文档没有可提取的文本，请使用 DeepSeek 官方解析");
+    }
 }

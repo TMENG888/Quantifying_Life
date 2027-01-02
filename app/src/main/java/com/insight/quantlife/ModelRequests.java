@@ -66,6 +66,25 @@ public final class ModelRequests {
         }
         throw new Exception("请先配置 DeepSeek；也可手动填写单位");
     }
+    static JSONObject officialAttachmentProfile(JSONObject settings) throws Exception {
+        JSONObject saved=settings.optJSONObject("profiles");
+        if(saved!=null){
+            java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+            ids.add(settings.optString("activeProfile"));
+            ids.add("deepseek");
+            java.util.Iterator<String> keys=saved.keys();
+            while(keys.hasNext())ids.add(keys.next());
+            for(String id:ids){
+                JSONObject p=saved.optJSONObject(id);
+                if(p!=null&&p.optString("baseUrl").matches("(?i)https://api\\.deepseek\\.com(?:/v1)?/?")
+                    &&!p.optString("apiKey").trim().isEmpty()){
+                    return new JSONObject().put("id","deepseek").put("baseUrl","https://api.deepseek.com/v1")
+                        .put("protocol","chat").put("model","deepseek-flash").put("apiKey",p.getString("apiKey"));
+                }
+            }
+        }
+        throw new Exception("请在模型配置中保存 DeepSeek 官方 API Key，接口地址为 https://api.deepseek.com/v1");
+    }
     private static synchronized SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(!ks.containsAlias("quantlife-secrets")){KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");gen.init(new KeyGenParameterSpec.Builder("quantlife-secrets",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());gen.generateKey();}
@@ -78,10 +97,14 @@ public final class ModelRequests {
     public static JSONObject ask(android.content.Context context,JSONObject p) throws Exception {
         JSONObject settings=settings(context),profiles=settings.optJSONObject("profiles");String active=settings.optString("activeProfile");
         boolean assistantIntent="assistant-intent".equals(p.optString("purpose")),assistantRecord="assistant-record".equals(p.optString("purpose"));
+        boolean officialAttachments=p.optBoolean("officialAttachments");
+        boolean attachmentAnalysis="assistant-attachments".equals(p.optString("purpose"));
+        if(officialAttachments&&!assistantIntent&&!assistantRecord&&!attachmentAnalysis&&!"mounted-record".equals(p.optString("purpose")))
+            throw new Exception("附件模型请求用途无效");
         if(assistantIntent&&(p.optJSONObject("tool")==null||!"route_assistant_intent".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("意图识别请求无效");
         boolean tripChoice="assistant-trip-choice".equals(p.optString("purpose"));
         if(tripChoice&&(p.optJSONObject("tool")==null||!"select_trip_option".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("出行选项请求无效");
-        if(assistantIntent||assistantRecord||tripChoice){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，AI 助手使用 DeepSeek 理解意图");}}
+        if(!officialAttachments&&(assistantIntent||assistantRecord||tripChoice)){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，AI 助手使用 DeepSeek 理解意图");}}
         boolean finance="finance-agent".equals(p.optString("purpose")),knowledgeNavigator="knowledge-navigator".equals(p.optString("purpose")),knowledgeAnswer="knowledge-answer".equals(p.optString("purpose")),knowledgeVerifier="knowledge-verifier".equals(p.optString("purpose")),memoryExtraction="memory-extraction".equals(p.optString("purpose"));
         boolean multiTool=finance||knowledgeNavigator;
         if(knowledgeAnswer&&(p.optJSONObject("tool")==null||!"answer_from_wiki".equals(p.getJSONObject("tool").optString("name"))))throw new Exception("知识回答请求无效");
@@ -96,7 +119,9 @@ public final class ModelRequests {
         if(goalLabel){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，任务简称会在配置后重试生成");}}
         if(assessment){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先在模型配置中保存 DeepSeek，文章考核使用 DeepSeek 生成与评阅");}}
         if(finance){try{goalProfile(settings);}catch(Exception missing){throw new Exception("请先配置 DeepSeek，出勤与工资统计需要模型调用工具");}}
-        JSONObject profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||memoryExtraction||assistantIntent||assistantRecord||tripChoice||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
+        JSONObject profile;if(officialAttachments)profile=officialAttachmentProfile(settings);
+        else profile=knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||memoryExtraction||assistantIntent||assistantRecord||attachmentAnalysis||tripChoice||finance||goalLabel||goalUnit||goalPlan||assessment?goalProfile(settings):profiles==null?null:profiles.optJSONObject(active);
+        if(profile==null||profile.optString("apiKey").isEmpty())throw new Exception("请先在历史侧栏的「模型配置」中填写 API Key");
         String endpoint=profile.getString("baseUrl"),protocol=profile.optString("protocol","chat");
         if(multiTool&&!protocol.equals("chat"))throw new Exception("工具智能体需要 DeepSeek 的 Chat Completions 兼容接口");
         URL url=new URL(endpoint+(protocol.equals("responses")?"/responses":"/chat/completions"));
@@ -104,6 +129,7 @@ public final class ModelRequests {
         boolean wiki=WikiModelOutput.applies(p),jsonMode=wiki&&WikiModelOutput.jsonMode(url,protocol,profile.optString("model"));
         if(wiki)p=WikiModelOutput.prepare(p,jsonMode);
         JSONArray chat=p.getJSONArray("messages");JSONObject body=new JSONObject();body.put("model",profile.getString("model"));body.put("stream",false);
+        validateDocumentReferences(chat,officialAttachments,profile.getString("apiKey"));
         JSONObject tool=p.optJSONObject("tool");boolean layout=tool!=null&&"plan_record_layout".equals(tool.optString("name"));boolean rewriting="selection-rewrite".equals(p.optString("purpose"));
         String reference=p.optString("illustrationReferenceId");
         if(!reference.isEmpty()){
@@ -112,7 +138,7 @@ public final class ModelRequests {
             JSONObject user=chat.getJSONObject(chat.length()-1);if(!"user".equals(user.optString("role")))throw new Exception("配图请求格式无效");
             user.put("content",new JSONArray().put(new JSONObject().put("type","text").put("text",user.getString("content"))).put(new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url","data:image/jpeg;base64,"+Base64.encodeToString(image,Base64.NO_WRAP)))));
         }
-        boolean highAnswer=assistantIntent||assistantRecord||knowledgeNavigator||knowledgeAnswer||knowledgeVerifier;
+        boolean highAnswer=!officialAttachments&&(assistantIntent||assistantRecord||knowledgeNavigator||knowledgeAnswer||knowledgeVerifier);
         String effort=highAnswer?"high":wiki?"off":profile.optString("effort","off");
         if(protocol.equals("responses")) {
             JSONArray input=new JSONArray();String instruction="";
@@ -130,7 +156,7 @@ public final class ModelRequests {
             else if(assistantIntent||knowledgeNavigator||knowledgeAnswer||knowledgeVerifier||profile.optString("id").equals("deepseek")){body.put("thinking",new JSONObject().put("type",effort.equals("off")?"disabled":"enabled"));if(!effort.equals("off"))body.put("reasoning_effort",effort);}
             else if(!effort.equals("off"))body.put("reasoning_effort",effort);
         }
-        if(assistantIntent||knowledgeNavigator)IntentReasoning.apply(body,protocol,url);
+        if(!officialAttachments&&(assistantIntent||knowledgeNavigator))IntentReasoning.apply(body,protocol,url);
         if(multiTool){
             JSONArray functions=p.getJSONArray("tools");if(functions.length()<1||functions.length()>12||chat.toString().length()>250000)throw new Exception("智能体工具请求超出范围");
             body.put("tools",functions).put("tool_choice","auto").put("max_tokens",knowledgeNavigator?8192:4096);
@@ -169,6 +195,18 @@ public final class ModelRequests {
             if(answer.toString().trim().isEmpty()||"null".equals(answer.toString().trim()))throw new Exception("模型未返回文本，请稍后重试或检查模型配置");
             JSONObject result=new JSONObject();result.put("text",answer.toString());result.put("model",profile.getString("model"));if(response.has("usage"))result.put("usage",response.get("usage"));return result;
         }finally{if(unitDeadline!=null)unitDeadline.cancel(false);conn.disconnect();}
+    }
+    private static void validateDocumentReferences(JSONArray messages,boolean official,String key) throws Exception {
+        for(int i=0;i<messages.length();i++){
+            JSONArray parts=messages.getJSONObject(i).optJSONArray("content");
+            if(parts==null)continue;
+            for(int j=0;j<parts.length();j++){
+                JSONObject part=parts.optJSONObject(j);
+                if(part!=null&&"file".equals(part.optString("type"))
+                    &&(!official||!ChatAttachmentFiles.canReference(part.optString("file_id"),key)))
+                    throw new Exception("无法引用该附件，请重新选择文件后发送");
+            }
+        }
     }
     private static byte[] readBytes(InputStream input,int max)throws Exception{try(InputStream in=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(out.size()+n>max)throw new Exception("文件超过大小限制");out.write(buffer,0,n);}return out.toByteArray();}}
 }

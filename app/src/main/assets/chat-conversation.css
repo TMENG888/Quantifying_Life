@@ -5,6 +5,15 @@
 .chat-mode #chat-messages .chat-message.user{display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:100%;max-width:100%;margin:18px 0 24px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 .chat-mode #chat-messages .chat-message.user .chat-user-media{display:flex;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:86%;margin:0}
 .chat-mode #chat-messages .chat-message.user .chat-user-media .mounted-image{display:block;width:auto;max-width:min(62vw,260px);max-height:min(42vh,360px);height:auto;object-fit:contain;margin:0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.chat-mode #chat-messages .chat-message.user .chat-user-gallery{flex-wrap:wrap}
+.chat-mode #chat-messages .chat-message.user .chat-user-gallery .mounted-image{width:min(34vw,152px);height:min(34vw,152px);object-fit:contain}
+.chat-user-files{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:5px;max-width:86%;list-style:none;margin:0;padding:0}
+.chat-user-files li{max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-mode .composer .chat-attachments{display:flex;align-items:center;gap:7px;max-width:100%;padding:4px 5px 1px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.chat-mode .composer .chat-attachments .attachment{flex:none}
+.chat-mode .composer .attachment.attachment-file{display:flex;align-items:center;max-width:min(59vw,235px);min-height:47px;gap:6px;margin:4px 0;background:var(--soft);border-radius:12px;padding-inline-start:9px}
+.chat-mode .composer .attachment.attachment-file>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-attachment-loading{flex:none;font-size:12px;color:var(--muted);padding:9px 5px}
 .chat-mode #chat-messages .chat-message.user .message-content{width:fit-content;max-width:86%;padding:10px 14px;border:1px solid var(--line);border-radius:16px;background:var(--color-selection);color:var(--ink);box-shadow:none}
 .chat-mode .composer .attachment.attachment-image{position:relative;display:inline-flex;width:60px;height:60px;padding:0;margin:6px 10px 8px 5px;background:transparent}
 .chat-mode .composer .attachment.attachment-image>img{width:60px;height:60px;border:1px solid var(--line);border-radius:14px;object-fit:cover;background:var(--surface)}
